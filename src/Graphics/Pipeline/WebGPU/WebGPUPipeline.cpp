@@ -210,6 +210,8 @@ namespace SR_GRAPH_NS {
         wgpu::Surface surface;
         wgpu::CommandBuffer  surfaceCommandBuffer;
         wgpu::CommandEncoder activeEncoder;
+        /// activeEncoder создан BeginCompute вне кадра и отправляется в WaitComputeIdle
+        bool isStandaloneComputeEncoder = false;
 
         wgpu::Texture     surfaceTexture;
         wgpu::Texture     surfaceColorTexture;
@@ -889,6 +891,7 @@ namespace SR_GRAPH_NS {
         }
 
         m_internalData->activeEncoder = m_internalData->device.CreateCommandEncoder();
+        m_internalData->isStandaloneComputeEncoder = false;
         m_internalData->activeEncoder.SetLabel("Surface command encoder");
         m_internalData->surfaceWasRendered = false;
     }
@@ -1257,16 +1260,26 @@ namespace SR_GRAPH_NS {
             return false;
         }
 
+        /// Вычисления вне кадра (генерация террейна): своя запись команд, отправляется в WaitComputeIdle
         if (!m_internalData->activeEncoder) {
-            SR_ERROR("WebGPUPipeline::BeginCompute() : no active command encoder! Call OnFrameBuildBegin first.");
-            Super::EndCompute();
-            return false;
+            m_internalData->activeEncoder = m_internalData->device.CreateCommandEncoder();
+            if (!m_internalData->activeEncoder) {
+                SR_ERROR("WebGPUPipeline::BeginCompute() : failed to create command encoder!");
+                Super::EndCompute();
+                return false;
+            }
+            m_internalData->activeEncoder.SetLabel("Standalone compute encoder");
+            m_internalData->isStandaloneComputeEncoder = true;
         }
 
         wgpu::ComputePassDescriptor passDesc{};
         m_internalData->activeComputePass = m_internalData->activeEncoder.BeginComputePass(&passDesc);
         if (!m_internalData->activeComputePass) {
             SR_ERROR("WebGPUPipeline::BeginCompute() : failed to begin compute pass!");
+            if (m_internalData->isStandaloneComputeEncoder) {
+                m_internalData->activeEncoder = nullptr;
+                m_internalData->isStandaloneComputeEncoder = false;
+            }
             Super::EndCompute();
             return false;
         }
@@ -1291,7 +1304,14 @@ namespace SR_GRAPH_NS {
         if (m_internalData->activeEncoder && !m_internalData->activeComputePass && !m_internalData->activeRenderPass) {
             const auto commands = m_internalData->activeEncoder.Finish();
             m_internalData->queue.Submit(1, &commands);
-            m_internalData->activeEncoder = m_internalData->device.CreateCommandEncoder();
+
+            if (m_internalData->isStandaloneComputeEncoder) {
+                m_internalData->activeEncoder = nullptr;
+                m_internalData->isStandaloneComputeEncoder = false;
+            }
+            else {
+                m_internalData->activeEncoder = m_internalData->device.CreateCommandEncoder();
+            }
         }
         Super::WaitComputeIdle();
     }
@@ -2749,29 +2769,41 @@ namespace SR_GRAPH_NS {
         // ---- 4b. Render pipeline ----
         else {
             // Vertex buffer layout
+            /// Каждый layout - отдельный буфер (слот BindVBO), локации сквозные, как в ForEachAttribute
             SR_UTILS_NS::Vector<wgpu::VertexAttribute> vertexAttributes;
-            const bool hasVertexLayout = createInfo.vertexLayoutDescriptions.GetLayoutsCount() > 0;
-            const auto* pVertexLayout = hasVertexLayout
-                ? &createInfo.vertexLayoutDescriptions.GetLayout(0)
-                : nullptr;
+            vertexAttributes.reserve(createInfo.vertexLayoutDescriptions.GetAttributesCount());
 
-            createInfo.vertexLayoutDescriptions.ForEachAttribute([&](const SR_UTILS_NS::VertexAttributeDescription& attr, uint32_t location) {
-                wgpu::VertexAttribute vkAttr{};
-                vkAttr.format         = VertexAttributeFormatToWGPU(attr.format, attr.count);
-                vkAttr.offset         = attr.offset;
-                vkAttr.shaderLocation = location;
-                vertexAttributes.push_back(vkAttr);
-            });
+            std::array<wgpu::VertexBufferLayout, SR_MAX_VERTEX_INPUT_BINDINGS> vertexBufferLayouts{};
+            uint32_t vertexBufferLayoutsCount = 0;
+            uint32_t location = 0;
 
-            const bool isInstanced = pVertexLayout && pVertexLayout->instanced;
+            for (auto&& layout : createInfo.vertexLayoutDescriptions.GetLayouts()) {
+                if (vertexBufferLayoutsCount >= vertexBufferLayouts.size()) {
+                    SR_ERROR("WebGPUPipeline::AllocateShaderProgram() : too many vertex layouts!");
+                    break;
+                }
 
-            wgpu::VertexBufferLayout vertexBufferLayout{};
-            vertexBufferLayout.arrayStride    = pVertexLayout ? pVertexLayout->GetStride() : 0;
-            vertexBufferLayout.stepMode       = isInstanced
-                ? wgpu::VertexStepMode::Instance
-                : wgpu::VertexStepMode::Vertex;
-            vertexBufferLayout.attributeCount = static_cast<size_t>(vertexAttributes.size());
-            vertexBufferLayout.attributes     = vertexAttributes.data();
+                const uint64_t firstAttribute = vertexAttributes.size();
+
+                for (uint8_t i = 0; i < layout.attributesCount; ++i) {
+                    auto&& attribute = layout.attributes[i];
+                    wgpu::VertexAttribute vertexAttribute{};
+                    vertexAttribute.format         = VertexAttributeFormatToWGPU(attribute.format, attribute.count);
+                    vertexAttribute.offset         = attribute.offset;
+                    vertexAttribute.shaderLocation = location;
+                    vertexAttributes.push_back(vertexAttribute);
+                    ++location;
+                }
+
+                auto&& vertexBufferLayout = vertexBufferLayouts[vertexBufferLayoutsCount];
+                vertexBufferLayout.arrayStride    = layout.GetStride();
+                vertexBufferLayout.stepMode       = layout.instanced
+                    ? wgpu::VertexStepMode::Instance
+                    : wgpu::VertexStepMode::Vertex;
+                vertexBufferLayout.attributeCount = static_cast<size_t>(vertexAttributes.size() - firstAttribute);
+                vertexBufferLayout.attributes     = vertexAttributes.data() + firstAttribute;
+                ++vertexBufferLayoutsCount;
+            }
 
             // ---- Determine color target formats from FBO or surface ----
             // The RenderPipeline must declare exactly the same color attachment formats
@@ -2855,8 +2887,8 @@ namespace SR_GRAPH_NS {
             rpDesc.vertex.module     = shaderModule;
             rpDesc.vertex.entryPoint = "vertex";
             if (!vertexAttributes.empty()) {
-                rpDesc.vertex.bufferCount = 1;
-                rpDesc.vertex.buffers     = &vertexBufferLayout;
+                rpDesc.vertex.bufferCount = vertexBufferLayoutsCount;
+                rpDesc.vertex.buffers     = vertexBufferLayouts.data();
             }
 
             rpDesc.primitive.topology         = PrimitiveTopologyToWGPU(createInfo.primitiveTopology);

@@ -82,7 +82,13 @@ namespace SR_GTYPES_NS {
 
         GetPipeline()->SetCurrentShader(m_pShader.Get());
 
-        return GetPipeline()->BeginCompute();
+        /// Без EndCompute состояние осталось бы взведённым и следующий BeginCompute падал бы
+        if (!GetPipeline()->BeginCompute()) {
+            m_isComputeState = false;
+            return false;
+        }
+
+        return true;
     }
 
     const SR_GRAPH_NS::Pipeline::Ptr& ComputeShader::GetPipeline() const {
