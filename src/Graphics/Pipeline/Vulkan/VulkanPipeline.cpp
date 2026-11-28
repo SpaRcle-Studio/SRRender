@@ -2655,7 +2655,7 @@ namespace SR_GRAPH_NS {
     bool VulkanPipeline::FreeUBO(int32_t* id) {
         SR_TRACY_ZONE;
 
-        WaitRenderIdle();
+        /// Без ожидания GPU: буфер удаляется отложенно (MemoryManager::OnFrameEnd)
 
         ++m_state.operations;
         ++m_state.deletions;

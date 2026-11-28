@@ -46,7 +46,7 @@ namespace SR_GTYPES_NS {
 
         void FreeVideoMemory() override;
 
-    private:
+    protected:
         bool FreeVBO();
         bool FreeIBO();
 

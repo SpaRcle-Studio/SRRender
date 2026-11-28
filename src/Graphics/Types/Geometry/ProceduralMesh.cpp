@@ -106,9 +106,18 @@ namespace SR_GTYPES_NS {
             return Mesh::Calculate();
         }
 
-        /// Буферы не помещают данные - выделяются заново. Если VBO изменится, объект перерегистрируется
+        /// Буферы не помещают данные - выделяются заново. Если VBO изменится, объект перерегистрируется.
+        /// UBO и дескрипторы от буферов не зависят и остаются: их освобождение ждёт GPU (WaitRenderIdle)
         const int32_t oldVBO = m_VBO;
-        FreeVideoMemory();
+        if (!FreeVBO()) {
+            SR_ERROR("ProceduralMesh::Calculate() : failed to free VBO!");
+        }
+
+        if (!FreeIBO()) {
+            SR_ERROR("ProceduralMesh::Calculate() : failed to free IBO!");
+        }
+        m_VBOCapacity = 0;
+        m_IBOCapacity = 0;
 
         if (!AllocateBuffers()) {
             return false;

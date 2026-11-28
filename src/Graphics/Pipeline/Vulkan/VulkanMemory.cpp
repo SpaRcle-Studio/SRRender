@@ -162,7 +162,7 @@ namespace SR_GRAPH_NS::VulkanTools {
     }
 
     bool MemoryManager::FreeUBO(uint32_t id) {
-        delete m_uboPool.RemoveByIndex(static_cast<int32_t>(id));
+        RetireBuffer(m_uboPool.RemoveByIndex(static_cast<int32_t>(id)));
         return true;
     }
 
