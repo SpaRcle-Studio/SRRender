@@ -61,7 +61,7 @@ namespace SR_GRAPH_NS::Memory {
             return !data.empty();
         }
 
-        std::vector<Data> data;
+        SR_UTILS_NS::Vector<Data> data;
 
         /// UBO используется в нескольких шейдерах. Если выключен, то UBO будет создан для каждого шейдера
         bool shared = false;
@@ -111,6 +111,7 @@ namespace SR_GRAPH_NS::Memory {
 
     private:
         SR_NODISCARD bool AllocMemory(UBO* ubo, uint32_t uboSize);
+        static void FillData(VirtualUBOInfo::Data& data, UBO ubo, uint8_t frameIndex, void* pShaderHandle, uint32_t uboSize);
 
     private:
         PipelinePtr m_pipeline;

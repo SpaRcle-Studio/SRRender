@@ -59,16 +59,10 @@ namespace SR_GRAPH_NS::Memory {
             }
         }
 
-        VirtualUBOInfo virtualUboInfo;
-        virtualUboInfo.shared = shared;
-
-        VirtualUBOInfo::Data& data = virtualUboInfo.data.emplace_back();
-        std::ranges::fill(data.ubos, SR_ID_INVALID);
-        data.ubos[frameIndex] = ubo;
-        data.pShaderHandle = pShaderHandle;
-        data.uboSize = uboSize;
-
         if (virtualUbo == SR_ID_INVALID) SR_LIKELY_ATTRIBUTE {
+            VirtualUBOInfo virtualUboInfo;
+            virtualUboInfo.shared = shared;
+            FillData(virtualUboInfo.data.emplace_back(), ubo, frameIndex, pShaderHandle, uboSize);
             return m_uboPool.Add(std::move(virtualUboInfo));
         }
 
@@ -89,8 +83,20 @@ namespace SR_GRAPH_NS::Memory {
                 }
             }
         }
-        info = std::move(virtualUboInfo);
+
+        /// Перевыделение может идти каждый кадр - хранилище записи переиспользуется, без аллокаций
+        info.data.clear();
+        info.shared = shared;
+        FillData(info.data.emplace_back(), ubo, frameIndex, pShaderHandle, uboSize);
+
         return virtualUbo;
+    }
+
+    void UBOManager::FillData(VirtualUBOInfo::Data& data, UBO ubo, uint8_t frameIndex, void* pShaderHandle, uint32_t uboSize) {
+        data.ubos.fill(SR_ID_INVALID);
+        data.ubos[frameIndex] = ubo;
+        data.pShaderHandle = pShaderHandle;
+        data.uboSize = uboSize;
     }
 
     bool UBOManager::FreeUBO(UBOManager::VirtualUBO* virtualUbo) {
@@ -182,11 +188,7 @@ namespace SR_GRAPH_NS::Memory {
                 }
             }
 
-            VirtualUBOInfo::Data& data = info.data.emplace_back();
-            std::ranges::fill(data.ubos, SR_ID_INVALID);
-            data.ubos[frameIndex] = ubo;
-            data.pShaderHandle = pShaderHandle;
-            data.uboSize = uboSize;
+            FillData(info.data.emplace_back(), ubo, frameIndex, pShaderHandle, uboSize);
 
             result = BindResult::Duplicated;
         }

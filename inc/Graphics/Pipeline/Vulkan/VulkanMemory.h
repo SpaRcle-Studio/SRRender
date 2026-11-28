@@ -169,12 +169,21 @@ namespace SR_GRAPH_NS::VulkanTools {
         void RetireBuffer(EvoVulkan::Types::VmaBuffer* pBuffer);
         SR_NODISCARD EvoVulkan::Types::VmaBuffer* ReplaceBuffer(EvoVulkan::Types::VmaBuffer* pBuffer, const void* pData, uint64_t size);
 
+        SR_NODISCARD uint64_t GetRetireFrame() const;
+
         struct RetiredBuffer {
             EvoVulkan::Types::VmaBuffer* pBuffer = nullptr;
             uint64_t freeFrame = 0;
         };
 
+        struct RetiredDescriptorSet {
+            EvoVulkan::Types::DescriptorSet descriptorSet;
+            uint64_t freeFrame = 0;
+        };
+
         SR_UTILS_NS::Vector<RetiredBuffer> m_retiredBuffers;
+        /// Как и буферы: сет может быть привязан в кадре в полёте или закешированном командном буфере
+        SR_UTILS_NS::Vector<RetiredDescriptorSet> m_retiredDescriptorSets;
         uint64_t m_frame = 0;
 
     private:

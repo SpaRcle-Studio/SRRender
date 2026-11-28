@@ -2594,7 +2594,7 @@ namespace SR_GRAPH_NS {
         ++m_state.operations;
         ++m_state.deletions;
 
-        WaitRenderIdle();
+        /// Без ожидания GPU: сет освобождается отложенно (MemoryManager::OnFrameEnd)
 
         EVK_PUSH_LOG_LEVEL(EvoVulkan::Tools::LogLevel::ErrorsOnly);
 

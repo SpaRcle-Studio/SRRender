@@ -144,10 +144,11 @@ namespace SR_GRAPH_NS::VulkanTools {
 
     bool SR_GRAPH_NS::VulkanTools::MemoryManager::FreeDescriptorSet(uint32_t id) {
         auto&& descriptorSet = m_descriptorSetPool.RemoveByIndex(static_cast<int32_t>(id));
-        if (!m_descriptorManager->FreeDescriptorSet(&descriptorSet)){
-            SR_ERROR("MemoryManager::FreeDescriptorSet() : failed free descriptor set!");
+        if (!descriptorSet.Valid()) {
+            SR_ERROR("MemoryManager::FreeDescriptorSet() : invalid descriptor set!");
             return false;
         }
+        m_retiredDescriptorSets.emplace_back(RetiredDescriptorSet { .descriptorSet = descriptorSet, .freeFrame = GetRetireFrame() });
         return true;
     }
 
@@ -262,15 +263,19 @@ namespace SR_GRAPH_NS::VulkanTools {
             return;
         }
 
+        m_retiredBuffers.emplace_back(RetiredBuffer { .pBuffer = pBuffer, .freeFrame = GetRetireFrame() });
+    }
+
+    uint64_t MemoryManager::GetRetireFrame() const {
         /// Кадры в полёте + закешированные командные буферы всех изображений свапчейна (пересобираются после SetDirty)
         const uint64_t delay = static_cast<uint64_t>(m_kernel->GetSwapchainImagesCount()) + m_kernel->GetMaxFramesInFlight() + 1;
-        m_retiredBuffers.emplace_back(RetiredBuffer { .pBuffer = pBuffer, .freeFrame = m_frame + delay });
+        return m_frame + delay;
     }
 
     void MemoryManager::OnFrameEnd() {
         ++m_frame;
 
-        if (m_retiredBuffers.empty()) {
+        if (m_retiredBuffers.empty() && m_retiredDescriptorSets.empty()) {
             return;
         }
 
@@ -284,6 +289,18 @@ namespace SR_GRAPH_NS::VulkanTools {
             delete m_retiredBuffers[i].pBuffer;
             m_retiredBuffers[i] = m_retiredBuffers.back();
             m_retiredBuffers.pop_back();
+        }
+
+        for (uint64_t i = 0; i < m_retiredDescriptorSets.size();) {
+            if (m_retiredDescriptorSets[i].freeFrame > m_frame) {
+                ++i;
+                continue;
+            }
+            if (!m_descriptorManager->FreeDescriptorSet(&m_retiredDescriptorSets[i].descriptorSet)) {
+                SR_ERROR("MemoryManager::OnFrameEnd() : failed to free descriptor set!");
+            }
+            m_retiredDescriptorSets[i] = m_retiredDescriptorSets.back();
+            m_retiredDescriptorSets.pop_back();
         }
     }
 
@@ -462,7 +479,7 @@ namespace SR_GRAPH_NS::VulkanTools {
     }
 
     void MemoryManager::Free() {
-        if (!m_retiredBuffers.empty() && m_kernel) {
+        if ((!m_retiredBuffers.empty() || !m_retiredDescriptorSets.empty()) && m_kernel) {
             m_kernel->WaitDeviceIdle();
         }
 
@@ -470,6 +487,13 @@ namespace SR_GRAPH_NS::VulkanTools {
             delete retired.pBuffer;
         }
         m_retiredBuffers.clear();
+
+        for (auto&& retired : m_retiredDescriptorSets) {
+            if (!m_descriptorManager->FreeDescriptorSet(&retired.descriptorSet)) {
+                SR_ERROR("MemoryManager::Free() : failed to free descriptor set!");
+            }
+        }
+        m_retiredDescriptorSets.clear();
 
         if (m_stagingBuffer) {
             delete m_stagingBuffer;
