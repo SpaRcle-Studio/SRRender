@@ -219,8 +219,10 @@ namespace SR_GRAPH_UI_NS {
     SR_GRAPH_NS::UI::Canvas* IFindCanvasOwner::FindCanvas(const SR_UTILS_NS::SceneObject* pSO) {
         auto&& pScene = pSO ? pSO->GetScenePtr() : nullptr;
         const uint64_t revision = pScene ? pScene->GetSceneUpdater()->GetUIInputTargetsRevision() : 0;
+        // Render-only owners are not UI input targets, so reparenting them does not touch the input revision.
+        const uint64_t hierarchyRevision = pScene ? pScene->GetHierarchyRevision() : 0;
         if (pScene && m_pCanvasSearchRoot == pSO && m_pCanvasSearchScene == pScene
-            && m_canvasSearchRevision == revision) {
+            && m_canvasSearchRevision == revision && m_canvasSearchHierarchyRevision == hierarchyRevision) {
             if (m_canvas.GetEntityId() == SR_UTILS_NS::SR_INVALID_ENTITY_ID) {
                 return nullptr;
             }
@@ -232,6 +234,7 @@ namespace SR_GRAPH_UI_NS {
         m_pCanvasSearchRoot = pSO;
         m_pCanvasSearchScene = pScene;
         m_canvasSearchRevision = revision;
+        m_canvasSearchHierarchyRevision = hierarchyRevision;
         auto&& pCurrentStart = const_cast<SR_UTILS_NS::SceneObject*>(pSO);
         SR_UTILS_NS::SceneObject* pCurrent = pCurrentStart;
         while (pCurrent) {

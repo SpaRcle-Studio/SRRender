@@ -150,6 +150,7 @@ namespace SR_GRAPH_UI_NS {
         const SR_UTILS_NS::SceneObject* m_pCanvasSearchRoot = nullptr;
         const SR_WORLD_NS::Scene* m_pCanvasSearchScene = nullptr;
         uint64_t m_canvasSearchRevision = 0;
+        uint64_t m_canvasSearchHierarchyRevision = 0;
 
     };
 }
