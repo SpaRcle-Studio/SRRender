@@ -184,10 +184,13 @@ namespace SR_GRAPH_NS {
 
         /// Высота светил считается от верха под главной камерой (на сферическом мире он меняется с позицией)
         if (auto&& pCamera = GetMainCamera()) {
-            m_lightSystem->SetObserverUp(SR_UTILS_NS::WorldShape::FindUp(m_scene.Get(), pCamera->GetPosition()));
+            /// Свет небесных тел зависит от расстояния до них и опорного тела, а не только от верха
+            const bool hasCelestialSystem = SR_UTILS_NS::CelestialSystem::Find(m_scene.Get()) != nullptr;
+            m_lightSystem->SetObserverUp(SR_UTILS_NS::WorldShape::FindUp(m_scene.Get(), pCamera->GetPosition()), hasCelestialSystem);
         }
 
-        m_skyBodies.Update(m_scene.Get());
+        auto&& pMainCamera = GetMainCamera();
+        m_skyBodies.Update(m_scene.Get(), pMainCamera ? pMainCamera->GetFar() : 0.f);
 
         SR_RENDER_TECHNIQUES_CALL(Update)
     }

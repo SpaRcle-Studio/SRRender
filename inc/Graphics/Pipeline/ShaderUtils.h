@@ -111,6 +111,7 @@ namespace SR_GRAPH_NS {
     SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_SKY_BODY_ATMOSPHERES = "SKY_BODY_ATMOSPHERES";
     /// Опорное тело из космоса (сфера WORLD_SHAPE на небе): rgb цвет, w полосы
     SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_SKY_REFERENCE_BODY = "SKY_REFERENCE_BODY";
+    SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_SKY_REFERENCE_VISIBILITY = "SKY_REFERENCE_VISIBILITY";
     /// Атмосфера опорного тела (Common/atmosphere.srsl): плотность, высота однородной атмосферы, дымка, 1 - задано;
     /// цвет - множители рэлеевского рассеяния
     SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_ATMOSPHERE_PARAMS = "ATMOSPHERE_PARAMS";

@@ -40,8 +40,8 @@ namespace SR_GRAPH_NS {
         void UseSkyUniforms(SR_GTYPES_NS::Shader& shader) const;
 
         /// Верх под наблюдателем (SR_UTILS_NS::WorldShape), от него считается высота светил.
-        /// Заметный поворот пересчитывает направленные источники.
-        void SetObserverUp(const SR_MATH_NS::FVector3& up);
+        /// Заметный поворот (или forceUpdate) пересчитывает направленные источники.
+        void SetObserverUp(const SR_MATH_NS::FVector3& up, bool forceUpdate);
         SR_NODISCARD const SR_MATH_NS::FVector3& GetObserverUp() const noexcept { return m_observerUp; }
 
     private:

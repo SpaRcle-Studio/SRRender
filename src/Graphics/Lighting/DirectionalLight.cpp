@@ -46,7 +46,6 @@ namespace SR_GRAPH_NS {
         float_t angularDiameter = m_angularDiameter;
         float_t diskIntensity = m_diskIntensity;
 
-        /// Свет - на объекте тела или на его дочернем объекте (CelestialBody::orientedObject)
         SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::CelestialBody> pBody = GetParent()->GetComponent<SR_UTILS_NS::CelestialBody>();
         if (!pBody) {
             if (auto&& pGameObject = GetGameObject(); pGameObject && pGameObject->GetParent()) {
@@ -56,29 +55,37 @@ namespace SR_GRAPH_NS {
 
         auto&& pSystem = pBody ? SR_UTILS_NS::CelestialSystem::Find(TryGetScene()) : nullptr;
 
-        /// Воздух опорного тела: без атмосферы нет покраснения у горизонта и голубого света неба
         float_t air = 1.f;
+        /// Сумерки по горизонту наблюдателя - эффект воздуха; без него ночную сторону гасят нормали и тени
+        bool hasHorizon = true;
         if (auto&& pReference = pSystem ? pSystem->GetReferenceBody() : nullptr) {
             air = SR_MATH_NS::Clamp(pReference->GetAtmosphereDensity(), 0.f, 1.f);
+            hasHorizon = pReference->GetSurfaceObject() != nullptr && air > 0.f;
         }
 
-        if (pSystem && pSystem->GetReferenceBody() == pBody.Get()) {
-            /// Наблюдатель на самом теле (оно опорное): свет тела не светит на него же, диска на небе нет
+        if (pSystem && pSystem->GetReferenceBody() == pBody.Get() && m_shading == CelestialBodyShading::ReflectLight) {
             intensity = 0.f;
             diskIntensity = 0.f;
         }
         else if (pBody && pBody->GetObserverDistance() > 0.0) {
-            angularDiameter = SR_DEG(pBody->GetAngularRadius()) * 2.f * m_bodyDiskScale;
+            /// Увеличение - добавка к реальному размеру (bodyDiskScale - на расстоянии большой полуоси): ближе неё
+            /// постоянная, и при подлёте диск только растёт, дальше убывает как реальный размер
+            const double_t scaleDistance = pBody->GetSemiMajorAxis() > pBody->GetRadius() ? pBody->GetSemiMajorAxis() : pBody->GetObserverDistance();
+            const double_t farFactor = SR_MIN(scaleDistance / pBody->GetObserverDistance(), 1.0);
+            const float_t scaleRadius = static_cast<float_t>(std::asin(SR_MIN(pBody->GetRadius() / scaleDistance, 1.0)) * farFactor);
+            const float_t extraRadius = scaleRadius * std::sqrt(SR_MAX(m_bodyDiskScale * m_bodyDiskScale - 1.f, 0.f));
+            const float_t angularRadius = pBody->GetAngularRadius();
+            angularDiameter = SR_DEG(std::sqrt(angularRadius * angularRadius + extraRadius * extraRadius)) * 2.f;
 
             const SR_MATH_NS::FVector3 toStar = pBody->GetStarDirection();
             if (m_shading == CelestialBodyShading::ReflectLight && !toStar.Empty()) {
                 const float_t cosPhaseAngle = SR_MATH_NS::Clamp(SR_MATH_NS::FVector3::Dot(toStar, -pBody->GetObserverDirection()), -1.f, 1.f);
                 const float_t phaseAngle = std::acos(cosPhaseAngle);
-                /// фазовая функция ламбертовой сферы: полная фаза 1, четверть ~0.32, новая 0
+                /// фазовая функция ламбертовой сферы
                 const float_t phase = (std::sin(phaseAngle) + (static_cast<float_t>(SR_PI) - phaseAngle) * cosPhaseAngle) / static_cast<float_t>(SR_PI);
                 intensity *= SR_MAX(phase, 0.f);
 
-                /// intensity задана для наблюдателя у родителя (Луна с Земли): дальше - слабее как 1/D^2
+                /// intensity задана для наблюдателя у родителя тела (на расстоянии большой полуоси): дальше - слабее как 1/D^2
                 if (pBody->GetSemiMajorAxis() > 0.0) {
                     const double_t ratio = pBody->GetSemiMajorAxis() / pBody->GetObserverDistance();
                     intensity *= static_cast<float_t>(SR_MIN(ratio * ratio, 4.0));
@@ -89,11 +96,11 @@ namespace SR_GRAPH_NS {
         /// высота над горизонтом наблюдателя: на сферическом мире верх зависит от того, где он стоит
         const SR_MATH_NS::FVector3 observerUp = m_renderScene ? m_renderScene->GetLightSystem()->GetObserverUp() : SR_MATH_NS::FVector3::Up();
 
-        const float_t sunHeight = SR_MATH_NS::Clamp(
+        const float_t sunHeight = hasHorizon ? (SR_MATH_NS::Clamp(
             SR_MATH_NS::Dot(-m_params.direction, observerUp),
             0.0f,
             1.0f
-        ) + m_skyHeightOffset;
+        ) + m_skyHeightOffset) : 1.f;
 
         // ------------------------------------------------------------
         // Base sun color (Kelvin + Filter)
@@ -142,7 +149,7 @@ namespace SR_GRAPH_NS {
         // Intensity (SOFTER curve, Unity-like)
         // ------------------------------------------------------------
         /// сумерки: свет под горизонтом плавно гаснет (0..-10 градусов), а не обрывается
-        const float_t rawHeight = SR_MATH_NS::Dot(-m_params.direction, observerUp);
+        const float_t rawHeight = hasHorizon ? SR_MATH_NS::Dot(-m_params.direction, observerUp) : 1.f;
         const float_t twilight = SR_MATH_NS::Curve::SmoothStep(-0.17f, 0.02f, rawHeight);
 
         /// у горизонта прямой свет не обрывается в ноль, а затухает вместе с сумерками

@@ -95,10 +95,10 @@ namespace SR_GRAPH_NS {
         }
     }
 
-    void LightSystem::SetObserverUp(const SR_MATH_NS::FVector3& up) {
+    void LightSystem::SetObserverUp(const SR_MATH_NS::FVector3& up, bool forceUpdate) {
         /// ~0.25 градуса: на планете 20 км это ~90 м пути, высота солнца меняется незаметно
         constexpr float_t minChangeCos = 0.99999f;
-        if (SR_MATH_NS::Dot(m_observerUp, up) > minChangeCos) {
+        if (!forceUpdate && SR_MATH_NS::Dot(m_observerUp, up) > minChangeCos) {
             return;
         }
 
@@ -212,7 +212,10 @@ namespace SR_GRAPH_NS {
         shader.SetVec4(SHADER_PRIMARY_DISK_PARAMS, makeDiskParams(primary, primary.starsIntensity));
         shader.SetVec4(SHADER_SECONDARY_DISK_PARAMS, makeDiskParams(secondary, primary.starsIntensity));
 
+        /// Небо рисуется и SkyboxPass, и проходом мешей (SkyboxComponent): uniform'ы неба нужны во всех проходах
         if (m_renderScene) {
+            shader.SetVec4(SHADER_SKY_ROTATION, m_renderScene->GetSkyRotation());
+            m_renderScene->GetSkyBodies().UseUniforms(shader);
             m_renderScene->GetSkyBodies().UseAtmosphereUniforms(shader);
         }
     }

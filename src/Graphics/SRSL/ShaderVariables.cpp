@@ -67,6 +67,7 @@ namespace SR_SRSL_NS {
         { "SKY_BODY_COLORS",                "vec4[16]"      },
         { "SKY_BODY_ATMOSPHERES",           "vec4[16]"      },
         { "SKY_REFERENCE_BODY",             "vec4"          },
+        { "SKY_REFERENCE_VISIBILITY",       "float"         },
         { "ATMOSPHERE_PARAMS",              "vec4"          },
         { "ATMOSPHERE_COLOR",               "vec4"          },
     };

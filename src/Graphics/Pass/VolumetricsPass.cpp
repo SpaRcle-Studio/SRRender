@@ -27,6 +27,7 @@ namespace SR_GRAPH_NS {
     bool VolumetricsPass::Render() {
         /// без компонентов буфер остается очищенным в (0, 0, 0, 1) - эффектов нет
         if (!GetRenderScene()->GetVolumetricClouds() && !GetRenderScene()->GetVolumetricFog()) {
+            m_isRendered = false;
             return false;
         }
         return Super::Render();

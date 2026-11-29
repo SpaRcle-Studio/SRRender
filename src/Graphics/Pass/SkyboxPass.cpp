@@ -133,7 +133,6 @@ namespace SR_GRAPH_NS {
             pShader->SetVec3(SHADER_VIEW_POSITION, pCamera->GetPosition());
             pShader->SetVec4(SHADER_WORLD_SHAPE, GetRenderScene()->GetWorldShapeParams(pCamera->GetPosition()));
             pShader->SetVec3(SHADER_WORLD_ORIGIN, GetRenderScene()->GetWorldOrigin());
-            pShader->SetVec4(SHADER_SKY_ROTATION, GetRenderScene()->GetSkyRotation());
             pShader->SetVec3(SHADER_VIEW_DIRECTION, pCamera->GetViewDirection());
             pShader->SetMat4(SHADER_INVERSE_PROJECTION_MATRIX, pCamera->GetInverseProjection());
             pShader->SetMat4(SHADER_INVERSE_VIEW_MATRIX, pCamera->GetInverseViewTranslate());
@@ -148,7 +147,6 @@ namespace SR_GRAPH_NS {
             pShader->SetFloat(SHADER_SHADOW_STRENGTH, dirLightParams.shadowStrength);
             pShader->SetFloat(SHADER_AMBIENT_INTENSITY, dirLightParams.ambientIntensity);
             GetRenderScene()->GetLightSystem()->UseSkyUniforms(*pShader);
-            GetRenderScene()->GetSkyBodies().UseUniforms(*pShader);
 
             pShader->EndSharedUBO();
         }

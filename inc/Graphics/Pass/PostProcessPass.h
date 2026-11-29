@@ -56,6 +56,7 @@ namespace SR_GRAPH_NS {
         int32_t m_virtualDescriptor = SR_ID_INVALID;
         int32_t m_virtualUBO = SR_ID_INVALID;
         bool m_dirtyShader = true;
+        bool m_isRendered = false;
         SR_SRSL_NS::ShaderParams m_shaderParams;
 
         /// @property

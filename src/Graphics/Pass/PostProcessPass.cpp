@@ -48,6 +48,8 @@ namespace SR_GRAPH_NS {
     bool PostProcessPass::Render() {
         SR_TRACY_ZONE;
 
+        m_isRendered = false;
+
         if (!m_material) {
             return false;
         }
@@ -102,22 +104,28 @@ namespace SR_GRAPH_NS {
         pShader->UnUse();
 
         m_dirtyShader = false;
+        m_isRendered = true;
 
         return true;
     }
 
     void PostProcessPass::Update() {
-        if (m_virtualUBO == SR_ID_INVALID || !m_material) {
+        /// UBO под хендл шейдера выделяется только внутри render state, т.е. в Render.
+        /// Если Render в этом кадре не дошёл до отрисовки, данных под текущий хендл может не быть
+        if (m_virtualUBO == SR_ID_INVALID || !m_material || !m_isRendered) {
             return;
         }
 
         SR_TRACY_ZONE;
 
         SR_GTYPES_NS::Shader* pShader = m_material->GetShader(m_shaderParams);
+        if (!pShader || !pShader->Ready()) {
+            return;
+        }
 
         GetPipeline()->SetCurrentShader(pShader);
 
-        if (pShader && pShader->BeginSharedUBO()) {
+        if (pShader->BeginSharedUBO()) {
             SR_MATH_NS::FVector2 resolution;
             if (auto&& pCamera = GetRenderScene()->GetMainCamera()) {
                 resolution = pCamera->GetViewportSize().Cast<float_t>();

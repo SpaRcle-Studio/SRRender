@@ -8,15 +8,16 @@
 
 #include <Utils/World/Scene.h>
 #include <Utils/World/CelestialSystem.h>
+#include <Utils/Math/Curve.h>
 
 namespace SR_GRAPH_NS {
-    void SkyBodies::Update(const SR_WORLD_NS::Scene* pScene) {
+    void SkyBodies::Update(const SR_WORLD_NS::Scene* pScene, float_t cameraFar) {
         SR_TRACY_ZONE;
 
         m_count = 0;
 
         auto&& pSystem = SR_UTILS_NS::CelestialSystem::Find(pScene);
-        UpdateReference(pSystem ? pSystem->GetReferenceBody() : nullptr);
+        UpdateReference(pSystem ? pSystem->GetReferenceBody() : nullptr, cameraFar);
         if (!pSystem) {
             return;
         }
@@ -41,7 +42,6 @@ namespace SR_GRAPH_NS {
                 continue;
             }
 
-            /// Переполнение: вытесняется наименее заметное тело (по видимой площади диска и яркости)
             uint32_t index = m_count;
             if (m_count == SKY_BODIES_MAX) {
                 index = 0;
@@ -71,12 +71,23 @@ namespace SR_GRAPH_NS {
         }
     }
 
-    void SkyBodies::UpdateReference(const SR_UTILS_NS::CelestialBody* pReference) {
+    void SkyBodies::UpdateReference(const SR_UTILS_NS::CelestialBody* pReference, float_t cameraFar) {
+        m_referenceVisibility = 1.f;
+
         if (!pReference) {
             m_atmosphereParams = SR_MATH_NS::FVector4(1.f, 8000.f, 1.f, 1.f);
             m_atmosphereColor = SR_MATH_NS::FVector4(1.f, 1.f, 1.f, 0.f);
             m_referenceBody = SR_MATH_NS::FVector4(0.3f, 0.3f, 0.3f, 0.f);
             return;
+        }
+
+        /// Сфера - номинальный радиус, рельеф местами ниже: когда горизонт ближе дальней плоскости, весь видимый диск
+        /// рисует геометрия поверхности, а сфера только выступала бы ободком над её краем
+        if (pReference->GetSurfaceObject() && cameraFar > 0.f) {
+            const double_t distance = pReference->GetObserverDistance();
+            const double_t radius = pReference->GetRadius();
+            const double_t horizon = distance > radius ? std::sqrt(distance * distance - radius * radius) : 0.0;
+            m_referenceVisibility = SR_MATH_NS::Curve::SmoothStep(0.6f * cameraFar, 0.9f * cameraFar, static_cast<float_t>(horizon));
         }
 
         const SR_MATH_NS::FColor& tint = pReference->GetAtmosphereColor();
@@ -86,10 +97,11 @@ namespace SR_GRAPH_NS {
             SR_MAX(pReference->GetAtmosphereDensity(), 0.f),
             SR_MAX(pReference->GetAtmosphereHeight(), 1.f),
             SR_MAX(pReference->GetAtmosphereHaze(), 0.f),
-            1.f
+            pReference->GetSurfaceObject() ? 1.f : 2.f
         );
         m_atmosphereColor = SR_MATH_NS::FVector4(tint.r, tint.g, tint.b, 0.f);
-        m_referenceBody = SR_MATH_NS::FVector4(color.r, color.g, color.b, pReference->GetSkyBands());
+        const float_t brightness = pReference->GetSkyBrightness();
+        m_referenceBody = SR_MATH_NS::FVector4(color.r * brightness, color.g * brightness, color.b * brightness, pReference->GetSkyBands());
     }
 
     SR_MATH_NS::FVector4 SkyBodies::GetAtmosphereRim(const SR_UTILS_NS::CelestialBody* pBody) {
@@ -98,7 +110,7 @@ namespace SR_GRAPH_NS {
             return SR_MATH_NS::FVector4(0.f, 0.f, 0.f, 0.f);
         }
 
-        /// Рэлеевский цвет воздуха (коэффициенты рассеяния Земли с оттенком тела), дымка разбавляет его цветом тела
+        /// коэффициенты рэлеевского рассеяния - те же, что ATMO_BETA_R в atmosphere.srsl
         const SR_MATH_NS::FColor& tint = pBody->GetAtmosphereColor();
         SR_MATH_NS::FVector3 rayleigh(5.802f * tint.r, 13.558f * tint.g, 33.1f * tint.b);
         const float_t maxComponent = SR_MAX(SR_MAX(rayleigh.x, rayleigh.y), SR_MAX(rayleigh.z, 1e-4f));
@@ -108,7 +120,6 @@ namespace SR_GRAPH_NS {
         const float_t haze = SR_MATH_NS::Clamp(pBody->GetAtmosphereHaze() * 0.15f, 0.f, 0.8f);
         const float_t strength = SR_MATH_NS::Clamp(density, 0.f, 2.f);
 
-        /// Видимая толщина - несколько высот однородной атмосферы
         const float_t thickness = static_cast<float_t>(4.0 * static_cast<double_t>(pBody->GetAtmosphereHeight()) / pBody->GetRadius());
 
         return SR_MATH_NS::FVector4(
@@ -126,6 +137,7 @@ namespace SR_GRAPH_NS {
         shader.SetValue<false>(SHADER_SKY_BODY_COLORS, m_colors.data());
         shader.SetValue<false>(SHADER_SKY_BODY_ATMOSPHERES, m_atmospheres.data());
         shader.SetVec4(SHADER_SKY_REFERENCE_BODY, m_referenceBody);
+        shader.SetFloat(SHADER_SKY_REFERENCE_VISIBILITY, m_referenceVisibility);
     }
 
     void SkyBodies::UseAtmosphereUniforms(SR_GTYPES_NS::Shader& shader) const {
