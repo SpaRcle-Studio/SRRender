@@ -91,7 +91,6 @@ namespace SR_GRAPH_NS {
         void UnRegisterRenderTarget(SR_GTYPES_NS::RenderTarget* pRenderTarget);
         SR_NODISCARD SR_GTYPES_NS::RenderTarget* FindRenderTarget(SR_UTILS_NS::StringAtom name) const;
 
-        SR_NODISCARD bool IsOptimizedRenderUpdateEnabled() const noexcept { return m_isOptimizedUpdateEnabled; }
         SR_NODISCARD bool IsFrustumCullingEnabled() const noexcept { return m_isFrustumCullingEnabled; }
         SR_NODISCARD bool IsEmpty() const;
         SR_NODISCARD bool IsDirty() const;
@@ -127,7 +126,6 @@ namespace SR_GRAPH_NS {
         void SetActivePreset(SR_UTILS_NS::StringAtom name);
         void SetGraphicsSettings(const ActiveGraphicsSettings& settings, bool reload = true);
 
-        void SetOptimizedRenderUpdateEnabled(bool enabled) noexcept { m_isOptimizedUpdateEnabled = enabled; }
         bool SetCurrentShader(ShaderPtr pShader);
         void GarbageCollect() { m_isNeedGarbageCollection = true; }
 
@@ -177,7 +175,6 @@ namespace SR_GRAPH_NS {
 
         bool m_isFrustumCullingEnabled = true;
         bool m_isNeedGarbageCollection = false;
-        bool m_isOptimizedUpdateEnabled = false;
 
     };
 }

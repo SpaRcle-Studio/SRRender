@@ -191,7 +191,6 @@ namespace SR_GRAPH_NS {
         SR_INFO("RenderContext::Init() : initializing render context...");
 
         m_activePreset = SR_UTILS_NS::StoreUtils::User::GetString("RenderPreset", "Default");
-        m_isOptimizedUpdateEnabled = SR_UTILS_NS::Features::Instance().Enabled("OptimizedRenderUpdate", true);
         m_isFrustumCullingEnabled = SR_UTILS_NS::Features::Instance().Enabled("FrustumCulling");
 
         if (!InitPipeline()) {
@@ -206,11 +205,10 @@ namespace SR_GRAPH_NS {
             "  MSAA samples:            {}\n"
             "  Supported MSAA samples:  {}\n"
             "  Swapchain images:        {}\n"
-            "  Optimized render update: {}\n"
             "  Frustum culling:         {}",
             SR_UTILS_NS::EnumReflector::ToStringAtom(m_pipeline->GetType()), m_activePreset,
             m_pipeline->IsVSyncEnabled(), m_pipeline->GetSamplesCount(), m_pipeline->GetSupportedSamples(), m_pipeline->GetSwapchainImagesCount(),
-            m_isOptimizedUpdateEnabled, m_isFrustumCullingEnabled);
+            m_isFrustumCullingEnabled);
 
         SR_INFO("RenderContext::Init() : initializing overlay...");
 
