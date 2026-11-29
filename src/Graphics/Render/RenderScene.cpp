@@ -28,6 +28,7 @@
 #include <Utils/Events/Broadcaster.h>
 #include <Utils/World/WorldShape.h>
 #include <Utils/World/FloatingOrigin.h>
+#include <Utils/World/CelestialSystem.h>
 
 namespace SR_GRAPH_NS {
     RenderScene::RenderScene(const ScenePtr& scene, RenderContext* pContext)
@@ -186,6 +187,8 @@ namespace SR_GRAPH_NS {
             m_lightSystem->SetObserverUp(SR_UTILS_NS::WorldShape::FindUp(m_scene.Get(), pCamera->GetPosition()));
         }
 
+        m_skyBodies.Update(m_scene.Get());
+
         SR_RENDER_TECHNIQUES_CALL(Update)
     }
 
@@ -198,6 +201,10 @@ namespace SR_GRAPH_NS {
             return pFloatingOrigin->GetOriginApprox();
         }
         return SR_MATH_NS::FVector3();
+    }
+
+    SR_MATH_NS::FVector4 RenderScene::GetSkyRotation() const {
+        return SR_UTILS_NS::CelestialSystem::FindSkyRotation(m_scene.Get());
     }
 
     void RenderScene::PostUpdate() {

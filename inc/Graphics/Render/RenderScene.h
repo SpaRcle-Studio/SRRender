@@ -10,6 +10,7 @@
 #include <Graphics/Render/FlatCluster.h>
 #include <Graphics/GUI/WidgetManager.h>
 #include <Graphics/Particles/ParticleUpdater.h>
+#include <Graphics/Render/SkyBodies.h>
 
 #include <Utils/Common/NonCopyable.h>
 #include <Utils/Common/Subscription.h>
@@ -118,6 +119,10 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD SR_MATH_NS::FVector4 GetWorldShapeParams(const SR_MATH_NS::FVector3& viewPosition) const;
         /// Абсолютное начало координат для шейдеров (WORLD_ORIGIN), без FloatingOrigin - ноль
         SR_NODISCARD SR_MATH_NS::FVector3 GetWorldOrigin() const;
+        /// Поворот неба для шейдеров (SKY_ROTATION), без CelestialSystem - нулевой кватернион (без поворота)
+        SR_NODISCARD SR_MATH_NS::FVector4 GetSkyRotation() const;
+        /// Дальние небесные тела для неба, обновляются раз в кадр в Update
+        SR_NODISCARD const SkyBodies& GetSkyBodies() const noexcept { return m_skyBodies; }
         SR_NODISCARD SR_ANIMATIONS_NS::Skeleton* GetCurrentSkeleton() const { return m_currentSkeleton; }
         SR_NODISCARD const RenderScene::PipelinePtr& GetPipelineRef() const;
         SR_NODISCARD const RenderScene::PipelinePtr& GetPipeline() const;
@@ -157,6 +162,7 @@ namespace SR_GRAPH_NS {
         LightSystem* m_lightSystem = nullptr;
         VolumetricClouds* m_volumetricClouds = nullptr;
         VolumetricFog* m_volumetricFog = nullptr;
+        SkyBodies m_skyBodies;
         CameraPtr m_mainCamera;
 
         std::vector<CameraPtr> m_editorCameras;

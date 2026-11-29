@@ -53,6 +53,8 @@ namespace SR_GRAPH_NS {
         float_t m_diskIntensity = 1.f;
         /// @property @onChanged(UpdateLightParams) @group(CelestialBody)
         SR_MATH_NS::FColor m_diskTint = SR_MATH_NS::FColor(1.f);
+        /// @property @onChanged(UpdateLightParams) @group(CelestialBody) @tooltip(With a CelestialBody on the object the disk size is its real angular size times this scale (angularDiameter is ignored), reflected light is scaled by the phase)
+        float_t m_bodyDiskScale = 1.f;
 
     private:
         DirectionalLightParams m_params;

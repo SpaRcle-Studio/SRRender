@@ -203,6 +203,7 @@ namespace SR_GRAPH_NS {
 
         void CleanupCompletedRequests();
         void DestroyAsyncComputes();
+        void WaitAllAsyncComputes();
 
     private:
         /// Задача, в которую сейчас пишутся команды вычислений (см. BeginAsyncCompute), SR_ID_INVALID - нет

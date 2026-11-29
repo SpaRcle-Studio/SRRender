@@ -2467,6 +2467,9 @@ namespace SR_GRAPH_NS {
         ++m_state.deletions;
 
         WaitRenderIdle();
+        /// Асинхронные вычисления идут в своей очереди и в WaitRenderIdle не входят: программа, уничтоженная
+        /// под выполняющейся задачей, портит её результат (перезагрузка шейдеров при смене пресета качества)
+        WaitAllAsyncComputes();
 
         if (!m_memory->FreeShaderProgram(*id)) {
             PipelineError("VulkanPipeline::FreeShader() : failed free shader program!");
@@ -3705,6 +3708,21 @@ namespace SR_GRAPH_NS {
         auto&& asyncCompute = m_internalData->asyncComputes[taskId];
         asyncCompute.isBusy = false;
         asyncCompute.isSubmitted = false;
+    }
+
+    void VulkanPipeline::WaitAllAsyncComputes() {
+        SR_TRACY_ZONE;
+
+        if (!m_kernel || !m_kernel->GetDevice()) {
+            return;
+        }
+
+        /// Задачи остаются за владельцами: ReleaseAsyncCompute вызывают они, здесь только ожидание
+        for (auto&& asyncCompute : m_internalData->asyncComputes) {
+            if (asyncCompute.isSubmitted) {
+                vkWaitForFences(*m_kernel->GetDevice(), 1, &asyncCompute.fence, VK_TRUE, UINT64_MAX);
+            }
+        }
     }
 
     void VulkanPipeline::DestroyAsyncComputes() {

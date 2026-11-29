@@ -59,6 +59,16 @@ namespace SR_SRSL_NS {
         { "SECONDARY_DISK_PARAMS",          "vec4"          },
         { "WORLD_SHAPE",                    "vec4"          },
         { "WORLD_ORIGIN",                   "vec3"          },
+        { "SKY_ROTATION",                   "vec4"          },
+        /// размер массивов - RenderScene::SKY_BODIES_MAX
+        { "SKY_BODY_COUNT",                 "int"           },
+        { "SKY_BODY_DIRECTIONS",            "vec4[16]"      },
+        { "SKY_BODY_STARS",                 "vec4[16]"      },
+        { "SKY_BODY_COLORS",                "vec4[16]"      },
+        { "SKY_BODY_ATMOSPHERES",           "vec4[16]"      },
+        { "SKY_REFERENCE_BODY",             "vec4"          },
+        { "ATMOSPHERE_PARAMS",              "vec4"          },
+        { "ATMOSPHERE_COLOR",               "vec4"          },
     };
 
     const SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, SR_UTILS_NS::StringAtom>& GetDefaultUniforms() {

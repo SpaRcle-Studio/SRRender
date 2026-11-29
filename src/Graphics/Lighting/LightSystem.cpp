@@ -87,11 +87,12 @@ namespace SR_GRAPH_NS {
             return;
         }
 
+        /// Без SetDirty: параметры света доходят до шейдеров uniform'ами в Update проходов каждый кадр и могут
+        /// меняться каждый кадр, а SetDirty перезаписывает командные буферы всей сцены во всех кадрах swapchain.
+        /// Перезапись нужна только при смене набора источников - Register/Remove
         if (type == LightType::Directional) {
             UpdateDirectionalLights();
         }
-
-        m_renderScene->SetDirty();
     }
 
     void LightSystem::SetObserverUp(const SR_MATH_NS::FVector3& up) {
@@ -111,7 +112,6 @@ namespace SR_GRAPH_NS {
         }
 
         UpdateDirectionalLights();
-        m_renderScene->SetDirty();
     }
 
     const DirectionalLightParams& LightSystem::GetDirectionalLightParams() const noexcept {
@@ -211,5 +211,9 @@ namespace SR_GRAPH_NS {
         shader.SetVec3(SHADER_SECONDARY_DISK_COLOR, secondary.diskColor.RGB());
         shader.SetVec4(SHADER_PRIMARY_DISK_PARAMS, makeDiskParams(primary, primary.starsIntensity));
         shader.SetVec4(SHADER_SECONDARY_DISK_PARAMS, makeDiskParams(secondary, primary.starsIntensity));
+
+        if (m_renderScene) {
+            m_renderScene->GetSkyBodies().UseAtmosphereUniforms(shader);
+        }
     }
 }

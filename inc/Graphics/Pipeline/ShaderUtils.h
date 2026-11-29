@@ -99,6 +99,22 @@ namespace SR_GRAPH_NS {
     SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_WORLD_SHAPE = "WORLD_SHAPE";
     /// Абсолютное начало координат (SR_UTILS_NS::FloatingOrigin), для процедурики в абсолютных координатах
     SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_WORLD_ORIGIN = "WORLD_ORIGIN";
+    /// Поворот осей сцены в инерциальные (SR_UTILS_NS::CelestialSystem), кватернион xyzw: звезды неподвижны в инерциальной системе
+    SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_SKY_ROTATION = "SKY_ROTATION";
+    /// Дальние небесные тела на небе (SkyBodies), массивы по SkyBodies::SKY_BODIES_MAX:
+    /// направления - xyz от наблюдателя, w угловой радиус; звезды - xyz от тела к звезде, w полосы; цвета - rgb, a яркость;
+    /// атмосферы - rgb цвет ободка, w его толщина в радиусах тела
+    SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_SKY_BODY_COUNT = "SKY_BODY_COUNT";
+    SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_SKY_BODY_DIRECTIONS = "SKY_BODY_DIRECTIONS";
+    SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_SKY_BODY_STARS = "SKY_BODY_STARS";
+    SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_SKY_BODY_COLORS = "SKY_BODY_COLORS";
+    SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_SKY_BODY_ATMOSPHERES = "SKY_BODY_ATMOSPHERES";
+    /// Опорное тело из космоса (сфера WORLD_SHAPE на небе): rgb цвет, w полосы
+    SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_SKY_REFERENCE_BODY = "SKY_REFERENCE_BODY";
+    /// Атмосфера опорного тела (Common/atmosphere.srsl): плотность, высота однородной атмосферы, дымка, 1 - задано;
+    /// цвет - множители рэлеевского рассеяния
+    SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_ATMOSPHERE_PARAMS = "ATMOSPHERE_PARAMS";
+    SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_ATMOSPHERE_COLOR = "ATMOSPHERE_COLOR";
 
     SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_SECONDARY_LIGHT_DIRECTION = "SECONDARY_LIGHT_DIRECTION";
     SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_PRIMARY_SKY_ILLUMINANCE = "PRIMARY_SKY_ILLUMINANCE";
