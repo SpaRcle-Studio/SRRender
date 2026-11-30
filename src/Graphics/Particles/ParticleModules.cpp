@@ -77,6 +77,10 @@ namespace SR_GRAPH_NS {
         : length(2.f, 4.f)
     { }
 
+    ParticleRendererModule::ParticleRendererModule()
+        : ribbonWidthOverTrail(1.f)
+    { }
+
     ParticleTextureSheetModule::ParticleTextureSheetModule()
         : frameOverTime(ParticleCurve::Linear(0.f, 1.f), 1.f)
         , startFrame(0.f)

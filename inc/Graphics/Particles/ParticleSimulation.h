@@ -50,6 +50,10 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::Vector<float_t> rotations;
         SR_UTILS_NS::Vector<float_t> frames;
         SR_UTILS_NS::Vector<uint32_t> seeds;
+        /// Лента частицы в режиме Ribbon.
+        SR_UTILS_NS::Vector<uint32_t> ribbonIds;
+        /// Порядковый номер рождения: точки ленты соединяются от старых к новым.
+        SR_UTILS_NS::Vector<uint32_t> births;
     };
 
     /// События частиц в мировых координатах, для дочерних эмиттеров.
@@ -57,12 +61,14 @@ namespace SR_GRAPH_NS {
         static constexpr uint32_t MaxEvents = 1024;
 
         void Clear() noexcept;
-        void Add(const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& velocity);
+        void Add(const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& velocity, uint32_t source);
 
         SR_NODISCARD uint32_t GetCount() const noexcept { return static_cast<uint32_t>(positions.size()); }
 
         SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> positions;
         SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> velocities;
+        /// Seed частицы, породившей событие: частицы дочернего эмиттера от одного источника образуют одну ленту.
+        SR_UTILS_NS::Vector<uint32_t> sources;
     };
 
     /// Рождение частиц не у эмиттера, а в заданной точке (дочерний эмиттер в месте события).
@@ -71,6 +77,7 @@ namespace SR_GRAPH_NS {
         SR_MATH_NS::FVector3 position;
         SR_MATH_NS::FVector3 velocity;
         float_t inheritVelocity = 0.f;
+        uint32_t ribbonId = 0;
     };
 
     struct ParticleSimulationContext {
@@ -127,7 +134,10 @@ namespace SR_GRAPH_NS {
         void UpdateLightning(const ParticleEffect& effect, const ParticleSimulationContext& context, float_t deltaTime);
         void BuildCollisionPlanes(const ParticleEffect& effect, const ParticleSimulationContext& context);
         void AddEventAt(const ParticleSimulationContext& context, ParticleSubEmitterEvent event,
-            const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& velocity, bool isWorldSpace);
+            const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& velocity, uint32_t source, bool isWorldSpace);
+        /// Скорость вращения вокруг центра и радиальная из VelocityOverLifetime, в пространстве симуляции
+        SR_NODISCARD SR_MATH_NS::FVector3 GetOrbitalVelocity(const ParticleEffect& effect, const ParticleSimulationContext& context,
+            uint32_t index, float_t t, float_t deltaTime) const;
         /// Возвращает true, если после ударов есть частицы с исчерпанным временем жизни
         SR_NODISCARD bool UpdateCollisions(const ParticleEffect& effect, const ParticleSimulationContext& context);
         void RemoveDead(const ParticleEffect& effect, const ParticleSimulationContext& context);
@@ -169,6 +179,7 @@ namespace SR_GRAPH_NS {
         float_t m_delay = 0.f;
         float_t m_rateAccumulator = 0.f;
         float_t m_distanceAccumulator = 0.f;
+        uint32_t m_birthCounter = 0;
 
         bool m_isPlaying = false;
         bool m_isEmitting = false;

@@ -30,6 +30,9 @@ namespace SR_GRAPH_NS {
         .AddAttribute(SR_UTILS_NS::VertexAttribute::Custom1, SR_UTILS_NS::VertexAttributeFormat::Float32, 4)
         .SetInstanced(true);
 
+    /// Те же атрибуты, но по вершинам: у каждой точки ленты своя пара вершин. Смещения полей совпадают с инстансными
+    static const auto ParticleRibbonLayout = SR_UTILS_NS::VertexLayoutDescription(ParticleInstanceLayout).SetInstanced(false);
+
     static const auto ParticleGeometryLayout = SR_UTILS_NS::VertexLayoutDescription()
         .AddAttribute(SR_UTILS_NS::VertexAttribute::Position, SR_UTILS_NS::VertexAttributeFormat::Float32, 3)
         .AddAttribute(SR_UTILS_NS::VertexAttribute::UV0, SR_UTILS_NS::VertexAttributeFormat::Float32, 2)
@@ -45,6 +48,10 @@ namespace SR_GRAPH_NS {
     /// velocity xyz, age 0..1
     static const uint32_t ParticleMotionOffset = ParticleInstanceLayout.Find(SR_UTILS_NS::VertexAttribute::Custom1)->offset / sizeof(float_t);
     static constexpr float_t ParticleGravity = 9.81f;
+    /// Сегмент ленты - два треугольника без индексов: номер точки сегмента и сторона ленты для каждой вершины
+    static constexpr uint32_t ParticleRibbonSegmentVertices = 6;
+    static constexpr std::array<uint32_t, ParticleRibbonSegmentVertices> ParticleRibbonSegmentPoints = { 0, 1, 1, 0, 1, 0 };
+    static constexpr std::array<float_t, ParticleRibbonSegmentVertices> ParticleRibbonSegmentSides = { -0.5f, -0.5f, 0.5f, -0.5f, 0.5f, 0.5f };
 
     ParticleSystem::ParticleSystem()
         : Super()
@@ -200,17 +207,19 @@ namespace SR_GRAPH_NS {
             return;
         }
 
-        const uint32_t capacity = SR_MAX(pEffect->main.maxParticles, 1U);
+        const uint32_t capacity = GetBufferCapacity(*pEffect);
         if (capacity != m_instanceCapacity && TryGetPipeline()) {
             FreeInstanceBuffers();
             AllocateInstanceBuffers(capacity);
             ReRegisterRenderObject();
         }
 
-        /// В режиме меша меняются вершинные буферы и раскладка — нужна перерегистрация, остальное — uniform'ы
+        /// В режимах меша и ленты меняются вершинные буферы и раскладка — нужна перерегистрация, остальное — uniform'ы
         const bool isMeshMode = IsMeshMode();
-        if (isMeshMode != m_isMeshMode) {
+        const bool isRibbonMode = IsRibbonMode();
+        if (isMeshMode != m_isMeshMode || isRibbonMode != m_isRibbonMode) {
             m_isMeshMode = isMeshMode;
+            m_isRibbonMode = isRibbonMode;
             m_dirtyFramesMask = SR_UINT32_MAX;
             ReRegisterRenderObject();
         }
@@ -330,6 +339,7 @@ namespace SR_GRAPH_NS {
         for (uint32_t i = 0; i < events.GetCount(); ++i) {
             origin.position = events.positions[i];
             origin.velocity = events.velocities[i];
+            origin.ribbonId = events.sources[i];
             m_simulation.EmitAt(*pEffect, m_context, origin, SR_MAX(m_subEmitterCount, 1U));
         }
     }
@@ -457,6 +467,11 @@ namespace SR_GRAPH_NS {
     void ParticleSystem::FillInstanceData(const ParticleEffect* pEffect) {
         SR_TRACY_ZONE;
 
+        if (pEffect && GetRenderMode(*pEffect) == ParticleRenderMode::Ribbon) {
+            FillRibbonData(*pEffect);
+            return;
+        }
+
         auto&& particles = m_simulation.GetParticles();
         const uint32_t count = SR_MIN(particles.count, m_instanceCapacity);
 
@@ -501,10 +516,65 @@ namespace SR_GRAPH_NS {
         m_filledInstances = count;
     }
 
+    void ParticleSystem::FillRibbonData(const ParticleEffect& effect) {
+        SR_TRACY_ZONE;
+
+        m_ribbonBuilder.Build(m_simulation.GetParticles(), effect.lightning.enabled, effect.renderer.ribbonWidthOverTrail);
+
+        const ParticleRibbonPoint* pPoints = m_ribbonBuilder.GetPoints();
+        const uint32_t pointsCount = m_ribbonBuilder.GetPointsCount();
+
+        float_t* pData = m_instanceData.data();
+        uint32_t vertex = 0;
+
+        for (uint32_t segment = 1; segment < pointsCount; ++segment) {
+            if (pPoints[segment].isRibbonStart) {
+                continue;
+            }
+
+            if (vertex + ParticleRibbonSegmentVertices > m_instanceCapacity) {
+                break;
+            }
+
+            for (uint32_t corner = 0; corner < ParticleRibbonSegmentVertices; ++corner) {
+                auto&& point = pPoints[segment - 1 + ParticleRibbonSegmentPoints[corner]];
+                float_t* pVertex = pData + vertex * ParticleInstanceFloats;
+
+                float_t* pPosition = pVertex + ParticlePositionOffset;
+                pPosition[0] = point.position.x;
+                pPosition[1] = point.position.y;
+                pPosition[2] = point.position.z;
+
+                /// width, сторона ленты -0.5 или 0.5, U вдоль ленты, кадр
+                float_t* pParams = pVertex + ParticleParamsOffset;
+                pParams[0] = point.width;
+                pParams[1] = ParticleRibbonSegmentSides[corner];
+                pParams[2] = point.u;
+                pParams[3] = point.frame;
+
+                float_t* pColor = pVertex + ParticleColorOffset;
+                pColor[0] = point.color.x;
+                pColor[1] = point.color.y;
+                pColor[2] = point.color.z;
+                pColor[3] = point.color.w;
+
+                float_t* pMotion = pVertex + ParticleMotionOffset;
+                pMotion[0] = point.tangent.x;
+                pMotion[1] = point.tangent.y;
+                pMotion[2] = point.tangent.z;
+                pMotion[3] = point.age01;
+
+                ++vertex;
+            }
+        }
+
+        m_filledInstances = vertex;
+    }
+
     ParticleRenderMode ParticleSystem::GetRenderMode(const ParticleEffect& effect) {
-        /// Сегменты молнии осмысленны только как отрезки
+        /// Сегменты молнии осмысленны только как ломаная
         if (effect.lightning.enabled) {
-            return ParticleRenderMode::Beam;
+            return ParticleRenderMode::Ribbon;
         }
         return effect.renderer.renderMode;
     }
@@ -512,6 +582,19 @@ namespace SR_GRAPH_NS {
     bool ParticleSystem::IsMeshMode() const {
         auto&& pEffect = GetEffect();
         return pEffect && GetRenderMode(*pEffect) == ParticleRenderMode::Mesh && IsValidMeshId();
+    }
+
+    bool ParticleSystem::IsRibbonMode() const {
+        auto&& pEffect = GetEffect();
+        return pEffect && GetRenderMode(*pEffect) == ParticleRenderMode::Ribbon;
+    }
+
+    uint32_t ParticleSystem::GetBufferCapacity(const ParticleEffect& effect) {
+        const uint32_t maxParticles = SR_MAX(effect.main.maxParticles, 1U);
+        if (GetRenderMode(effect) == ParticleRenderMode::Ribbon) {
+            return maxParticles * ParticleRibbonSegmentVertices;
+        }
+        return maxParticles;
     }
 
     uint64_t ParticleSystem::GetRenderParamsHash() const {
@@ -631,7 +714,12 @@ namespace SR_GRAPH_NS {
 
         /// Раскладка VkDrawIndexedIndirectCommand. Неиндексированная отрисовка читает первые четыре поля,
         /// и нулевой vertexOffset там служит её firstInstance
-        const std::array<uint32_t, 5> arguments = { GetDrawElementsCount(), m_filledInstances, 0, 0, 0 };
+        std::array<uint32_t, 5> arguments = { GetDrawElementsCount(), m_filledInstances, 0, 0, 0 };
+
+        if (IsRibbonMode()) {
+            arguments[0] = m_filledInstances;
+            arguments[1] = 1;
+        }
 
         m_indirectVBOs[frameSlot] = pPipeline->AllocateVBO(m_indirectVBOs[frameSlot], sizeof(arguments), arguments.data());
     }
@@ -644,15 +732,19 @@ namespace SR_GRAPH_NS {
 
         if (m_VBOs[0] == SR_ID_INVALID) {
             auto&& pEffect = GetEffect();
-            AllocateInstanceBuffers(pEffect ? SR_MAX(pEffect->main.maxParticles, 1U) : 1U);
+            AllocateInstanceBuffers(pEffect ? GetBufferCapacity(*pEffect) : 1U);
         }
 
-        /// Обновляется только буфер текущего кадра: AllocateVBO() того же размера пишет прямо в живой буфер
+        /// Обновляется только буфер текущего кадра, и только его заполненная часть: число элементов для GPU
+        /// задают аргументы непрямой отрисовки. Запись идёт прямо в живой буфер, его не читает ни один кадр в полёте
         const uint32_t frameSlot = GetCurrentFrameSlot();
         const uint32_t frameBit = 1U << frameSlot;
 
         if ((m_dirtyFramesMask & frameBit) != 0 && m_VBOs[frameSlot] != SR_ID_INVALID) {
-            m_VBOs[frameSlot] = pPipeline->AllocateVBO(m_VBOs[frameSlot], m_instanceData.size() * sizeof(float_t), m_instanceData.data());
+            const uint64_t filledSize = static_cast<uint64_t>(SR_MIN(m_filledInstances, m_instanceCapacity)) * ParticleInstanceFloats * sizeof(float_t);
+            if (filledSize > 0 && !pPipeline->WriteVBO(m_VBOs[frameSlot], m_instanceData.data(), filledSize)) {
+                m_VBOs[frameSlot] = pPipeline->AllocateVBO(m_VBOs[frameSlot], m_instanceData.size() * sizeof(float_t), m_instanceData.data());
+            }
             WriteIndirectArguments(frameSlot);
             m_dirtyFramesMask &= ~frameBit;
         }
@@ -750,7 +842,7 @@ namespace SR_GRAPH_NS {
             return false;
         }
 
-        GetPipeline()->BindVBO(VBO, 0, VertexInputRate::Instance);
+        GetPipeline()->BindVBO(VBO, 0, IsRibbonMode() ? VertexInputRate::Vertex : VertexInputRate::Instance);
         return true;
     }
 
@@ -784,6 +876,9 @@ namespace SR_GRAPH_NS {
         if (IsMeshMode()) {
             static const std::array<SR_UTILS_NS::VertexLayoutDescription, 2> layouts = { ParticleInstanceLayout, ParticleGeometryLayout };
             return SR_UTILS_NS::VertexLayoutDescriptionsRef(layouts);
+        }
+        if (IsRibbonMode()) {
+            return SR_UTILS_NS::VertexLayoutDescriptionsRef(ParticleRibbonLayout);
         }
         return SR_UTILS_NS::VertexLayoutDescriptionsRef(ParticleInstanceLayout);
     }

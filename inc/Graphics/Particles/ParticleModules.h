@@ -20,7 +20,7 @@ namespace SR_GRAPH_NS {
     )
 
     SR_ENUM_NS_CLASS_T(ParticleRenderMode, uint8_t,
-        Billboard, StretchedBillboard, HorizontalBillboard, VerticalBillboard, Mesh, Beam
+        Billboard, StretchedBillboard, HorizontalBillboard, VerticalBillboard, Mesh, Beam, Ribbon
     )
 
     SR_ENUM_NS_CLASS_T(ParticleSortMode, uint8_t,
@@ -153,6 +153,16 @@ namespace SR_GRAPH_NS {
         ParticleMinMaxCurve y;
         /// @property
         ParticleMinMaxCurve z;
+        /// @property @tooltip(Вращение вокруг центра по оси X пространства модуля, градусы в секунду)
+        ParticleMinMaxCurve orbitalX;
+        /// @property @tooltip(Вращение вокруг центра по оси Y пространства модуля, градусы в секунду)
+        ParticleMinMaxCurve orbitalY;
+        /// @property @tooltip(Вращение вокруг центра по оси Z пространства модуля, градусы в секунду)
+        ParticleMinMaxCurve orbitalZ;
+        /// @property @tooltip(Скорость от центра вращения, отрицательная - к центру)
+        ParticleMinMaxCurve radial;
+        /// @property @tooltip(Центр вращения относительно эмиттера, в его локальных осях)
+        SR_MATH_NS::FVector3 orbitalOffset = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
     };
 
     /// @dontScript
@@ -306,7 +316,7 @@ namespace SR_GRAPH_NS {
         float_t radiusScale = 0.5f;
     };
 
-    /// Каждая излучённая частица становится молнией: ломаной из неподвижных сегментов, рисуемых в режиме Beam.
+    /// Каждая излучённая частица становится молнией: ломаной из неподвижных сегментов, рисуемых лентой (режим Ribbon).
     /// Начало и направление берутся из формы, конец - пересечение с плоскостями Collision (там же событие Collision) или длина.
     /// Ширина, время жизни и цвет сегментов - из Main, одни на всю молнию.
     /// @dontScript
@@ -367,14 +377,22 @@ namespace SR_GRAPH_NS {
     struct SR_GRAPHICS_DLL_API ParticleRendererModule : public SR_UTILS_NS::Serializable {
         SR_STRUCT()
 
+        ParticleRendererModule();
+
         /// @property
         ParticleRenderMode renderMode = ParticleRenderMode::Billboard;
         /// @property @drag(0.01f) @condition(This.renderMode == ParticleRenderMode::StretchedBillboard) @tooltip(Вытягивание вдоль скорости независимо от её величины)
         float_t lengthScale = 2.f;
         /// @property @drag(0.01f) @condition(This.renderMode == ParticleRenderMode::StretchedBillboard) @tooltip(Вытягивание пропорционально скорости)
         float_t velocityScale = 0.f;
-        /// @property @tooltip(Порядок отрисовки внутри эмиттера. ByDistance нужен для смешивания Alpha)
+        /// @property @tooltip(Порядок отрисовки внутри эмиттера. ByDistance нужен для смешивания Alpha) @condition(This.renderMode != ParticleRenderMode::Ribbon)
         ParticleSortMode sortMode = ParticleSortMode::None;
+        /// @property @range(1, 64) @condition(This.renderMode == ParticleRenderMode::Ribbon)
+        /// @tooltip(Число лент: частицы раздаются по ним по очереди рождения. У дочернего эмиттера своя лента от каждой родительской частицы, это число не действует)
+        uint32_t ribbonCount = 1;
+        /// @property @condition(This.renderMode == ParticleRenderMode::Ribbon)
+        /// @tooltip(Множитель ширины вдоль ленты: время кривой 0 - голова, 1 - хвост. Действует вместе с размером частицы)
+        ParticleMinMaxCurve ribbonWidthOverTrail;
     };
 }
 

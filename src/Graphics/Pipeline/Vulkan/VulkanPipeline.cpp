@@ -2591,6 +2591,18 @@ namespace SR_GRAPH_NS {
         return m_memory->UpdateVBO(static_cast<uint32_t>(VBO), pData, size);
     }
 
+    bool VulkanPipeline::WriteVBO(int32_t VBO, const void* pData, uint64_t size) {
+        SR_TRACY_ZONE;
+
+        if (!m_memory || VBO == SR_ID_INVALID) {
+            return false;
+        }
+
+        ++m_state.operations;
+
+        return m_memory->WriteVBO(static_cast<uint32_t>(VBO), pData, size);
+    }
+
     bool VulkanPipeline::UpdateIBO(int32_t IBO, const void* pData, uint64_t size) {
         SR_TRACY_ZONE;
 

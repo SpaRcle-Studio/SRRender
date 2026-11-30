@@ -342,6 +342,16 @@ namespace SR_GRAPH_NS::VulkanTools {
         return false;
     }
 
+    bool MemoryManager::WriteVBO(uint32_t id, const void* pData, uint64_t size) {
+        auto&& pBuffer = m_vboPool.At(static_cast<int32_t>(id));
+        if (!pBuffer || !pData || size == 0 || pBuffer->GetSize() < size) {
+            return false;
+        }
+
+        pBuffer->CopyToDevice(pData, size, true);
+        return true;
+    }
+
     bool MemoryManager::UpdateIBO(uint32_t id, const void* pData, uint64_t size) {
         auto&& pBuffer = m_iboPool.At(static_cast<int32_t>(id));
         if (auto&& pNewBuffer = ReplaceBuffer(pBuffer, pData, size)) {

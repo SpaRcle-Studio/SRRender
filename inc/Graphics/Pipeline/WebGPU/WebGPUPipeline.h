@@ -39,6 +39,8 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD int32_t AllocateVBO(int32_t VBO, uint64_t size, const void* pData) override;
         SR_NODISCARD int32_t AllocateIBO(const void* pIndices, uint32_t indexSize, size_t count, int32_t VBO) override;
         bool UpdateVBO(int32_t VBO, const void* pData, uint64_t size) override;
+        /// UpdateVBO и так пишет на месте, упорядоченно с отправленными командами
+        bool WriteVBO(int32_t VBO, const void* pData, uint64_t size) override { return UpdateVBO(VBO, pData, size); }
         bool UpdateIBO(int32_t IBO, const void* pData, uint64_t size) override;
         SR_NODISCARD int32_t AllocateUBO(uint32_t uboSize) override;
         SR_NODISCARD int32_t AllocateSSBO(uint32_t ssboSize, SSBOUsage usage) override;

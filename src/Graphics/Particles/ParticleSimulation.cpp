@@ -31,6 +31,8 @@ namespace SR_GRAPH_NS {
         rotations.resize(capacity);
         frames.resize(capacity);
         seeds.resize(capacity);
+        ribbonIds.resize(capacity);
+        births.resize(capacity);
     }
 
     void ParticleBuffer::Remove(uint32_t index) noexcept {
@@ -55,6 +57,8 @@ namespace SR_GRAPH_NS {
             rotations[index] = rotations[last];
             frames[index] = frames[last];
             seeds[index] = seeds[last];
+            ribbonIds[index] = ribbonIds[last];
+            births[index] = births[last];
         }
 
         --count;
@@ -71,15 +75,17 @@ namespace SR_GRAPH_NS {
     void ParticleEventBuffer::Clear() noexcept {
         positions.clear();
         velocities.clear();
+        sources.clear();
     }
 
-    void ParticleEventBuffer::Add(const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& velocity) {
+    void ParticleEventBuffer::Add(const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& velocity, uint32_t source) {
         if (positions.size() >= MaxEvents) {
             return;
         }
 
         positions.emplace_back(position);
         velocities.emplace_back(velocity);
+        sources.emplace_back(source);
     }
 
     /// ----------------------------------------------------------------------------------------------------------------
@@ -233,21 +239,21 @@ namespace SR_GRAPH_NS {
         }
 
         const auto velocity = m_particles.velocities[index] + m_particles.animatedVelocities[index];
-        AddEventAt(context, event, m_particles.positions[index], velocity, isWorldSpace);
+        AddEventAt(context, event, m_particles.positions[index], velocity, m_particles.seeds[index], isWorldSpace);
     }
 
     void ParticleSimulation::AddEventAt(const ParticleSimulationContext& context, ParticleSubEmitterEvent event,
-        const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& velocity, bool isWorldSpace
+        const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& velocity, uint32_t source, bool isWorldSpace
     ) {
         if ((context.eventsMask & (1U << static_cast<uint32_t>(event))) == 0) {
             return;
         }
 
         if (isWorldSpace) {
-            GetEventBuffer(event).Add(position, velocity);
+            GetEventBuffer(event).Add(position, velocity, source);
         }
         else {
-            GetEventBuffer(event).Add(TransformPosition(context.emitterMatrix, position), TransformDirection(context.emitterMatrix, velocity));
+            GetEventBuffer(event).Add(TransformPosition(context.emitterMatrix, position), TransformDirection(context.emitterMatrix, velocity), source);
         }
     }
 
@@ -269,7 +275,7 @@ namespace SR_GRAPH_NS {
 
         float_t offset = SR_MAX(context.trailSpacing - travelled, 0.f);
         while (offset <= stepLength) {
-            AddEventAt(context, ParticleSubEmitterEvent::Trail, start + direction * offset, velocity, isWorldSpace);
+            AddEventAt(context, ParticleSubEmitterEvent::Trail, start + direction * offset, velocity, buffer.seeds[index], isWorldSpace);
             offset += context.trailSpacing;
         }
 
@@ -483,6 +489,7 @@ namespace SR_GRAPH_NS {
 
         const bool isWorldSpace = main.simulationSpace == ParticleSimulationSpace::World;
         const auto shapeRotation = SR_MATH_NS::Matrix4x4::FromEulers(shape.rotation);
+        const uint32_t ribbonCount = SR_MAX(effect.renderer.ribbonCount, 1U);
 
         /// Форма строится у эмиттера и переносится в точку события вместе с частицами
         SR_MATH_NS::FVector3 originOffset(0.f, 0.f, 0.f);
@@ -543,7 +550,7 @@ namespace SR_GRAPH_NS {
 
             if (lightning.enabled) {
                 /// Одно событие рождения на молнию, в её начале: по нему дочерний эмиттер даёт вспышку у источника
-                AddEventAt(context, ParticleSubEmitterEvent::Birth, position, SR_MATH_NS::FVector3(0.f, 0.f, 0.f), isWorldSpace);
+                AddEventAt(context, ParticleSubEmitterEvent::Birth, position, SR_MATH_NS::FVector3(0.f, 0.f, 0.f), 0, isWorldSpace);
 
                 const float_t length = lightning.length.Evaluate(cycle01, m_rng.Float01());
                 SpawnBolt(effect, context, position, direction, length, lightning.subdivisions, 1.f, cycle01, m_rng.Next(), 0, 0, 0, 0.f);
@@ -575,6 +582,8 @@ namespace SR_GRAPH_NS {
             buffer.colors[index] = buffer.startColors[index];
             buffer.frames[index] = 0.f;
             buffer.seeds[index] = seed;
+            buffer.births[index] = m_birthCounter++;
+            buffer.ribbonIds[index] = pOrigin ? pOrigin->ribbonId : buffer.births[index] % ribbonCount;
 
             AddEvent(context, ParticleSubEmitterEvent::Birth, index, isWorldSpace);
         }
@@ -601,7 +610,7 @@ namespace SR_GRAPH_NS {
                 }
 
                 if (m_rng.Float01() < impactChance) {
-                    AddEventAt(context, ParticleSubEmitterEvent::Collision, buffer.segmentEnds[i], buffer.velocities[i], isWorldSpace);
+                    AddEventAt(context, ParticleSubEmitterEvent::Collision, buffer.segmentEnds[i], buffer.velocities[i], buffer.seeds[i], isWorldSpace);
                 }
             }
         }
@@ -823,10 +832,13 @@ namespace SR_GRAPH_NS {
             buffer.colors[index] = color;
             buffer.frames[index] = 0.f;
             buffer.seeds[index] = seed;
+            /// Сегменты рождаются от начала к концу: лента основной молнии и каждого ответвления соединяет их по порядку
+            buffer.births[index] = m_birthCounter++;
+            buffer.ribbonIds[index] = seed + branchId * 0x9E3779B9U;
         }
 
         if (isHit) {
-            AddEventAt(context, ParticleSubEmitterEvent::Collision, end, impactVelocity, isWorldSpace);
+            AddEventAt(context, ParticleSubEmitterEvent::Collision, end, impactVelocity, seed, isWorldSpace);
         }
 
         if (isBranch) {
@@ -1016,6 +1028,7 @@ namespace SR_GRAPH_NS {
                     velocityOverLifetime.z.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::VelocityZ))
                 );
                 buffer.animatedVelocities[i] = toSimulationSpace(animatedVelocity, velocityOverLifetime.space);
+                buffer.animatedVelocities[i] += GetOrbitalVelocity(effect, context, i, t, deltaTime);
             }
             else {
                 buffer.animatedVelocities[i] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
@@ -1047,6 +1060,65 @@ namespace SR_GRAPH_NS {
         }
 
         UpdateAppearance(effect, 0);
+    }
+
+    SR_MATH_NS::FVector3 ParticleSimulation::GetOrbitalVelocity(const ParticleEffect& effect, const ParticleSimulationContext& context,
+        uint32_t index, float_t t, float_t deltaTime
+    ) const {
+        static constexpr float_t degreesToRadians = static_cast<float_t>(SR_PI / 180.0);
+
+        auto&& velocityOverLifetime = effect.velocityOverLifetime;
+        auto&& buffer = m_particles;
+
+        const uint32_t seed = buffer.seeds[index];
+        const bool isWorldSpace = effect.main.simulationSpace == ParticleSimulationSpace::World;
+
+        const SR_MATH_NS::FVector3 angularVelocity(
+            velocityOverLifetime.orbitalX.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::OrbitalX)),
+            velocityOverLifetime.orbitalY.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::OrbitalY)),
+            velocityOverLifetime.orbitalZ.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::OrbitalZ))
+        );
+        const float_t radialSpeed = velocityOverLifetime.radial.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::Radial));
+        const float_t angularSpeed = angularVelocity.Length();
+
+        SR_MATH_NS::FVector3 velocity(0.f, 0.f, 0.f);
+
+        if (angularSpeed < 1e-4f && std::abs(radialSpeed) < 1e-6f) {
+            return velocity;
+        }
+
+        SR_MATH_NS::FVector3 center = velocityOverLifetime.orbitalOffset;
+        if (isWorldSpace) {
+            center = TransformPosition(context.emitterMatrix, center);
+        }
+
+        const SR_MATH_NS::FVector3 offset = buffer.positions[index] - center;
+
+        if (angularSpeed >= 1e-4f && deltaTime > 0.f) {
+            SR_MATH_NS::FVector3 axis = angularVelocity / angularSpeed;
+
+            /// Переводится только направление оси: масштаб объекта не должен менять угловую скорость
+            if (velocityOverLifetime.space != effect.main.simulationSpace) {
+                axis = TransformDirection(isWorldSpace ? context.emitterMatrix : context.emitterInverseMatrix, axis);
+                const float_t axisLength = axis.Length();
+                axis = axisLength > 1e-6f ? axis / axisLength : angularVelocity / angularSpeed;
+            }
+
+            const float_t angle = angularSpeed * degreesToRadians * deltaTime;
+            const float_t cosAngle = std::cos(angle);
+            const float_t sinAngle = std::sin(angle);
+            const SR_MATH_NS::FVector3 rotated = offset * cosAngle + axis.Cross(offset) * sinAngle + axis * (axis.Dot(offset) * (1.f - cosAngle));
+
+            /// Хорда поворота за шаг, а не касательная скорость: с ней частица остаётся на окружности, а не уходит по спирали наружу
+            velocity = (rotated - offset) / deltaTime;
+        }
+
+        const float_t distance = offset.Length();
+        if (distance > 1e-6f) {
+            velocity += offset * (radialSpeed / distance);
+        }
+
+        return velocity;
     }
 
     void ParticleSimulation::UpdateAppearance(const ParticleEffect& effect, uint32_t first) {

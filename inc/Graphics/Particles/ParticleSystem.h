@@ -6,6 +6,7 @@
 #define SR_ENGINE_GRAPHICS_PARTICLE_SYSTEM_H
 
 #include <Graphics/Particles/ParticleSimulation.h>
+#include <Graphics/Particles/ParticleRibbon.h>
 #include <Graphics/Types/IRenderComponent.h>
 #include <Graphics/Types/Geometry/IndexedMesh.h>
 
@@ -89,6 +90,9 @@ namespace SR_GRAPH_NS {
     private:
         SR_NODISCARD static ParticleRenderMode GetRenderMode(const ParticleEffect& effect);
         SR_NODISCARD bool IsMeshMode() const;
+        SR_NODISCARD bool IsRibbonMode() const;
+        /// Ёмкость буфера в элементах: инстансах, а в режиме Ribbon - вершинах
+        SR_NODISCARD static uint32_t GetBufferCapacity(const ParticleEffect& effect);
         SR_NODISCARD bool IsVisibleForCulling() const;
         /// Виден ли хотя бы один эмиттер объекта и его потомков
         SR_NODISCARD static bool IsEffectVisible(SR_UTILS_NS::SceneObject& object, const Frustum& frustum);
@@ -107,6 +111,7 @@ namespace SR_GRAPH_NS {
         void AllocateInstanceBuffers(uint32_t capacity);
         void FreeInstanceBuffers();
         void FillInstanceData(const ParticleEffect* pEffect);
+        void FillRibbonData(const ParticleEffect& effect);
 
     private:
         /// @virtualProperty(geometryName) @getter(GetGeometryName) @dontSave @readOnly
@@ -154,7 +159,10 @@ namespace SR_GRAPH_NS {
         uint64_t m_effectRevision = SR_UINT64_MAX;
         uint64_t m_renderParamsHash = 0;
         bool m_isMeshMode = false;
+        bool m_isRibbonMode = false;
+        ParticleRibbonBuilder m_ribbonBuilder;
 
+        /// В режиме Ribbon - вершины лент, а не инстансы
         uint32_t m_instanceCapacity = 0;
         uint32_t m_filledInstances = 0;
         SR_UTILS_NS::Vector<float_t> m_instanceData;
