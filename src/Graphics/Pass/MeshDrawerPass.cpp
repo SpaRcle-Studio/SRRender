@@ -49,6 +49,12 @@ namespace SR_GRAPH_NS {
     bool MeshDrawerPass::Render() {
         SR_TRACY_ZONE;
 
+        /// Размер меняется и посреди сборки кадра: кадровые буферы, пересозданные после Prepare(),
+        /// иначе попали бы в дескрипторы объектов удалёнными текстурами
+        if (m_samplers.IsSamplersDirty()) SR_UNLIKELY_ATTRIBUTE {
+            m_valid = PrepareSamplers();
+        }
+
         if (!m_valid) SR_UNLIKELY_ATTRIBUTE {
             return false;
         }
@@ -274,11 +280,42 @@ namespace SR_GRAPH_NS {
 
     bool MeshDrawerPass::Prepare() {
         Super::Prepare();
-        m_valid = m_samplers.PrepareSamplers();
+        m_valid = PrepareSamplers();
         if (!m_valid) {
             SR_ERROR("MeshDrawerPass::Prepare() : failed to prepare samplers! Disabling \"{}\" pass.", GetPassName());
         }
         return m_valid;
+    }
+
+    bool MeshDrawerPass::PrepareSamplers() {
+        const bool isValid = m_samplers.PrepareSamplers();
+
+        /// Сэмплеры прохода записываются в дескрипторы объектов только при их создании: после пересоздания
+        /// кадровых буферов объекты читали бы удалённые текстуры
+        if (m_samplersRevision != m_samplers.GetTexturesRevision()) {
+            m_samplersRevision = m_samplers.GetTexturesRevision();
+            bool hasObjects = false;
+
+            for (auto&& pRenderQueue : m_renderQueues) {
+                if (!pRenderQueue) {
+                    continue;
+                }
+                for (auto&& [layer, queue] : pRenderQueue->GetQueues()) {
+                    for (auto&& meshInfo : queue) {
+                        if (meshInfo.pObject) {
+                            meshInfo.pObject->MarkMaterialDirty();
+                            hasObjects = true;
+                        }
+                    }
+                }
+            }
+
+            if (hasObjects) {
+                GetRenderScene()->SetDirty();
+            }
+        }
+
+        return isValid;
     }
 
     const Frustum& MeshDrawerPass::GetFrustum(uint32_t renderLayer, bool& isAvailable) const {

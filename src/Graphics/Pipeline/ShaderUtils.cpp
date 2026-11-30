@@ -33,6 +33,7 @@ namespace SR_GRAPH_NS {
         , depthCompare(ref.depthCompare)
         , primitiveTopology(ref.primitiveTopology)
         , uniforms(std::move(ref.uniforms))
+        , blendMode(ref.blendMode)
         , blendEnabled(ref.blendEnabled)
         , depthWrite(ref.depthWrite)
         , depthTest(ref.depthTest)
@@ -49,6 +50,7 @@ namespace SR_GRAPH_NS {
             depthCompare = ref.depthCompare;
             primitiveTopology = ref.primitiveTopology;
             uniforms = std::move(ref.uniforms);
+            blendMode = ref.blendMode;
             blendEnabled = ref.blendEnabled;
             depthWrite = ref.depthWrite;
             depthTest = ref.depthTest;

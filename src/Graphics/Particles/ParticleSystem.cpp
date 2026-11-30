@@ -3,5 +3,526 @@
 //
 
 #include <Graphics/Particles/ParticleSystem.h>
+#include <Graphics/Particles/ParticleUpdater.h>
+#include <Graphics/Render/RenderScene.h>
+#include <Graphics/Pipeline/Pipeline.h>
+#include <Graphics/Memory/DescriptorManager.h>
+#include <Graphics/Memory/UBOManager.h>
+#include <Graphics/Utils/MeshUtils.h>
+#include <Graphics/Types/Shader.h>
+
+#include <Utils/World/WorldShape.h>
+#include <Utils/Types/RawMesh.h>
+#include <Utils/Types/Time.h>
+#include <Utils/Common/Hashes.h>
+#include <Utils/FileSystem/PathDataAccessor.h>
 
 #include <Codegen/ParticleSystem.generated.hpp>
+
+namespace SR_GRAPH_NS {
+    static const auto ParticleInstanceLayout = SR_UTILS_NS::VertexLayoutDescription()
+        .AddAttribute(SR_UTILS_NS::VertexAttribute::Position1, SR_UTILS_NS::VertexAttributeFormat::Float32, 3)
+        .AddAttribute(SR_UTILS_NS::VertexAttribute::Custom0, SR_UTILS_NS::VertexAttributeFormat::Float32, 4)
+        .AddAttribute(SR_UTILS_NS::VertexAttribute::Color0, SR_UTILS_NS::VertexAttributeFormat::Float32, 4)
+        .AddAttribute(SR_UTILS_NS::VertexAttribute::Custom1, SR_UTILS_NS::VertexAttributeFormat::Float32, 4)
+        .SetInstanced(true);
+
+    static const auto ParticleGeometryLayout = SR_UTILS_NS::VertexLayoutDescription()
+        .AddAttribute(SR_UTILS_NS::VertexAttribute::Position, SR_UTILS_NS::VertexAttributeFormat::Float32, 3)
+        .AddAttribute(SR_UTILS_NS::VertexAttribute::UV0, SR_UTILS_NS::VertexAttributeFormat::Float32, 2)
+        .AddAttribute(SR_UTILS_NS::VertexAttribute::Normal, SR_UTILS_NS::VertexAttributeFormat::Float32, 3)
+        .AddAttribute(SR_UTILS_NS::VertexAttribute::Tangent, SR_UTILS_NS::VertexAttributeFormat::Float32, 4);
+
+    /// AddAttribute выравнивает каждый атрибут по 16 байт: смещения и шаг берутся из раскладки, а не из порядка полей
+    static const uint32_t ParticleInstanceFloats = static_cast<uint32_t>(ParticleInstanceLayout.GetStride() / sizeof(float_t));
+    static const uint32_t ParticlePositionOffset = ParticleInstanceLayout.Find(SR_UTILS_NS::VertexAttribute::Position1)->offset / sizeof(float_t);
+    /// size xy, rotation, frame
+    static const uint32_t ParticleParamsOffset = ParticleInstanceLayout.Find(SR_UTILS_NS::VertexAttribute::Custom0)->offset / sizeof(float_t);
+    static const uint32_t ParticleColorOffset = ParticleInstanceLayout.Find(SR_UTILS_NS::VertexAttribute::Color0)->offset / sizeof(float_t);
+    /// velocity xyz, age 0..1
+    static const uint32_t ParticleMotionOffset = ParticleInstanceLayout.Find(SR_UTILS_NS::VertexAttribute::Custom1)->offset / sizeof(float_t);
+    static constexpr float_t ParticleGravity = 9.81f;
+
+    ParticleSystem::ParticleSystem()
+        : Super()
+        , m_effect(ParticleEffectAsset::GetClassStaticName(), ParticleEffect::GetClassStaticName())
+    {
+        m_VBOs.fill(SR_ID_INVALID);
+        m_effect.SetEmbedded(SRNew<ParticleEffect>());
+    }
+
+    ParticleEffect* ParticleSystem::GetEffect() const {
+        return m_effect.GetData<ParticleEffect>();
+    }
+
+    void ParticleSystem::Play() {
+        if (auto&& pEffect = GetEffect()) {
+            m_simulation.Play(*pEffect, MakeContext(0.f));
+        }
+    }
+
+    void ParticleSystem::Stop() {
+        m_simulation.Stop(false);
+    }
+
+    void ParticleSystem::Pause() {
+        m_simulation.SetPaused(true);
+    }
+
+    void ParticleSystem::Clear() {
+        m_simulation.Clear();
+        m_dirtyFramesMask = SR_UINT32_MAX;
+    }
+
+    void ParticleSystem::Restart() {
+        m_simulation.Stop(true);
+        Play();
+    }
+
+    void ParticleSystem::Emit(uint32_t count) {
+        if (auto&& pEffect = GetEffect()) {
+            m_simulation.Emit(*pEffect, MakeContext(0.f), count);
+        }
+    }
+
+    ParticleSimulationContext ParticleSystem::MakeContext(float_t deltaTime) const {
+        ParticleSimulationContext context;
+        context.deltaTime = deltaTime;
+
+        if (auto&& pTransform = GetTransform()) {
+            context.emitterMatrix = pTransform->GetMatrix();
+            context.emitterInverseMatrix = context.emitterMatrix.Inverse();
+            context.emitterPosition = context.emitterMatrix.GetTranslate();
+        }
+
+        context.gravity = SR_UTILS_NS::WorldShape::FindUp(TryGetScene(), context.emitterPosition) * -ParticleGravity;
+
+        return context;
+    }
+
+    void ParticleSystem::Simulate(float_t deltaTime) {
+        SR_TRACY_ZONE;
+
+        auto&& pEffect = GetEffect();
+
+        /// Источник эффекта сменился или файл перезагрузился: состояние прежнего эффекта не переносится
+        if (m_effect.GetRevision() != m_effectRevision) {
+            m_effectRevision = m_effect.GetRevision();
+            m_simulation.Stop(true);
+            if (pEffect && m_playOnEnable) {
+                m_simulation.Play(*pEffect, MakeContext(0.f));
+            }
+        }
+
+        if (!pEffect) {
+            return;
+        }
+
+        const uint32_t capacity = SR_MAX(pEffect->main.maxParticles, 1U);
+        if (capacity != m_instanceCapacity && TryGetPipeline()) {
+            FreeInstanceBuffers();
+            AllocateInstanceBuffers(capacity);
+            ReRegisterRenderObject();
+        }
+
+        /// В режиме меша меняются вершинные буферы и раскладка — нужна перерегистрация, остальное — uniform'ы
+        const bool isMeshMode = IsMeshMode();
+        if (isMeshMode != m_isMeshMode) {
+            m_isMeshMode = isMeshMode;
+            ReRegisterRenderObject();
+        }
+
+        const uint64_t renderParamsHash = GetRenderParamsHash();
+        if (renderParamsHash != m_renderParamsHash) {
+            m_renderParamsHash = renderParamsHash;
+            MarkUniformsDirty();
+        }
+
+        m_simulation.Simulate(*pEffect, MakeContext(deltaTime));
+
+        if (m_simulation.GetParticles().count > 0 || m_filledInstances > 0) {
+            FillInstanceData();
+            m_dirtyFramesMask = SR_UINT32_MAX;
+        }
+
+        /// Командные буферы кешируются: Draw()/Bind() вызываются только при их перезаписи,
+        /// поэтому буфер текущего кадра загружается здесь, каждый кадр
+        UpdateBuffers();
+    }
+
+    void ParticleSystem::FillInstanceData() {
+        SR_TRACY_ZONE;
+
+        auto&& particles = m_simulation.GetParticles();
+        const uint32_t count = SR_MIN(particles.count, m_instanceCapacity);
+
+        float_t* pData = m_instanceData.data();
+
+        for (uint32_t i = 0; i < count; ++i) {
+            float_t* pInstance = pData + i * ParticleInstanceFloats;
+
+            auto&& position = particles.positions[i];
+            auto&& color = particles.colors[i];
+            const auto velocity = particles.velocities[i] + particles.animatedVelocities[i];
+
+            float_t* pPosition = pInstance + ParticlePositionOffset;
+            pPosition[0] = position.x;
+            pPosition[1] = position.y;
+            pPosition[2] = position.z;
+
+            float_t* pParams = pInstance + ParticleParamsOffset;
+            pParams[0] = particles.sizes[i];
+            pParams[1] = particles.sizes[i];
+            pParams[2] = particles.rotations[i];
+            pParams[3] = particles.frames[i];
+
+            float_t* pColor = pInstance + ParticleColorOffset;
+            pColor[0] = color.x;
+            pColor[1] = color.y;
+            pColor[2] = color.z;
+            pColor[3] = color.w;
+
+            float_t* pMotion = pInstance + ParticleMotionOffset;
+            pMotion[0] = velocity.x;
+            pMotion[1] = velocity.y;
+            pMotion[2] = velocity.z;
+            pMotion[3] = particles.ages[i] / particles.lifetimes[i];
+        }
+
+        for (uint32_t i = count; i < m_filledInstances; ++i) {
+            float_t* pParams = pData + i * ParticleInstanceFloats + ParticleParamsOffset;
+            pParams[0] = 0.f;
+            pParams[1] = 0.f;
+        }
+
+        m_filledInstances = count;
+    }
+
+    bool ParticleSystem::IsMeshMode() const {
+        auto&& pEffect = GetEffect();
+        return pEffect && pEffect->renderer.renderMode == ParticleRenderMode::Mesh && IsValidMeshId();
+    }
+
+    uint64_t ParticleSystem::GetRenderParamsHash() const {
+        auto&& pEffect = GetEffect();
+        if (!pEffect) {
+            return 0;
+        }
+
+        auto&& renderer = pEffect->renderer;
+        auto&& sheet = pEffect->textureSheetAnimation;
+
+        uint64_t hash = 0;
+        hash = SR_UTILS_NS::HashCombine(static_cast<uint32_t>(renderer.renderMode), hash);
+        hash = SR_UTILS_NS::HashCombine(renderer.lengthScale, hash);
+        hash = SR_UTILS_NS::HashCombine(renderer.velocityScale, hash);
+        hash = SR_UTILS_NS::HashCombine(sheet.enabled ? sheet.tilesX : 1U, hash);
+        hash = SR_UTILS_NS::HashCombine(sheet.enabled ? sheet.tilesY : 1U, hash);
+        hash = SR_UTILS_NS::HashCombine(sheet.frameBlending, hash);
+        hash = SR_UTILS_NS::HashCombine(static_cast<uint32_t>(pEffect->main.simulationSpace), hash);
+
+        return hash;
+    }
+
+    uint32_t ParticleSystem::GetFramesCount() const {
+        auto&& pPipeline = TryGetPipeline();
+        const uint32_t framesCount = pPipeline ? pPipeline->GetSwapchainImagesCount() : 0;
+        /// На бэкендах без свапчейна (headless, WebGPU) кадр всегда один
+        return SR_MATH_NS::Clamp<uint32_t>(framesCount, 1, static_cast<uint32_t>(m_VBOs.size()));
+    }
+
+    uint32_t ParticleSystem::GetCurrentFrameSlot() const {
+        auto&& pPipeline = TryGetPipeline();
+        const uint32_t frameIndex = pPipeline ? pPipeline->GetCurrentImageIndex() : 0;
+        const uint32_t framesCount = GetFramesCount();
+
+        if (frameIndex >= framesCount) SR_UNLIKELY_ATTRIBUTE {
+            SRHalt("ParticleSystem::GetCurrentFrameSlot() : frame index out of range! Index: {}, count: {}", frameIndex, framesCount);
+            return 0;
+        }
+
+        return frameIndex;
+    }
+
+    void ParticleSystem::AllocateInstanceBuffers(uint32_t capacity) {
+        SR_TRACY_ZONE;
+
+        auto&& pPipeline = TryGetPipeline();
+        if (!pPipeline) SR_UNLIKELY_ATTRIBUTE {
+            return;
+        }
+
+        m_instanceCapacity = capacity;
+        m_filledInstances = 0;
+        m_instanceData.clear();
+        m_instanceData.resize(static_cast<uint64_t>(capacity) * ParticleInstanceFloats, 0.f);
+
+        FillInstanceData();
+
+        /// Буферы выделяются сразу для всех кадров: GetVBO() должен возвращать стабильный идентификатор,
+        /// RenderQueue использует его как ключ сортировки и удаления
+        const uint64_t size = m_instanceData.size() * sizeof(float_t);
+        const uint32_t framesCount = GetFramesCount();
+
+        for (uint32_t i = 0; i < framesCount; ++i) {
+            m_VBOs[i] = pPipeline->AllocateVBO(m_VBOs[i], size, m_instanceData.data());
+
+            if (m_VBOs[i] == SR_ID_INVALID) SR_UNLIKELY_ATTRIBUTE {
+                SR_ERROR("ParticleSystem::AllocateInstanceBuffers() : failed to allocate VBO for frame {}!", i);
+                m_hasErrors = true;
+                return;
+            }
+        }
+
+        m_dirtyFramesMask = 0;
+    }
+
+    void ParticleSystem::FreeInstanceBuffers() {
+        auto&& pPipeline = TryGetPipeline();
+
+        for (auto&& VBO : m_VBOs) {
+            if (VBO != SR_ID_INVALID && pPipeline) {
+                pPipeline->FreeVBO(&VBO);
+            }
+            VBO = SR_ID_INVALID;
+        }
+
+        m_instanceCapacity = 0;
+    }
+
+    void ParticleSystem::UpdateBuffers() {
+        auto&& pPipeline = TryGetPipeline();
+        if (!pPipeline) SR_UNLIKELY_ATTRIBUTE {
+            return;
+        }
+
+        if (m_VBOs[0] == SR_ID_INVALID) {
+            auto&& pEffect = GetEffect();
+            AllocateInstanceBuffers(pEffect ? SR_MAX(pEffect->main.maxParticles, 1U) : 1U);
+        }
+
+        /// Обновляется только буфер текущего кадра: AllocateVBO() того же размера пишет прямо в живой буфер
+        const uint32_t frameSlot = GetCurrentFrameSlot();
+        const uint32_t frameBit = 1U << frameSlot;
+
+        if ((m_dirtyFramesMask & frameBit) != 0 && m_VBOs[frameSlot] != SR_ID_INVALID) {
+            m_VBOs[frameSlot] = pPipeline->AllocateVBO(m_VBOs[frameSlot], m_instanceData.size() * sizeof(float_t), m_instanceData.data());
+            m_dirtyFramesMask &= ~frameBit;
+        }
+
+        if (m_isGeometryDirty && IsValidMeshId()) {
+            if (m_geometryIBO != SR_ID_INVALID) {
+                pPipeline->FreeIBO(&m_geometryIBO);
+            }
+
+            auto&& meshBuffer = GetVertexBuffer(ParticleGeometryLayout);
+            auto&& indices = GetRawMesh()->GetIndices(GetMeshId());
+
+            m_geometryVBO = pPipeline->AllocateVBO(m_geometryVBO, meshBuffer.GetDataSize(), meshBuffer.GetRawData());
+            m_geometryIBO = pPipeline->AllocateIBO(indices.data(), sizeof(uint32_t), indices.size(), m_geometryVBO);
+            m_isGeometryDirty = false;
+        }
+    }
+
+    void ParticleSystem::Draw() {
+        UpdateBuffers();
+
+        if (m_instanceCapacity == 0) {
+            return;
+        }
+
+        auto&& pPipeline = GetPipeline();
+
+        pPipeline->SetDrawInstancesCount(m_instanceCapacity);
+
+        const bool isMeshMode = IsMeshMode();
+
+        if (isMeshMode) {
+            pPipeline->BindVBO(m_geometryVBO, 1, VertexInputRate::Vertex);
+            pPipeline->BindIBO(m_geometryIBO);
+        }
+
+        DrawRenderObject(
+            this,
+            isMeshMode ? static_cast<uint32_t>(GetRawMesh()->GetIndices(GetMeshId()).size()) : 6,
+            m_virtualUBO,
+            m_virtualDescriptor,
+            m_dirtyMaterial,
+            m_hasErrors
+        );
+
+        if (isMeshMode) {
+            pPipeline->BindVBO(SR_ID_INVALID, 1, VertexInputRate::Vertex);
+        }
+
+        pPipeline->ResetDrawInstancesCount();
+    }
+
+    bool ParticleSystem::Bind() {
+        UpdateBuffers();
+
+        const int32_t VBO = m_VBOs[GetCurrentFrameSlot()];
+        if (VBO == SR_ID_INVALID) {
+            return false;
+        }
+
+        GetPipeline()->BindVBO(VBO, 0, VertexInputRate::Instance);
+        return true;
+    }
+
+    SR_UTILS_NS::Optional<int32_t> ParticleSystem::GetVBO() const {
+        const_cast<ParticleSystem&>(*this).UpdateBuffers();
+
+        /// Ключ сортировки и удаления в RenderQueue обязан быть стабильным, поэтому всегда буфер нулевого кадра.
+        /// Буфер текущего кадра привязывается в Bind()
+        if (m_VBOs[0] == SR_ID_INVALID) {
+            return {};
+        }
+
+        return m_VBOs[0];
+    }
+
+    std::optional<int32_t> ParticleSystem::GetIBO() const {
+        if (!IsMeshMode()) {
+            return std::nullopt;
+        }
+
+        const_cast<ParticleSystem&>(*this).UpdateBuffers();
+
+        if (m_geometryIBO == SR_ID_INVALID) {
+            return std::nullopt;
+        }
+
+        return m_geometryIBO;
+    }
+
+    SR_UTILS_NS::VertexLayoutDescriptionsRef ParticleSystem::GetShaderVertexLayoutDescriptions() const noexcept {
+        if (IsMeshMode()) {
+            static const std::array<SR_UTILS_NS::VertexLayoutDescription, 2> layouts = { ParticleInstanceLayout, ParticleGeometryLayout };
+            return SR_UTILS_NS::VertexLayoutDescriptionsRef(layouts);
+        }
+        return SR_UTILS_NS::VertexLayoutDescriptionsRef(ParticleInstanceLayout);
+    }
+
+    void ParticleSystem::UseMaterial(SR_GTYPES_NS::Shader& shader) {
+        Super::UseMaterial(shader);
+        UseModelMatrix(shader);
+
+        static const SR_UTILS_NS::StringAtom renderModeId = "PARTICLE_RENDER_MODE";
+        static const SR_UTILS_NS::StringAtom sheetId = "PARTICLE_SHEET";
+        static const SR_UTILS_NS::StringAtom stretchId = "PARTICLE_STRETCH";
+
+        auto&& pEffect = GetEffect();
+        if (!pEffect) {
+            return;
+        }
+
+        auto&& renderer = pEffect->renderer;
+        auto&& sheet = pEffect->textureSheetAnimation;
+
+        const ParticleRenderMode renderMode = renderer.renderMode == ParticleRenderMode::Mesh && !IsMeshMode()
+            ? ParticleRenderMode::Billboard
+            : renderer.renderMode;
+
+        shader.SetInt(renderModeId, static_cast<int32_t>(renderMode));
+        shader.SetVec4(sheetId, SR_MATH_NS::FVector4(
+            sheet.enabled ? static_cast<float_t>(SR_MAX(sheet.tilesX, 1U)) : 1.f,
+            sheet.enabled ? static_cast<float_t>(SR_MAX(sheet.tilesY, 1U)) : 1.f,
+            sheet.enabled && sheet.frameBlending ? 1.f : 0.f,
+            0.f
+        ));
+        shader.SetVec4(stretchId, SR_MATH_NS::FVector4(renderer.lengthScale, renderer.velocityScale, 0.f, 0.f));
+    }
+
+    void ParticleSystem::UseModelMatrix(SR_GTYPES_NS::Shader& shader) {
+        Super::UseModelMatrix(shader);
+
+        auto&& pEffect = GetEffect();
+        const bool isWorldSpace = pEffect && pEffect->main.simulationSpace == ParticleSimulationSpace::World;
+
+        if (isWorldSpace) {
+            shader.SetMat4(SHADER_MODEL_MATRIX, SR_MATH_NS::Matrix4x4::Identity());
+        }
+        else if (auto&& pTransform = GetTransform()) SR_LIKELY_ATTRIBUTE {
+            shader.SetMat4(SHADER_MODEL_MATRIX, pTransform->GetMatrix());
+        }
+    }
+
+    void ParticleSystem::OnEnable() {
+        Super::OnEnable();
+
+        if (auto&& pRenderScene = TryGetRenderScene()) {
+            pRenderScene->GetParticleUpdater().Register(this);
+        }
+
+        if (m_playOnEnable) {
+            m_effectRevision = m_effect.GetRevision();
+            Restart();
+        }
+    }
+
+    void ParticleSystem::OnDisable() {
+        if (auto&& pRenderScene = TryGetRenderScene()) {
+            pRenderScene->GetParticleUpdater().Unregister(this);
+        }
+
+        m_simulation.Stop(true);
+        m_filledInstances = 0;
+
+        Super::OnDisable();
+    }
+
+    void ParticleSystem::OnDestroy() {
+        if (auto&& pRenderScene = TryGetRenderScene()) {
+            pRenderScene->GetParticleUpdater().Unregister(this);
+        }
+
+        Super::OnDestroy();
+    }
+
+    void ParticleSystem::OnOriginShifted(const SR_MATH_NS::FVector3& delta) {
+        /// Частицы в мировых координатах не связаны с трансформом и сдвигаются вместе с миром сами
+        auto&& pEffect = GetEffect();
+        if (pEffect && pEffect->main.simulationSpace == ParticleSimulationSpace::World) {
+            m_simulation.Translate(-delta);
+        }
+
+        Super::OnOriginShifted(delta);
+    }
+
+    void ParticleSystem::FreeVideoMemory() {
+        Super::FreeVideoMemory();
+
+        FreeInstanceBuffers();
+
+        auto&& pPipeline = TryGetPipeline();
+
+        if (m_geometryVBO != SR_ID_INVALID && pPipeline) {
+            pPipeline->FreeVBO(&m_geometryVBO);
+        }
+
+        if (m_geometryIBO != SR_ID_INVALID && pPipeline) {
+            pPipeline->FreeIBO(&m_geometryIBO);
+        }
+
+        m_isGeometryDirty = true;
+
+        auto&& uboManager = Memory::UBOManager::Instance();
+        auto&& descriptorManager = SR_GRAPH_NS::DescriptorManager::Instance();
+
+        if (m_virtualUBO != SR_ID_INVALID && !uboManager.FreeUBO(&m_virtualUBO)) {
+            SR_ERROR("ParticleSystem::FreeVideoMemory() : failed to free virtual uniform buffer object!");
+        }
+
+        if (m_virtualDescriptor != SR_ID_INVALID && !descriptorManager.FreeDescriptorSet(&m_virtualDescriptor)) {
+            SR_ERROR("ParticleSystem::FreeVideoMemory() : failed to free virtual descriptor set!");
+        }
+    }
+
+    void ParticleSystem::OnRawMeshChanged() {
+        IRawMeshHolder::OnRawMeshChanged();
+        m_isGeometryDirty = true;
+        ReRegisterRenderObject();
+        MarkMaterialDirty();
+    }
+}

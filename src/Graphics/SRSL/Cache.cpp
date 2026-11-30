@@ -242,6 +242,7 @@ namespace SR_SRSL_NS {
             SR_UTILS_NS::MarshalUtils::SaveValue(marshal, static_cast<uint32_t>(createInfo.cullMode));
             SR_UTILS_NS::MarshalUtils::SaveValue(marshal, static_cast<uint32_t>(createInfo.depthCompare));
             SR_UTILS_NS::MarshalUtils::SaveValue(marshal, static_cast<uint32_t>(createInfo.primitiveTopology));
+            SR_UTILS_NS::MarshalUtils::SaveValue(marshal, static_cast<uint32_t>(createInfo.blendMode));
             SR_UTILS_NS::MarshalUtils::SaveValue<bool>(marshal, createInfo.blendEnabled);
             SR_UTILS_NS::MarshalUtils::SaveValue<bool>(marshal, createInfo.depthWrite);
             SR_UTILS_NS::MarshalUtils::SaveValue<bool>(marshal, createInfo.depthTest);
@@ -274,6 +275,7 @@ namespace SR_SRSL_NS {
             createInfo.cullMode = static_cast<CullMode>(SR_UTILS_NS::MarshalUtils::LoadValue<uint32_t>(marshal));
             createInfo.depthCompare = static_cast<DepthCompare>(SR_UTILS_NS::MarshalUtils::LoadValue<uint32_t>(marshal));
             createInfo.primitiveTopology = static_cast<PrimitiveTopology>(SR_UTILS_NS::MarshalUtils::LoadValue<uint32_t>(marshal));
+            createInfo.blendMode = static_cast<BlendMode>(SR_UTILS_NS::MarshalUtils::LoadValue<uint32_t>(marshal));
             createInfo.blendEnabled = SR_UTILS_NS::MarshalUtils::LoadValue<bool>(marshal);
             createInfo.depthWrite = SR_UTILS_NS::MarshalUtils::LoadValue<bool>(marshal);
             createInfo.depthTest = SR_UTILS_NS::MarshalUtils::LoadValue<bool>(marshal);
@@ -515,6 +517,6 @@ namespace SR_GRAPH_NS {
 
     uint64_t ShaderCache::GetVersion() {
         /// Обязательно менять при изменении формата кеша (например, при добавлении полей в Uniform)
-        return 0xBAD90000;
+        return 0xBAD90001;
     }
 }

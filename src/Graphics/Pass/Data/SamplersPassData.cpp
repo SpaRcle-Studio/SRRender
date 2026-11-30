@@ -181,6 +181,10 @@ namespace SR_GRAPH_NS {
 
         m_dirtySamplers = false;
 
+        /// Пересозданный кадровый буфер получает в пуле те же идентификаторы текстур, но другие VkImageView:
+        /// сравнение идентификаторов смену не выявит
+        ++m_texturesRevision;
+
         for (auto&& sampler : m_samplers) {
             std::vector<uint32_t> textureIds;
             textureIds.resize(m_pTechnique->GetPipeline()->GetSwapchainImagesCount());

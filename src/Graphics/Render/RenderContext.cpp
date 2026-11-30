@@ -631,15 +631,15 @@ namespace SR_GRAPH_NS {
 
         /// ----------------------------------------------------------------------------
 
-        if (!((m_defaultMaterial = FileMaterial::Load(GetSettings().defaultMaterial)))) {
+        if (!((m_defaultMaterial = Material::Load(GetSettings().defaultMaterial)))) {
             SR_ERROR("RenderContext::LoadDefaultResources() : failed to load default material!");
         }
 
-        if (!((m_defaultUIMaterial = FileMaterial::Load("Engine/Materials/UI/ui.mat")))) {
+        if (!((m_defaultUIMaterial = Material::Load("Engine/Materials/UI/ui.mat")))) {
             SR_ERROR("RenderContext::LoadDefaultResources() : failed to load default UI material!");
         }
 
-        if (!((m_defaultTextMeshMaterial = FileMaterial::Load("Engine/Materials/UI/text-mesh.mat")))) {
+        if (!((m_defaultTextMeshMaterial = Material::Load("Engine/Materials/UI/text-mesh.mat")))) {
             SR_ERROR("RenderContext::LoadDefaultResources() : failed to load default text mesh material!");
         }
 

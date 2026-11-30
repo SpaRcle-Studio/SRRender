@@ -38,6 +38,16 @@ namespace SR_GRAPH_NS {
         //}
         m_dirtyShader = true;
 
+        /// Техники старого формата хранят UniqueMaterial
+        m_material = Material::FromLegacy(m_material);
+
+        /// Буфер полупрозрачных объектов есть не во всех техниках: шейдер объявляет сэмплер только по макросу
+        if (m_material && GetSamplersData().HasSampler(TRANSPARENT_SAMPLER_NAME)) {
+            if (auto&& pMaterialData = m_material->GetMaterialData()) {
+                pMaterialData->AddShaderDefine("SR_TRANSPARENT_BUFFER");
+            }
+        }
+
         return Super::Init();
     }
 
@@ -235,7 +245,7 @@ namespace SR_GRAPH_NS {
     void PostProcessPass::SetShader(const SR_UTILS_NS::Path& path) {
         SR_TRACY_ZONE;
         if (!m_material) {
-            m_material = SRNew<UniqueMaterial>();
+            m_material = Material::CreateEmbedded();
         }
         m_material->SetShader(path);
     }

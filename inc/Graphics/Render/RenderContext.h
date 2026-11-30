@@ -9,6 +9,7 @@
 #include <Graphics/Settings/RenderSettings.h>
 #include <Graphics/Settings/ActiveGraphicsSettings.h>
 #include <Graphics/Material/FileMaterial.h>
+#include <Graphics/Material/Material.h>
 
 #include <Utils/World/Scene.h>
 #include <Utils/Math/Vector2.h>

@@ -482,7 +482,7 @@ namespace SR_GRAPH_NS {
     /// ----------------------------------------------------------------------------------------------------------------
 
     MaterialData::MaterialData()
-        : SR_HTYPES_NS::SharedPtr<MaterialData>(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
+        : Super()
     {
         m_defaultShader.pOwnedMaterialData = this;
     }

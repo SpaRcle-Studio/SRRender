@@ -8,7 +8,7 @@
 #include <Graphics/Pass/BasePass.h>
 #include <Graphics/Pipeline/ShaderUtils.h>
 #include <Graphics/Material/MaterialData.h>
-#include <Graphics/Material/UniqueMaterial.h>
+#include <Graphics/Material/Material.h>
 
 namespace SR_GTYPES_NS {
     class Shader;
@@ -21,6 +21,9 @@ namespace SR_GRAPH_NS {
         using ShaderPtr = SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Shader>;
     public:
         using Ptr = SR_HTYPES_NS::SharedPtr<PostProcessPass>;
+
+        /// Буфер полупрозрачных объектов (RenderTechniquePresetIntegrationTransparent)
+        SR_INLINE_STATIC const SR_UTILS_NS::StringAtom TRANSPARENT_SAMPLER_NAME = "transparentMap";
 
     public:
         ~PostProcessPass() override;

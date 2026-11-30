@@ -163,6 +163,7 @@ namespace SR_GRAPH_NS {
     SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_SPRITE_FILL_CLOCKWISE = "SPRITE_FILL_CLOCKWISE";
 
     SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_MACRO_SR_DEFINE_COLOR_PASS = "SR_DEFINE_COLOR_PASS";
+    SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_MACRO_SR_DEFINE_TRANSPARENT_PASS = "SR_DEFINE_TRANSPARENT_PASS";
     SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_MACRO_SR_WEBGPU = "SR_WEBGPU";
     SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_MACRO_SR_DEFINE_CASCADED_SHADOW_MAP_PASS = "SR_DEFINE_CASCADED_SHADOW_MAP_PASS";
     SR_INLINE_STATIC SR_UTILS_NS::StringAtom SHADER_MACRO_SR_DEFINE_USE_CASCADED_SHADOW_MAP = "SR_DEFINE_USE_CASCADED_SHADOW_MAP";
@@ -248,6 +249,10 @@ namespace SR_GRAPH_NS {
         GreaterOrEqual,
         Always)
 
+    /// Действует только при blendEnabled. Additive и Premultiplied при нулевом выходе (src = 0)
+    /// оставляют вложение нетронутым, как и Alpha при нулевой альфе.
+    SR_ENUM_NS_CLASS(BlendMode, Alpha, Additive, Premultiplied)
+
     struct SR_GRAPHICS_DLL_API Uniform {
         LayoutBinding type = LayoutBinding::Unknown;
         ShaderStage stage = ShaderStage::Unknown;
@@ -295,6 +300,8 @@ namespace SR_GRAPH_NS {
         PrimitiveTopology primitiveTopology = PrimitiveTopology::Unknown;
 
         UBOInfo uniforms;
+
+        BlendMode blendMode = BlendMode::Alpha;
 
         bool blendEnabled = false;
         bool depthWrite   = false;

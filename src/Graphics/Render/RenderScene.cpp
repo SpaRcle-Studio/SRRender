@@ -11,11 +11,11 @@
 #include <Graphics/Font/TextMesh.h>
 #include <Graphics/Render/RenderTechnique.h>
 #include <Graphics/Pipeline/Pipeline.h>
-#include <Graphics/Material/UniqueMaterial.h>
+#include <Graphics/Material/Material.h>
 #include <Graphics/Render/DebugRenderer.h>
 #include <Graphics/Lighting/LightSystem.h>
 #include <Graphics/Window/Window.h>
-#include <Graphics/Particles/ParticleEmitter.h>
+#include <Graphics/Particles/ParticleSystem.h>
 
 #include <Utils/Platform/Platform.h>
 #include <Utils/Common/Numeric.h>
@@ -616,37 +616,35 @@ namespace SR_GRAPH_NS {
         auto&& pTransform = pObject->GetTransform();
         if (pTransform && pTransform->GetMeasurement() == SR_UTILS_NS::Measurement::Space2D) {
             if (pObject->GetMeta()->IsSameOrInherited(SR_GTYPES_NS::Text::GetClassStaticName())) {
-                UniqueMaterial::Ptr pMaterial = SRNew<UniqueMaterial>();
-                pMaterial->SetShader("Engine/Shaders/UI/text.srsl");
-                pObject->SetMaterial(pMaterial.StaticCast<BaseMaterial>());
+                if (auto&& pMaterial = Material::CreateEmbedded()) {
+                    pMaterial->SetShader("Engine/Shaders/UI/text.srsl");
+                    pObject->SetMaterial(pMaterial);
+                }
             }
             else if (pObject->GetMeta()->IsSameOrInherited(SR_GTYPES_NS::TextMesh::GetClassStaticName())) {
                 if (auto&& pDefault = GetContext()->GetDefaultTextMeshMaterial()) {
-                    pObject->SetMaterial(pDefault);
+                    pObject->SetMaterial(Material::Instantiate(pDefault));
                 }
             }
             else if (auto&& pDefaultMat = GetContext()->GetDefaultUIMaterial()) {
-                pObject->SetMaterial(pDefaultMat);
+                pObject->SetMaterial(Material::Instantiate(pDefaultMat));
             }
         }
         else {
             if (auto&& pText3D = dynamic_cast<SR_GTYPES_NS::Text*>(pObject)) {
-                UniqueMaterial::Ptr pMaterial = SRNew<UniqueMaterial>();
-                pMaterial->SetShader("Engine/Shaders/UI/text.srsl");
-                pText3D->SetMaterial(pMaterial.StaticCast<BaseMaterial>());
+                if (auto&& pMaterial = Material::CreateEmbedded()) {
+                    pMaterial->SetShader("Engine/Shaders/UI/text.srsl");
+                    pText3D->SetMaterial(pMaterial);
+                }
             }
-            else if (auto&& pParticleEmitter = dynamic_cast<SR_GRAPH_NS::ParticleEmitter*>(pObject)) {
-                SR_INFO("SET PARTICLE MATERIAL");
-                UniqueMaterial::Ptr pMaterial = SRNew<UniqueMaterial>();
-
-                pMaterial->SetShader("Engine/Shaders/Particle/particle.srsl");
-
-                pParticleEmitter->SetMaterial(
-                        pMaterial.StaticCast<BaseMaterial>()
-                );
+            else if (auto&& pParticleSystem = dynamic_cast<SR_GRAPH_NS::ParticleSystem*>(pObject)) {
+                if (auto&& pMaterial = Material::CreateEmbedded()) {
+                    pMaterial->SetShader("Engine/Shaders/Particle/particle.srsl");
+                    pParticleSystem->SetMaterial(pMaterial);
+                }
             }
             else if (auto&& pDefaultMat = GetContext()->GetDefaultMaterial()) {
-                pObject->SetMaterial(pDefaultMat);
+                pObject->SetMaterial(Material::Instantiate(pDefaultMat));
             }
         }
     }

@@ -15,6 +15,7 @@
 #include <Graphics/Pass/SSRPass.h>
 #include <Graphics/Pass/SceneDistancePass.h>
 #include <Graphics/Pass/VolumetricsPass.h>
+#include <Graphics/Pass/MeshDrawerPass.h>
 #include <Graphics/Settings/RenderSettings.h>
 
 #include <Utils/ECS/LayerManager.h>
@@ -283,6 +284,101 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::DynamicPointerCast<GroupPass>(data.pass)->AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pFrameBufferPass));
     }
 
+    void RenderTechniquePresetIntegrationTransparent::Integrate(const Technique& technique, const Params& params) const {
+        SR_TRACY_ZONE;
+
+        if (!params.activeGraphicsSettings.postProcess) {
+            return;
+        }
+
+        auto&& pMainViewIntegration = technique.FindIntegration<RenderTechniquePresetIntegrationMainView>();
+        if (!pMainViewIntegration) {
+            SR_ERROR("RenderTechniquePresetIntegrationTransparent::Integrate() : failed to find main view integration!");
+            return;
+        }
+
+        if (pMainViewIntegration->mainRenderColorLayers < 3) {
+            SR_ERROR("RenderTechniquePresetIntegrationTransparent::Integrate() : main view has no position layer!");
+            return;
+        }
+
+        auto&& data = technique.GetInternalData();
+        auto&& pMainGroup = SR_UTILS_NS::DynamicPointerCast<GroupPass>(data.pass);
+        const SR_UTILS_NS::StringAtom offscreenName = pMainViewIntegration->offscreenControllerName;
+
+        const int32_t offscreenIndex = pMainGroup->IndexOfPass(offscreenName);
+        if (offscreenIndex < 0) {
+            SRHalt("RenderTechniquePresetIntegrationTransparent::Integrate() : failed to find offscreen controller pass! Controller name: {}", offscreenName);
+            return;
+        }
+
+        MeshDrawerPass::Ptr pMeshDrawerPass = new MeshDrawerPass();
+        pMeshDrawerPass->AddShaderDefine(SHADER_MACRO_SR_DEFINE_TRANSPARENT_PASS);
+        AddGBufferSamplers(pMeshDrawerPass->GetSamplersData(), offscreenName, false);
+
+        bool hasLayers = false;
+        for (auto&& layerInfo : SR_UTILS_NS::LayerManager::Instance().GetLayersInfo()) {
+            if (!layerInfo.transparent || !layerInfo.mainRenderer || layerInfo.isCustom || layerInfo.noPostProcess) {
+                continue;
+            }
+            if (!params.IsLayerApplicable(layerInfo.name) || (layerInfo.editorOnly && !params.editor)) {
+                continue;
+            }
+            pMeshDrawerPass->GetAllowedLayers().insert(layerInfo.name);
+            pMeshDrawerPass->SetFrustumCulling(layerInfo.frustumCulling);
+            hasLayers = true;
+        }
+
+        if (!hasLayers) {
+            return;
+        }
+
+        FrameBufferController::Ptr pController = new FrameBufferController();
+        pController->SetName(transparentControllerName);
+        pController->SetColorFormats({ ImageFormat::RGBA16_SFLOAT });
+        pController->SetSamples(1);
+        /// Глубина остаётся включённой, хоть и пустая: в кадровом буфере без неё Vulkan-конвейер выключает смешивание
+
+        if (params.pCameraParams && params.pCameraParams->screenSize) {
+            pController->SetSize(params.pCameraParams->screenSize.value());
+            pController->SetDynamicResizing(false);
+        }
+        if (params.pCameraParams && params.pCameraParams->screenScale) {
+            pController->SetPreScale(params.pCameraParams->screenScale.value());
+        }
+
+        data.frameBuffers.emplace_back(pController);
+
+        FrameBufferPass::Ptr pFrameBufferPass = new FrameBufferPass();
+        pFrameBufferPass->SetCustomName(transparentControllerName);
+        pFrameBufferPass->SetFrameBufferName(transparentControllerName);
+        pFrameBufferPass->GetFrameBufferPassData().GetClearColors().emplace_back(SR_MATH_NS::FColor(0.f, 0.f, 0.f, 0.f));
+        pFrameBufferPass->AddPass(pMeshDrawerPass.StaticCast<BasePass>());
+
+        pMainGroup->InsertPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pFrameBufferPass), static_cast<uint32_t>(offscreenIndex + 1));
+
+        SamplerData sampler;
+        sampler.fboName = transparentControllerName;
+        sampler.index = 0;
+        sampler.usageType = SamplerDataUsageType::FrameBufferColor;
+        sampler.id = PostProcessPass::TRANSPARENT_SAMPLER_NAME;
+
+        if (auto&& pPostProcessPass = pMainGroup->FindPassAs<PostProcessPass>(PostProcessPass::GetClassStaticName())) {
+            pPostProcessPass->GetSamplersData().AddSampler(sampler);
+        }
+        else {
+            SR_ERROR("RenderTechniquePresetIntegrationTransparent::Integrate() : failed to find post process pass!");
+        }
+
+        /// Яркие частицы должны светиться: буфер добавляется в источник цепочки bloom
+        if (auto&& pBloomIntegration = technique.FindIntegration<RenderTechniquePresetIntegrationBloom>()) {
+            const SR_UTILS_NS::StringAtom prefilterName(SR_FORMAT("{}Mip0Pass", pBloomIntegration->bloomControllerName));
+            if (auto&& pPrefilterPass = pMainGroup->FindPassAs<BloomPass>(prefilterName)) {
+                pPrefilterPass->GetSamplersData().AddSampler(sampler);
+            }
+        }
+    }
+
     void RenderTechniquePresetIntegrationMainView::AddLayers(GroupPass& groupPass,
         const Technique& technique,
         const Params& params,
@@ -292,6 +388,9 @@ namespace SR_GRAPH_NS {
         SR_TRACY_ZONE;
 
         auto&& pShadowIntegration = technique.FindIntegration<RenderTechniquePresetIntegrationShadows>();
+        /// Условия совпадают с отказами RenderTechniquePresetIntegrationTransparent::Integrate, иначе слой не нарисует никто
+        const bool hasTransparentPass = useOffscreenRender && mainRenderColorLayers >= 3
+            && technique.FindIntegration<RenderTechniquePresetIntegrationTransparent>();
 
         MeshDrawerPass::Ptr pMeshDrawerPass = nullptr;
         SR_UTILS_NS::RenderLayerInfo lastMeshLayerInfo;
@@ -306,6 +405,10 @@ namespace SR_GRAPH_NS {
             }
 
             if (useOffscreenRender && layerInfo.noPostProcess != isSceneView) {
+                continue;
+            }
+
+            if (hasTransparentPass && layerInfo.transparent && layerInfo.mainRenderer && !layerInfo.isCustom) {
                 continue;
             }
 

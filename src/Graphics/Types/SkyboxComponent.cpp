@@ -5,8 +5,7 @@
 #include <Graphics/Types/SkyboxComponent.h>
 #include <Graphics/Pipeline/Pipeline.h>
 #include <Graphics/Types/Camera.h>
-#include <Graphics/Material/UniqueMaterial.h>
-#include <Graphics/Material/FileMaterial.h>
+#include <Graphics/Material/Material.h>
 #include <Graphics/Types/Shader.h>
 #include <Graphics/Render/RenderScene.h>
 #include <Graphics/Render/IRenderTechnique.h>
@@ -42,11 +41,13 @@ namespace SR_GTYPES_NS {
         m_isQuad = isQuad;
 
         BaseMaterial::Ptr pMaterial = GetMaterial();
-        if (!pMaterial) {
-            pMaterial = new UniqueMaterial();
+        if (!pMaterial || pMaterial->GetMaterialType() == MaterialType::None) {
+            pMaterial = Material::CreateEmbedded();
         }
         else if (pMaterial->GetMaterialType() == MaterialType::File) {
-            pMaterial = pMaterial.StaticCast<SR_GRAPH_NS::FileMaterial>()->MakeUnique();
+            if (auto&& pFileSourceMaterial = pMaterial.DynamicCast<Material>()) {
+                pMaterial = pFileSourceMaterial->MakeEmbeddedCopy();
+            }
         }
 
         if (pMaterial) {

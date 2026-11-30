@@ -2850,6 +2850,17 @@ namespace SR_GRAPH_NS {
                 blendState.alpha.operation = wgpu::BlendOperation::Add;
             }
 
+            /// Режим смешивания — только у первого вложения, остальные всегда смешиваются по альфе
+            wgpu::BlendState firstBlendState = blendState;
+            if (createInfo.blendMode == BlendMode::Additive) {
+                firstBlendState.color.dstFactor = wgpu::BlendFactor::One;
+                firstBlendState.alpha.srcFactor = wgpu::BlendFactor::Zero;
+                firstBlendState.alpha.dstFactor = wgpu::BlendFactor::One;
+            }
+            else if (createInfo.blendMode == BlendMode::Premultiplied) {
+                firstBlendState.color.srcFactor = wgpu::BlendFactor::One;
+            }
+
             SR_UTILS_NS::Vector<wgpu::ColorTargetState> colorTargets;
             colorTargets.reserve(colorFormats.size());
             for (auto fmt : colorFormats) {
@@ -2861,7 +2872,7 @@ namespace SR_GRAPH_NS {
                 /// Блендинг включаем только для тех вложений, формат которых его поддерживает.
                 /// Вспомогательные вложения (глубина в R32Float, id объекта и т.п.) блендинг не поддерживают.
                 if (createInfo.blendEnabled && IsBlendableFormat(fmt)) {
-                    ct.blend = &blendState;
+                    ct.blend = colorTargets.empty() ? &firstBlendState : &blendState;
                 }
                 colorTargets.push_back(ct);
             }

@@ -4,7 +4,7 @@
 
 #include <Graphics/Types/IRenderComponent.h>
 #include <Graphics/Render/RenderScene.h>
-#include <Graphics/Material/FileMaterial.h>
+#include <Graphics/Material/Material.h>
 #include <Graphics/Types/Shader.h>
 #include <Graphics/Pipeline/Pipeline.h>
 #include <Graphics/Memory/DescriptorManager.h>
@@ -198,11 +198,14 @@ namespace SR_GTYPES_NS {
 
     void IRenderComponent::SetMaterial(const SR_UTILS_NS::Path& path) {
         SR_TRACY_ZONE;
-        SetMaterial(FileMaterial::Load(path));
+        SetMaterial(Material::Load(path));
     }
 
-    void IRenderComponent::SetMaterial(const SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::BaseMaterial>& pMaterial) {
+    void IRenderComponent::SetMaterial(const SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::BaseMaterial>& pRawMaterial) {
         SR_TRACY_ZONE;
+
+        /// Сцены и префабы старого формата приходят сюда при загрузке
+        auto&& pMaterial = Material::FromLegacy(pRawMaterial);
 
         if (pMaterial == m_material) {
             return;

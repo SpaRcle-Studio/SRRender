@@ -9,6 +9,7 @@
 #include <Graphics/Types/Texture.h>
 
 #include <Utils/Serialization/Serializable.h>
+#include <Utils/Resources/DataAsset.h>
 
 namespace SR_GRAPH_NS {
     class MaterialData;
@@ -96,12 +97,11 @@ namespace SR_GRAPH_NS {
     };
 
     /// @inspector(MaterialDataPropertyDrawer) @noCopyable @noMovable
-    class SR_GRAPHICS_DLL_API MaterialData final : public SR_UTILS_NS::Serializable
+    class SR_GRAPHICS_DLL_API MaterialData final : public SR_UTILS_NS::AssetData
         , public SR_UTILS_NS::NonCopyable
-        , public SR_HTYPES_NS::SharedPtr<MaterialData>
         , public SR_UTILS_NS::SubscriptionHolder
     {
-        using Super = SR_UTILS_NS::Serializable;
+        using Super = SR_UTILS_NS::AssetData;
         SR_CLASS()
     public:
         using Ptr = SR_HTYPES_NS::SharedPtr<MaterialData>;

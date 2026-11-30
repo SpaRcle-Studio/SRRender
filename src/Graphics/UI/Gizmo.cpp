@@ -2,7 +2,7 @@
 // Created by Monika on 23.11.2023.
 //
 
-#include <Graphics/Material/UniqueMaterial.h>
+#include <Graphics/Material/Material.h>
 #include <Graphics/UI/Gizmo.h>
 #include <Graphics/Types/Camera.h>
 #include <Graphics/Types/Mesh.h>
@@ -55,7 +55,11 @@ namespace SR_GRAPH_UI_NS {
 
         /////////////////////////////////////////////////////////////////////////////////pMeshComponent->AddSerializationFlags(SR_UTILS_NS::ObjectSerializationFlags::DontSave);
 
-        const BaseMaterial::Ptr pMaterial = SRNew<SR_GRAPH_NS::UniqueMaterial>();
+        const BaseMaterial::Ptr pMaterial = SR_GRAPH_NS::Material::CreateEmbedded();
+        if (!pMaterial) {
+            SR_ERROR("Gizmo::LoadMesh() : failed to create material!");
+            return;
+        }
 
         pMaterial->SetShader("Engine/Shaders/Gizmo/gizmo.srsl");
         pMaterial->SetColor("color", GetColorByOperation(operation));
@@ -656,7 +660,12 @@ namespace SR_GRAPH_UI_NS {
 
         pMesh->SetFrustumCullingType(FrustumCullingType::None);
 
-        const BaseMaterial::Ptr pMaterial = SRNew<SR_GRAPH_NS::UniqueMaterial>();
+        const BaseMaterial::Ptr pMaterial = SR_GRAPH_NS::Material::CreateEmbedded();
+        if (!pMaterial) {
+            SR_ERROR("Gizmo::CreateBoundsMesh() : failed to create material!");
+            return nullptr;
+        }
+
         pMaterial->SetShader("Engine/Shaders/Gizmo/gizmo.srsl");
         pMaterial->SetColor("color", color);
         pMesh->SetMaterial(pMaterial);

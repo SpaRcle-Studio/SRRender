@@ -8,6 +8,9 @@
 #include <Graphics/Material/BaseMaterial.h>
 
 namespace SR_GRAPH_NS {
+    /// Старый формат встроенного материала в сценах. Только загружается:
+    /// владельцы материалов сразу заменяют его на Material (Material::FromLegacy).
+    /// @hidden
     class SR_GRAPHICS_DLL_API UniqueMaterial : public BaseMaterial {
         SR_CLASS()
         using Super = BaseMaterial;
@@ -20,7 +23,6 @@ namespace SR_GRAPH_NS {
 
     public:
         void SetMaterialData(const MaterialData::Ptr& pData) noexcept;
-        void SaveAs(const SR_UTILS_NS::Path& path);
         SR_NODISCARD const MaterialData::Ptr& GetMaterialData() const noexcept override;
         SR_NODISCARD MaterialType GetMaterialType() const noexcept override;
 

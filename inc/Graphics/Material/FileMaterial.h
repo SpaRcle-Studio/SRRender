@@ -7,13 +7,13 @@
 
 #include <Graphics/Material/BaseMaterial.h>
 
-#include <Utils/Resources/Asset.h>
+#include <Utils/Resources/DataAsset.h>
 
 namespace SR_GRAPH_NS {
     /// @extension(mat)
-    class FileMaterialResource final : public SR_UTILS_NS::Asset {
+    class FileMaterialResource final : public SR_UTILS_NS::DataAsset {
         SR_CLASS()
-        using Super = SR_UTILS_NS::Asset;
+        using Super = SR_UTILS_NS::DataAsset;
     public:
         using Ptr = SR_HTYPES_NS::SharedPtr<FileMaterialResource>;
 
@@ -23,51 +23,28 @@ namespace SR_GRAPH_NS {
     public:
         SR_NODISCARD static bool CreateTemplateMaterial(const SR_UTILS_NS::Path& path);
 
-    public:
-        SR_NODISCARD const SR_GRAPH_NS::MaterialData::Ptr& GetData() const noexcept { return m_data; }
-        void SetData(const SR_GRAPH_NS::MaterialData::Ptr& pData) noexcept { m_data = pData; }
-
-    private:
-        /// @property
-        SR_GRAPH_NS::MaterialData::Ptr m_data;
-
     };
 
+    /// Старый формат ссылки на файл материала в сценах. Только загружается:
+    /// владельцы материалов сразу заменяют его на Material (Material::FromLegacy).
+    /// @hidden
     class SR_GRAPHICS_DLL_API FileMaterial final : public BaseMaterial {
         using Super = BaseMaterial;
         SR_CLASS()
     public:
         using Ptr = SR_HTYPES_NS::SharedPtr<FileMaterial>;
 
-        ~FileMaterial() override;
-
-    public:
-        SR_NODISCARD static BaseMaterial::Ptr Load(const SR_UTILS_NS::Path& rawPath);
-        SR_NODISCARD static BaseMaterial::Ptr LoadAsUnique(const SR_UTILS_NS::Path& rawPath);
-        SR_NODISCARD BaseMaterial::Ptr MakeUnique() const;
-
     public:
         SR_NODISCARD MaterialType GetMaterialType() const noexcept override { return MaterialType::File; }
-        SR_NODISCARD const MaterialData::Ptr& GetMaterialData() const noexcept override;
 
-        SR_NODISCARD SR_UTILS_NS::Path GetMaterialPath() const noexcept { return m_pResource ? m_pResource->GetResourcePath() : SR_UTILS_NS::Path(); }
-        void SetMaterialPath(const SR_UTILS_NS::Path& path) noexcept;
-
-    private:
-        void Init();
+        SR_NODISCARD const SR_UTILS_NS::Path& GetMaterialPath() const noexcept { return m_materialPath; }
+        void SetMaterialPath(const SR_UTILS_NS::Path& path) noexcept { m_materialPath = path; }
 
     private:
         /// @virtualProperty(materialPath) @getter(GetMaterialPath) @setter(SetMaterialPath)
-        /// @customArgs(pick: enabled, filter name: Material, relative: resources)
-        /// @customArg(filter value: mat)
-        SR_VIRTUAL_PROPERTY
-        /// @virtualProperty(materialData) @getter(GetMaterialData) @dontSave @readOnly @noHeader
         SR_VIRTUAL_PROPERTY
 
-        FileMaterialResource::Ptr m_pResource = nullptr;
-
-        SR_UTILS_NS::Subscription m_reloadBeginSubscription;
-        SR_UTILS_NS::Subscription m_reloadDoneSubscription;
+        SR_UTILS_NS::Path m_materialPath;
 
     };
 }
