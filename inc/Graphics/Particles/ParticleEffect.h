@@ -39,6 +39,16 @@ namespace SR_GRAPH_NS {
         /// @property
         ParticleRotationOverLifetimeModule rotationOverLifetime;
         /// @property
+        ParticleColorBySpeedModule colorBySpeed;
+        /// @property
+        ParticleSizeBySpeedModule sizeBySpeed;
+        /// @property
+        ParticleNoiseModule noise;
+        /// @property
+        ParticleCollisionModule collision;
+        /// @property
+        ParticleLightningModule lightning;
+        /// @property
         ParticleTextureSheetModule textureSheetAnimation;
         /// @property
         ParticleRendererModule renderer;

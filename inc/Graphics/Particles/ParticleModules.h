@@ -7,6 +7,7 @@
 
 #include <Graphics/Particles/ParticleValues.h>
 
+#include <Utils/Math/Vector2.h>
 #include <Utils/Math/Vector3.h>
 
 namespace SR_GRAPH_NS {
@@ -19,7 +20,19 @@ namespace SR_GRAPH_NS {
     )
 
     SR_ENUM_NS_CLASS_T(ParticleRenderMode, uint8_t,
-        Billboard, StretchedBillboard, HorizontalBillboard, VerticalBillboard, Mesh
+        Billboard, StretchedBillboard, HorizontalBillboard, VerticalBillboard, Mesh, Beam
+    )
+
+    SR_ENUM_NS_CLASS_T(ParticleSortMode, uint8_t,
+        None, ByDistance, OldestInFront, YoungestInFront
+    )
+
+    SR_ENUM_NS_CLASS_T(ParticleCullingMode, uint8_t,
+        Automatic, AlwaysSimulate, Pause, PauseAndCatchup
+    )
+
+    SR_ENUM_NS_CLASS_T(ParticleSubEmitterEvent, uint8_t,
+        None, Birth, Death, Collision
     )
 
     /// @dontScript
@@ -56,6 +69,8 @@ namespace SR_GRAPH_NS {
         uint32_t maxParticles = 1000;
         /// @property @tooltip(0 - новый seed при каждом запуске)
         uint32_t randomSeed = 0;
+        /// @property @tooltip(Поведение вне поля зрения камеры. Automatic: повторяющийся эффект замирает, однократный симулируется)
+        ParticleCullingMode cullingMode = ParticleCullingMode::Automatic;
     };
 
     /// @dontScript
@@ -208,6 +223,124 @@ namespace SR_GRAPH_NS {
     };
 
     /// @dontScript
+    struct SR_GRAPHICS_DLL_API ParticleColorBySpeedModule : public SR_UTILS_NS::Serializable {
+        SR_STRUCT()
+
+        ParticleColorBySpeedModule();
+
+        /// @property
+        bool enabled = false;
+        /// @property @tooltip(Умножается на цвет; время градиента - скорость в диапазоне speedRange)
+        ParticleMinMaxGradient color;
+        /// @property @tooltip(Скорость, соответствующая началу и концу градиента)
+        SR_MATH_NS::FVector2 speedRange = SR_MATH_NS::FVector2(0.f, 1.f);
+    };
+
+    /// @dontScript
+    struct SR_GRAPHICS_DLL_API ParticleSizeBySpeedModule : public SR_UTILS_NS::Serializable {
+        SR_STRUCT()
+
+        ParticleSizeBySpeedModule();
+
+        /// @property
+        bool enabled = false;
+        /// @property @tooltip(Умножается на размер; время кривой - скорость в диапазоне speedRange)
+        ParticleMinMaxCurve size;
+        /// @property @tooltip(Скорость, соответствующая началу и концу кривой)
+        SR_MATH_NS::FVector2 speedRange = SR_MATH_NS::FVector2(0.f, 1.f);
+    };
+
+    /// Скорость от вихревого (curl) шума: поле бездивергентное, частицы закручиваются, а не сжимаются в точки.
+    /// @dontScript
+    struct SR_GRAPHICS_DLL_API ParticleNoiseModule : public SR_UTILS_NS::Serializable {
+        SR_STRUCT()
+
+        ParticleNoiseModule();
+
+        /// @property
+        bool enabled = false;
+        /// @property @tooltip(Скорость, добавляемая шумом; время кривой - время жизни частицы)
+        ParticleMinMaxCurve strength;
+        /// @property @drag(0.01f) @range(0.001f, 100.f) @tooltip(Частота шума в пространстве, 1/м)
+        float_t frequency = 0.5f;
+        /// @property @drag(0.01f) @range(0.f, 100.f) @tooltip(Скорость изменения поля во времени)
+        float_t scrollSpeed = 0.f;
+        /// @property @range(1, 4)
+        uint32_t octaves = 1;
+        /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Вклад каждой следующей октавы)
+        float_t octaveMultiplier = 0.5f;
+        /// @property @drag(0.01f) @range(1.f, 4.f) @tooltip(Рост частоты каждой следующей октавы)
+        float_t octaveScale = 2.f;
+    };
+
+    /// @dontScript
+    struct SR_GRAPHICS_DLL_API ParticleCollisionPlane : public SR_UTILS_NS::Serializable {
+        SR_STRUCT()
+
+        /// @property
+        SR_MATH_NS::FVector3 point = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
+        /// @property
+        SR_MATH_NS::FVector3 normal = SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
+    };
+
+    /// @dontScript
+    struct SR_GRAPHICS_DLL_API ParticleCollisionModule : public SR_UTILS_NS::Serializable {
+        SR_STRUCT()
+
+        /// @property
+        bool enabled = false;
+        /// @property @tooltip(Пространство, в котором заданы плоскости)
+        ParticleSimulationSpace space = ParticleSimulationSpace::Local;
+        /// @property
+        SR_UTILS_NS::Vector<ParticleCollisionPlane> planes;
+        /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Доля касательной скорости, теряемая при ударе)
+        float_t dampen = 0.f;
+        /// @property @drag(0.01f) @range(0.f, 2.f) @tooltip(Доля нормальной скорости, сохраняемая при отскоке)
+        float_t bounce = 0.5f;
+        /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Доля времени жизни, теряемая при ударе)
+        float_t lifetimeLoss = 0.f;
+        /// @property @drag(0.01f) @range(0.f, 10000.f) @tooltip(Частица, чья скорость после удара меньше, исчезает)
+        float_t minKillSpeed = 0.f;
+        /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Радиус столкновения как доля размера частицы)
+        float_t radiusScale = 0.5f;
+    };
+
+    /// Каждая излучённая частица становится молнией: ломаной из неподвижных сегментов, рисуемых в режиме Beam.
+    /// Начало и направление берутся из формы, конец - пересечение с плоскостями Collision (там же событие Collision) или длина.
+    /// Ширина, время жизни и цвет сегментов - из Main, одни на всю молнию.
+    /// @dontScript
+    struct SR_GRAPHICS_DLL_API ParticleLightningModule : public SR_UTILS_NS::Serializable {
+        SR_STRUCT()
+
+        ParticleLightningModule();
+
+        /// @property
+        bool enabled = false;
+        /// @property @tooltip(Длина молнии, если она ни во что не попала)
+        ParticleMinMaxCurve length;
+        /// @property @range(1, 6) @tooltip(Число делений пополам: сегментов 2^n)
+        uint32_t subdivisions = 4;
+        /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Отклонение середины от прямой как доля длины, на каждом делении вдвое меньше)
+        float_t jaggedness = 0.15f;
+        /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Сужение к концу: 0 - одинаковая ширина, 1 - конец нулевой ширины)
+        float_t taper = 0.5f;
+        /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Вероятность каждого ответвления)
+        float_t branchProbability = 0.4f;
+        /// @property @range(0, 8)
+        uint32_t maxBranches = 2;
+        /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Длина ответвления как доля длины молнии)
+        float_t branchLength = 0.4f;
+        /// @property @drag(0.01f) @range(0.f, 100.f) @tooltip(Скорость события удара вдоль отражённого направления, для искр дочернего эмиттера)
+        float_t impactSpeed = 3.f;
+        /// @property @drag(0.1f) @range(0.f, 1000.f) @tooltip(События удара в секунду, пока молния касается плоскости, сверх события при рождении)
+        float_t impactEventRate = 0.f;
+        /// @property @drag(0.001f) @range(0.f, 0.5f) @tooltip(Блуждание изломов за время жизни как доля длины; начало и точка удара неподвижны)
+        float_t wiggle = 0.f;
+        /// @property @drag(0.1f) @range(0.1f, 100.f) @tooltip(Сколько раз в секунду изломы меняют направление блуждания)
+        float_t wiggleFrequency = 12.f;
+    };
+
+    /// @dontScript
     struct SR_GRAPHICS_DLL_API ParticleTextureSheetModule : public SR_UTILS_NS::Serializable {
         SR_STRUCT()
 
@@ -239,6 +372,8 @@ namespace SR_GRAPH_NS {
         float_t lengthScale = 2.f;
         /// @property @drag(0.01f) @condition(This.renderMode == ParticleRenderMode::StretchedBillboard) @tooltip(Вытягивание пропорционально скорости)
         float_t velocityScale = 0.f;
+        /// @property @tooltip(Порядок отрисовки внутри эмиттера. ByDistance нужен для смешивания Alpha)
+        ParticleSortMode sortMode = ParticleSortMode::None;
     };
 }
 

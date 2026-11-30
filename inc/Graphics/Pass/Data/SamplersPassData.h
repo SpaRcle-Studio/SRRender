@@ -90,9 +90,6 @@ namespace SR_GRAPH_NS {
             return false;
         }
         SR_NODISCARD bool IsSamplersDirty() const noexcept { return m_dirtySamplers; }
-        /// Растёт при каждой подготовке устаревших сэмплеров (пересоздание кадровых буферов). Дескрипторы, в которые
-        /// сэмплеры уже записаны, сами не обновляются — их владельцы должны перепривязать их
-        SR_NODISCARD uint64_t GetTexturesRevision() const noexcept { return m_texturesRevision; }
 
         void MarkSamplersDirty() { m_dirtySamplers = true; }
         bool PrepareSamplers();
@@ -107,7 +104,6 @@ namespace SR_GRAPH_NS {
 
     private:
         bool m_dirtySamplers = true;
-        uint64_t m_texturesRevision = 0;
         IRenderTechnique* m_pTechnique = nullptr;
 
     };

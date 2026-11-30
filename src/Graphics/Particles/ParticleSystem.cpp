@@ -10,12 +10,14 @@
 #include <Graphics/Memory/UBOManager.h>
 #include <Graphics/Utils/MeshUtils.h>
 #include <Graphics/Types/Shader.h>
+#include <Graphics/Types/Camera.h>
 
 #include <Utils/World/WorldShape.h>
 #include <Utils/Types/RawMesh.h>
 #include <Utils/Types/Time.h>
 #include <Utils/Common/Hashes.h>
 #include <Utils/FileSystem/PathDataAccessor.h>
+#include <Utils/ECS/SceneObject.h>
 
 #include <Codegen/ParticleSystem.generated.hpp>
 
@@ -85,6 +87,12 @@ namespace SR_GRAPH_NS {
         }
     }
 
+    void ParticleSystem::SetSubEmitter(ParticleSubEmitterEvent event, uint32_t count, float_t inheritVelocity) {
+        m_subEmitterEvent = event;
+        m_subEmitterCount = SR_MAX(count, 1U);
+        m_subEmitterInheritVelocity = inheritVelocity;
+    }
+
     ParticleSimulationContext ParticleSystem::MakeContext(float_t deltaTime) const {
         ParticleSimulationContext context;
         context.deltaTime = deltaTime;
@@ -96,12 +104,53 @@ namespace SR_GRAPH_NS {
         }
 
         context.gravity = SR_UTILS_NS::WorldShape::FindUp(TryGetScene(), context.emitterPosition) * -ParticleGravity;
+        context.isSubEmitter = m_subEmitterEvent != ParticleSubEmitterEvent::None;
 
         return context;
     }
 
     void ParticleSystem::Simulate(float_t deltaTime) {
+        PrepareUpdate(deltaTime);
+        SimulateParticles();
+        EmitSubEmitterParticles();
+        PrepareInstances();
+        FinishUpdate();
+    }
+
+    ParticleCullingMode ParticleSystem::GetCullingMode(const ParticleEffect& effect) const {
+        /// Частицы дочернего эмиттера рождаются там, где события родителя, а не в его собственных границах
+        if (m_subEmitterEvent != ParticleSubEmitterEvent::None) {
+            return ParticleCullingMode::AlwaysSimulate;
+        }
+
+        if (effect.main.cullingMode == ParticleCullingMode::Automatic) {
+            return effect.main.looping ? ParticleCullingMode::Pause : ParticleCullingMode::AlwaysSimulate;
+        }
+
+        return effect.main.cullingMode;
+    }
+
+    bool ParticleSystem::IsVisibleForCulling() const {
+        auto&& pRenderScene = TryGetRenderScene();
+        if (!pRenderScene) {
+            return true;
+        }
+
+        auto&& pCamera = pRenderScene->GetMainCamera();
+        if (!pCamera) {
+            return true;
+        }
+
+        return pCamera->GetFrustum().IsAABBVisible(GetAABB());
+    }
+
+    void ParticleSystem::PrepareUpdate(float_t deltaTime) {
         SR_TRACY_ZONE;
+
+        m_simulateTime = 0.f;
+        m_pSubEmitterParent = nullptr;
+        m_pUpdateEffect = nullptr;
+        m_isInstancesChanged = false;
 
         auto&& pEffect = GetEffect();
 
@@ -138,11 +187,141 @@ namespace SR_GRAPH_NS {
             MarkUniformsDirty();
         }
 
-        m_simulation.Simulate(*pEffect, MakeContext(deltaTime));
+        m_pUpdateEffect = pEffect;
+        m_context = MakeContext(deltaTime);
+
+        if (m_subEmitterEvent != ParticleSubEmitterEvent::None) {
+            if (auto&& pSceneObject = GetSceneObject()) {
+                if (auto&& pParentObject = pSceneObject->GetParent()) {
+                    if (auto&& pParentSystem = pParentObject->GetComponent<ParticleSystem>()) {
+                        m_pSubEmitterParent = pParentSystem.Get();
+                        m_pSubEmitterParent->m_requestedEventsMask |= 1U << static_cast<uint32_t>(m_subEmitterEvent);
+                    }
+                }
+            }
+        }
+
+        if (pEffect->renderer.sortMode == ParticleSortMode::ByDistance) {
+            if (auto&& pRenderScene = TryGetRenderScene()) {
+                if (auto&& pCamera = pRenderScene->GetMainCamera()) {
+                    m_cameraPosition = pCamera->GetPosition();
+
+                    if (pEffect->main.simulationSpace != ParticleSimulationSpace::World) {
+                        const auto localPosition = m_context.emitterInverseMatrix.TransformPoint(m_cameraPosition);
+                        m_cameraPosition = SR_MATH_NS::FVector3(localPosition.x, localPosition.y, localPosition.z);
+                    }
+                }
+            }
+        }
+
+        /// Не дольше нескольких секунд: догоняющая симуляция идёт в одном кадре
+        static constexpr float_t maxCatchupTime = 10.f;
+        /// Длинный кадр (загрузка, остановка в отладчике) не догоняется, в отличие от времени вне камеры
+        static constexpr float_t maxFrameTime = 0.1f;
+
+        deltaTime = SR_MIN(deltaTime, maxFrameTime);
+
+        const ParticleCullingMode cullingMode = GetCullingMode(*pEffect);
+
+        if (cullingMode != ParticleCullingMode::AlwaysSimulate && !IsVisibleForCulling()) {
+            if (cullingMode == ParticleCullingMode::PauseAndCatchup) {
+                m_catchupTime = SR_MIN(m_catchupTime + deltaTime, maxCatchupTime);
+            }
+            return;
+        }
+
+        m_simulateTime = deltaTime + m_catchupTime;
+        m_catchupTime = 0.f;
+    }
+
+    void ParticleSystem::SimulateParticles() {
+        SR_TRACY_ZONE;
+
+        auto&& pEffect = m_pUpdateEffect;
+
+        if (!pEffect || m_simulateTime <= 0.f) {
+            /// Иначе дочерние эмиттеры повторно получат события прошлого кадра
+            m_simulation.ClearEvents();
+            return;
+        }
+
+        m_isInstancesChanged = true;
+
+        /// Симуляция ограничивает шаг, поэтому долгий пропуск отрабатывается несколькими шагами
+        static constexpr float_t maxStep = 0.1f;
+
+        ParticleSimulationContext context = m_context;
+        context.eventsMask = m_requestedEventsMask;
+
+        float_t remaining = m_simulateTime;
+
+        do {
+            const float_t speed = SR_MAX(pEffect->main.simulationSpeed, 0.001f);
+            context.deltaTime = SR_MIN(remaining, maxStep / speed);
+            remaining -= context.deltaTime;
+            m_simulation.Simulate(*pEffect, context);
+        }
+        while (remaining > 1e-4f);
+    }
+
+    void ParticleSystem::EmitSubEmitterParticles() {
+        if (!m_pSubEmitterParent) {
+            return;
+        }
+
+        auto&& pEffect = m_pUpdateEffect;
+        if (!pEffect) {
+            return;
+        }
+
+        auto&& events = m_pSubEmitterParent->m_simulation.GetEvents(m_subEmitterEvent);
+        if (events.GetCount() == 0) {
+            return;
+        }
+
+        SR_TRACY_ZONE;
+
+        m_isInstancesChanged = true;
+
+        ParticleSpawnOrigin origin;
+        origin.inheritVelocity = m_subEmitterInheritVelocity;
+
+        for (uint32_t i = 0; i < events.GetCount(); ++i) {
+            origin.position = events.positions[i];
+            origin.velocity = events.velocities[i];
+            m_simulation.EmitAt(*pEffect, m_context, origin, SR_MAX(m_subEmitterCount, 1U));
+        }
+    }
+
+    void ParticleSystem::PrepareInstances() {
+        SR_TRACY_ZONE;
+
+        auto&& pEffect = m_pUpdateEffect;
+        if (!pEffect) {
+            return;
+        }
+
+        /// Границы нужны и замершему эмиттеру: по ним он узнаёт, что снова попал в камеру
+        m_pendingBounds = ComputeLocalBounds(*pEffect);
+
+        if (!m_isInstancesChanged) {
+            return;
+        }
 
         if (m_simulation.GetParticles().count > 0 || m_filledInstances > 0) {
-            FillInstanceData();
+            FillInstanceData(pEffect);
             m_dirtyFramesMask = SR_UINT32_MAX;
+        }
+    }
+
+    void ParticleSystem::FinishUpdate() {
+        SR_TRACY_ZONE;
+
+        m_requestedEventsMask = 0;
+
+        if (m_pUpdateEffect && m_pendingBounds != m_bounds) {
+            m_bounds = m_pendingBounds;
+            SetAABBDirty();
         }
 
         /// Командные буферы кешируются: Draw()/Bind() вызываются только при их перезаписи,
@@ -150,7 +329,90 @@ namespace SR_GRAPH_NS {
         UpdateBuffers();
     }
 
-    void ParticleSystem::FillInstanceData() {
+    SR_MATH_NS::AABB ParticleSystem::ComputeLocalBounds(const ParticleEffect& effect) const {
+        auto&& shape = effect.shape;
+
+        /// Форма излучения входит в границы всегда: иначе пустой эмиттер, замерший вне камеры, не проснётся
+        float_t shapeExtent = 0.f;
+        if (shape.enabled) {
+            shapeExtent = shape.HasRadius() ? shape.radius : 0.f;
+            if (shape.shapeType == ParticleShapeType::Box || shape.shapeType == ParticleShapeType::Rectangle) {
+                shapeExtent = shape.boxSize.Length() * 0.5f;
+            }
+        }
+
+        const SR_MATH_NS::FVector3 shapeCenter = shape.enabled ? shape.position : SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
+        const SR_MATH_NS::FVector3 shapeMargin(shapeExtent + 0.5f, shapeExtent + 0.5f, shapeExtent + 0.5f);
+        SR_MATH_NS::AABB bounds(shapeCenter - shapeMargin, shapeCenter + shapeMargin);
+
+        SR_MATH_NS::AABB particleBounds;
+        if (m_simulation.ComputeBounds(particleBounds)) {
+            if (effect.main.simulationSpace == ParticleSimulationSpace::World) {
+                particleBounds = m_context.emitterInverseMatrix.TransformAABB(particleBounds);
+            }
+
+            bounds.min = SR_MATH_NS::FVector3(
+                SR_MIN(bounds.min.x, particleBounds.min.x),
+                SR_MIN(bounds.min.y, particleBounds.min.y),
+                SR_MIN(bounds.min.z, particleBounds.min.z)
+            );
+            bounds.max = SR_MATH_NS::FVector3(
+                SR_MAX(bounds.max.x, particleBounds.max.x),
+                SR_MAX(bounds.max.y, particleBounds.max.y),
+                SR_MAX(bounds.max.z, particleBounds.max.z)
+            );
+        }
+
+        return bounds;
+    }
+
+    const uint32_t* ParticleSystem::SortParticles(const ParticleEffect& effect) {
+        const ParticleSortMode sortMode = effect.renderer.sortMode;
+        if (sortMode == ParticleSortMode::None) {
+            return nullptr;
+        }
+
+        SR_TRACY_ZONE;
+
+        auto&& particles = m_simulation.GetParticles();
+        const uint32_t count = particles.count;
+
+        if (m_sortIndices.size() < count) {
+            m_sortIndices.resize(count);
+            m_sortKeys.resize(count);
+        }
+
+        for (uint32_t i = 0; i < count; ++i) {
+            m_sortIndices[i] = i;
+
+            /// Ключ по возрастанию: первыми рисуются частицы с меньшим ключом, последние оказываются сверху
+            switch (sortMode) {
+                case ParticleSortMode::ByDistance: {
+                    const auto offset = particles.positions[i] - m_cameraPosition;
+                    m_sortKeys[i] = -offset.Dot(offset);
+                    break;
+                }
+                case ParticleSortMode::OldestInFront:
+                    m_sortKeys[i] = particles.ages[i];
+                    break;
+                case ParticleSortMode::YoungestInFront:
+                    m_sortKeys[i] = -particles.ages[i];
+                    break;
+                default:
+                    m_sortKeys[i] = 0.f;
+                    break;
+            }
+        }
+
+        const float_t* pKeys = m_sortKeys.data();
+        std::sort(m_sortIndices.data(), m_sortIndices.data() + count, [pKeys](uint32_t left, uint32_t right) {
+            return pKeys[left] < pKeys[right];
+        });
+
+        return m_sortIndices.data();
+    }
+
+    void ParticleSystem::FillInstanceData(const ParticleEffect* pEffect) {
         SR_TRACY_ZONE;
 
         auto&& particles = m_simulation.GetParticles();
@@ -158,12 +420,17 @@ namespace SR_GRAPH_NS {
 
         float_t* pData = m_instanceData.data();
 
-        for (uint32_t i = 0; i < count; ++i) {
-            float_t* pInstance = pData + i * ParticleInstanceFloats;
+        const uint32_t* pOrder = pEffect ? SortParticles(*pEffect) : nullptr;
+        const bool isBeamMode = pEffect && GetRenderMode(*pEffect) == ParticleRenderMode::Beam;
+
+        for (uint32_t instance = 0; instance < count; ++instance) {
+            float_t* pInstance = pData + instance * ParticleInstanceFloats;
+            const uint32_t i = pOrder ? pOrder[instance] : instance;
 
             auto&& position = particles.positions[i];
             auto&& color = particles.colors[i];
-            const auto velocity = particles.velocities[i] + particles.animatedVelocities[i];
+            /// В режиме Beam вместо скорости передаётся вектор сегмента
+            const auto velocity = isBeamMode ? particles.axes[i] : particles.velocities[i] + particles.animatedVelocities[i];
 
             float_t* pPosition = pInstance + ParticlePositionOffset;
             pPosition[0] = position.x;
@@ -198,9 +465,17 @@ namespace SR_GRAPH_NS {
         m_filledInstances = count;
     }
 
+    ParticleRenderMode ParticleSystem::GetRenderMode(const ParticleEffect& effect) {
+        /// Сегменты молнии осмысленны только как отрезки
+        if (effect.lightning.enabled) {
+            return ParticleRenderMode::Beam;
+        }
+        return effect.renderer.renderMode;
+    }
+
     bool ParticleSystem::IsMeshMode() const {
         auto&& pEffect = GetEffect();
-        return pEffect && pEffect->renderer.renderMode == ParticleRenderMode::Mesh && IsValidMeshId();
+        return pEffect && GetRenderMode(*pEffect) == ParticleRenderMode::Mesh && IsValidMeshId();
     }
 
     uint64_t ParticleSystem::GetRenderParamsHash() const {
@@ -213,7 +488,7 @@ namespace SR_GRAPH_NS {
         auto&& sheet = pEffect->textureSheetAnimation;
 
         uint64_t hash = 0;
-        hash = SR_UTILS_NS::HashCombine(static_cast<uint32_t>(renderer.renderMode), hash);
+        hash = SR_UTILS_NS::HashCombine(static_cast<uint32_t>(GetRenderMode(*pEffect)), hash);
         hash = SR_UTILS_NS::HashCombine(renderer.lengthScale, hash);
         hash = SR_UTILS_NS::HashCombine(renderer.velocityScale, hash);
         hash = SR_UTILS_NS::HashCombine(sheet.enabled ? sheet.tilesX : 1U, hash);
@@ -257,7 +532,7 @@ namespace SR_GRAPH_NS {
         m_instanceData.clear();
         m_instanceData.resize(static_cast<uint64_t>(capacity) * ParticleInstanceFloats, 0.f);
 
-        FillInstanceData();
+        FillInstanceData(GetEffect());
 
         /// Буферы выделяются сразу для всех кадров: GetVBO() должен возвращать стабильный идентификатор,
         /// RenderQueue использует его как ключ сортировки и удаления
@@ -420,9 +695,9 @@ namespace SR_GRAPH_NS {
         auto&& renderer = pEffect->renderer;
         auto&& sheet = pEffect->textureSheetAnimation;
 
-        const ParticleRenderMode renderMode = renderer.renderMode == ParticleRenderMode::Mesh && !IsMeshMode()
+        const ParticleRenderMode renderMode = GetRenderMode(*pEffect) == ParticleRenderMode::Mesh && !IsMeshMode()
             ? ParticleRenderMode::Billboard
-            : renderer.renderMode;
+            : GetRenderMode(*pEffect);
 
         shader.SetInt(renderModeId, static_cast<int32_t>(renderMode));
         shader.SetVec4(sheetId, SR_MATH_NS::FVector4(

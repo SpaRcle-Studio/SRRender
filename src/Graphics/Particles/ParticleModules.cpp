@@ -58,6 +58,25 @@ namespace SR_GRAPH_NS {
         : angularVelocity(45.f)
     { }
 
+    ParticleColorBySpeedModule::ParticleColorBySpeedModule() {
+        ParticleGradient gradient;
+        gradient.keys.emplace_back(0.f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 1.f));
+        gradient.keys.emplace_back(1.f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 1.f));
+        color = ParticleMinMaxGradient(gradient);
+    }
+
+    ParticleSizeBySpeedModule::ParticleSizeBySpeedModule()
+        : size(ParticleCurve::Linear(1.f, 1.f), 1.f)
+    { }
+
+    ParticleNoiseModule::ParticleNoiseModule()
+        : strength(1.f)
+    { }
+
+    ParticleLightningModule::ParticleLightningModule()
+        : length(2.f, 4.f)
+    { }
+
     ParticleTextureSheetModule::ParticleTextureSheetModule()
         : frameOverTime(ParticleCurve::Linear(0.f, 1.f), 1.f)
         , startFrame(0.f)

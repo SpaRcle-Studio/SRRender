@@ -73,13 +73,55 @@ namespace SR_GRAPH_NS {
                 }
                 break;
             }
+            case ParticlePreset::Electricity: {
+                /// Разряд висит над точкой объекта, а искры падают на плоскость на её уровне
+                static constexpr float_t dischargeHeight = 1.f;
+
+                /// Крупный масштаб и сильный шум рвут мягкий круг на тонкие волокна - свечение похоже на разряд, а не на дымку
+                if (auto&& pCore = AddEmitter(pRoot, true, 2.5f, 1.f, 9.f)) {
+                    SetupElectricCore(*pCore);
+                    pCore->shape.position = SR_MATH_NS::FVector3(0.f, dischargeHeight, 0.f);
+                }
+
+                auto&& pBoltsObject = AddChildObject(pRoot, "Bolts", SR_MATH_NS::FVector3(0.f, dischargeHeight, 0.f));
+                if (auto&& pBolts = AddEmitter(pBoltsObject, true, 5.f, 0.f)) {
+                    SetupElectricBolts(*pBolts);
+                    pBolts->collision.planes.back().point = SR_MATH_NS::FVector3(0.f, -dischargeHeight, 0.f);
+                }
+
+                /// Вспышка в момент рождения каждой молнии: свечение и разряды всегда совпадают по времени
+                auto&& pGlowObject = pBoltsObject ? AddChildObject(pBoltsObject, "Glow", SR_MATH_NS::FVector3(0.f, 0.f, 0.f)) : SR_UTILS_NS::GameObject::Ptr();
+                if (auto&& pGlow = AddEmitter(pGlowObject, true, 4.f, 1.f, 7.f)) {
+                    SetupElectricGlow(*pGlow);
+
+                    if (auto&& pSystem = pGlowObject->GetComponent<ParticleSystem>()) {
+                        pSystem->SetSubEmitter(ParticleSubEmitterEvent::Birth, 1, 0.f);
+                    }
+                }
+
+                /// Искры рождаются в точках удара молний о плоскости
+                auto&& pSparksObject = pBoltsObject ? AddChildObject(pBoltsObject, "Sparks", SR_MATH_NS::FVector3(0.f, 0.f, 0.f)) : SR_UTILS_NS::GameObject::Ptr();
+                if (auto&& pSparks = AddEmitter(pSparksObject, true, 5.f, 0.f)) {
+                    SetupElectricSparks(*pSparks);
+                    pSparks->collision.planes.back().point = SR_MATH_NS::FVector3(0.f, -dischargeHeight, 0.f);
+
+                    if (auto&& pSystem = pSparksObject->GetComponent<ParticleSystem>()) {
+                        pSystem->SetSubEmitter(ParticleSubEmitterEvent::Collision, 4, 0.6f);
+                    }
+                }
+
+                if (auto&& pStatic = AddEmitter(AddChildObject(pRoot, "Static", SR_MATH_NS::FVector3(0.f, dischargeHeight, 0.f)), true, 4.f, 0.f)) {
+                    SetupElectricStatic(*pStatic);
+                }
+                break;
+            }
             default:
                 SRHalt("ParticlePresets::Build() : unknown preset!");
                 break;
         }
     }
 
-    ParticleEffect* ParticlePresets::AddEmitter(const SR_UTILS_NS::GameObject::Ptr& pGameObject, bool additive, float_t emission, float_t noiseStrength) {
+    ParticleEffect* ParticlePresets::AddEmitter(const SR_UTILS_NS::GameObject::Ptr& pGameObject, bool additive, float_t emission, float_t noiseStrength, float_t noiseScale) {
         if (!pGameObject) {
             return nullptr;
         }
@@ -95,6 +137,7 @@ namespace SR_GRAPH_NS {
             pMaterial->SetShader(additive ? "Engine/Shaders/Particle/particle-additive.srsl" : "Engine/Shaders/Particle/particle.srsl");
             pMaterial->SetFloat("emission", emission);
             pMaterial->SetFloat("noiseStrength", noiseStrength);
+            pMaterial->SetFloat("noiseScale", noiseScale);
             pSystem->SetMaterial(pMaterial);
         }
 
@@ -209,6 +252,13 @@ namespace SR_GRAPH_NS {
 
         effect.rotationOverLifetime.enabled = true;
         effect.rotationOverLifetime.angularVelocity = ParticleMinMaxCurve(-20.f, 20.f);
+
+        effect.noise.enabled = true;
+        effect.noise.strength = ParticleMinMaxCurve(ParticleCurve::Linear(0.f, 0.4f), 1.f);
+        effect.noise.frequency = 0.6f;
+        effect.noise.scrollSpeed = 0.2f;
+
+        effect.renderer.sortMode = ParticleSortMode::ByDistance;
     }
 
     void ParticlePresets::SetupSparks(ParticleEffect& effect) {
@@ -237,6 +287,13 @@ namespace SR_GRAPH_NS {
         effect.renderer.renderMode = ParticleRenderMode::StretchedBillboard;
         effect.renderer.lengthScale = 1.f;
         effect.renderer.velocityScale = 0.05f;
+
+        /// Плоскость на уровне эмиттера: искры отскакивают от поверхности, на которой стоит источник
+        effect.collision.enabled = true;
+        effect.collision.planes.emplace_back();
+        effect.collision.bounce = 0.4f;
+        effect.collision.dampen = 0.3f;
+        effect.collision.lifetimeLoss = 0.2f;
     }
 
     void ParticlePresets::SetupFireball(ParticleEffect& effect) {
@@ -348,6 +405,8 @@ namespace SR_GRAPH_NS {
 
         effect.rotationOverLifetime.enabled = true;
         effect.rotationOverLifetime.angularVelocity = ParticleMinMaxCurve(-15.f, 15.f);
+
+        effect.renderer.sortMode = ParticleSortMode::ByDistance;
     }
 
     void ParticlePresets::SetupDustMotes(ParticleEffect& effect) {
@@ -372,6 +431,11 @@ namespace SR_GRAPH_NS {
         gradient.keys.emplace_back(1.f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 0.f));
         effect.colorOverLifetime.enabled = true;
         effect.colorOverLifetime.color = ParticleMinMaxGradient(gradient);
+
+        effect.noise.enabled = true;
+        effect.noise.strength = ParticleMinMaxCurve(0.15f);
+        effect.noise.frequency = 0.3f;
+        effect.noise.scrollSpeed = 0.1f;
     }
 
     void ParticlePresets::SetupRain(ParticleEffect& effect) {
@@ -423,5 +487,192 @@ namespace SR_GRAPH_NS {
         gradient.keys.emplace_back(1.f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 0.f));
         effect.colorOverLifetime.enabled = true;
         effect.colorOverLifetime.color = ParticleMinMaxGradient(gradient);
+    }
+
+    void ParticlePresets::SetupElectricGlow(ParticleEffect& effect) {
+        effect.main.duration = 1.f;
+        effect.main.startLifetime = ParticleMinMaxCurve(0.1f, 0.2f);
+        effect.main.startSpeed = ParticleMinMaxCurve(0.f);
+        effect.main.startSize = ParticleMinMaxCurve(0.5f, 0.9f);
+        effect.main.startRotation = ParticleMinMaxCurve(0.f, 360.f);
+        effect.main.startColor.mode = ParticleGradientMode::RandomBetweenColors;
+        effect.main.startColor.colorMin = SR_MATH_NS::FColor(0.25f, 0.5f, 1.f, 0.7f);
+        effect.main.startColor.colorMax = SR_MATH_NS::FColor(0.45f, 0.7f, 1.f, 0.9f);
+        effect.main.simulationSpace = ParticleSimulationSpace::World;
+        effect.main.maxParticles = 32;
+
+        effect.emission.rateOverTime = ParticleMinMaxCurve(0.f);
+
+        effect.shape.shapeType = ParticleShapeType::Sphere;
+        effect.shape.radius = 0.05f;
+
+        ParticleGradient gradient;
+        gradient.keys.emplace_back(0.f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 1.f));
+        gradient.keys.emplace_back(1.f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 0.f));
+        effect.colorOverLifetime.enabled = true;
+        effect.colorOverLifetime.color = ParticleMinMaxGradient(gradient);
+
+        effect.sizeOverLifetime.enabled = true;
+        effect.sizeOverLifetime.size = ParticleMinMaxCurve(ParticleCurve::Linear(0.7f, 1.2f), 1.f);
+    }
+
+    void ParticlePresets::SetupElectricCore(ParticleEffect& effect) {
+        effect.main.duration = 1.f;
+        effect.main.prewarm = true;
+        effect.main.startLifetime = ParticleMinMaxCurve(0.5f, 0.9f);
+        effect.main.startSpeed = ParticleMinMaxCurve(0.f);
+        effect.main.startSize = ParticleMinMaxCurve(0.25f, 0.45f);
+        effect.main.startRotation = ParticleMinMaxCurve(0.f, 360.f);
+        effect.main.startColor.mode = ParticleGradientMode::RandomBetweenColors;
+        effect.main.startColor.colorMin = SR_MATH_NS::FColor(0.15f, 0.4f, 1.f, 0.35f);
+        effect.main.startColor.colorMax = SR_MATH_NS::FColor(0.35f, 0.6f, 1.f, 0.55f);
+        effect.main.maxParticles = 32;
+
+        /// Частицы живут дольше интервала рождения и перекрываются: ядро светится постоянно, но его форма плывёт
+        effect.emission.rateOverTime = ParticleMinMaxCurve(14.f);
+
+        effect.shape.shapeType = ParticleShapeType::Sphere;
+        effect.shape.radius = 0.06f;
+
+        ParticleGradient gradient;
+        gradient.keys.emplace_back(0.f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 0.f));
+        gradient.keys.emplace_back(0.3f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 1.f));
+        gradient.keys.emplace_back(1.f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 0.f));
+        effect.colorOverLifetime.enabled = true;
+        effect.colorOverLifetime.color = ParticleMinMaxGradient(gradient);
+
+        effect.sizeOverLifetime.enabled = true;
+        effect.sizeOverLifetime.size = ParticleMinMaxCurve(ParticleCurve::Linear(0.8f, 1.2f), 1.f);
+
+        effect.rotationOverLifetime.enabled = true;
+        effect.rotationOverLifetime.angularVelocity = ParticleMinMaxCurve(-40.f, 40.f);
+    }
+
+    void ParticlePresets::SetupElectricBolts(ParticleEffect& effect) {
+        /// Раз в цикл - быстрый каскад: 8 попыток по 1-2 молнии с вероятностью 0.7, в среднем 4-10 разрядов
+        effect.main.duration = 2.5f;
+        effect.main.startLifetime = ParticleMinMaxCurve(0.25f, 0.5f);
+        effect.main.startSize = ParticleMinMaxCurve(0.025f, 0.045f);
+        effect.main.startColor.mode = ParticleGradientMode::RandomBetweenColors;
+        effect.main.startColor.colorMin = SR_MATH_NS::FColor(0.25f, 0.5f, 1.f, 1.f);
+        effect.main.startColor.colorMax = SR_MATH_NS::FColor(0.45f, 0.7f, 1.f, 1.f);
+        effect.main.simulationSpace = ParticleSimulationSpace::World;
+        effect.main.maxParticles = 1024;
+
+        effect.emission.rateOverTime = ParticleMinMaxCurve(0.f);
+
+        ParticleBurst burst;
+        burst.time = 0.1f;
+        burst.countMin = 1;
+        burst.countMax = 2;
+        burst.cycles = 8;
+        burst.interval = 0.05f;
+        burst.probability = 0.7f;
+        effect.emission.bursts.emplace_back(burst);
+
+        /// Все молнии выходят из одной точки в центре ядра, где и вспышка, во все стороны
+        effect.shape.shapeType = ParticleShapeType::Sphere;
+        effect.shape.radius = 0.f;
+
+        effect.lightning.enabled = true;
+        effect.lightning.length = ParticleMinMaxCurve(2.5f, 4.5f);
+        effect.lightning.subdivisions = 4;
+        effect.lightning.jaggedness = 0.18f;
+        effect.lightning.taper = 0.6f;
+        effect.lightning.branchProbability = 0.5f;
+        effect.lightning.maxBranches = 3;
+        effect.lightning.branchLength = 0.35f;
+        effect.lightning.impactSpeed = 4.f;
+        effect.lightning.impactEventRate = 25.f;
+        /// Дуга держится и ползёт, как разряд катушки, а не застывает ломаной
+        effect.lightning.wiggle = 0.03f;
+        effect.lightning.wiggleFrequency = 14.f;
+
+        effect.collision.enabled = true;
+        effect.collision.planes.emplace_back();
+
+        /// Несколько провалов яркости за жизнь - мерцание тока в дуге
+        ParticleGradient gradient;
+        gradient.keys.emplace_back(0.f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 1.f));
+        gradient.keys.emplace_back(0.15f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 0.45f));
+        gradient.keys.emplace_back(0.3f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 1.f));
+        gradient.keys.emplace_back(0.5f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 0.6f));
+        gradient.keys.emplace_back(0.65f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 0.95f));
+        gradient.keys.emplace_back(1.f, SR_MATH_NS::FColor(0.5f, 0.7f, 1.f, 0.f));
+        effect.colorOverLifetime.enabled = true;
+        effect.colorOverLifetime.color = ParticleMinMaxGradient(gradient);
+    }
+
+    void ParticlePresets::SetupElectricStatic(ParticleEffect& effect) {
+        effect.main.duration = 1.f;
+        effect.main.startLifetime = ParticleMinMaxCurve(0.2f, 0.5f);
+        effect.main.startSpeed = ParticleMinMaxCurve(0.5f, 2.f);
+        effect.main.startSize = ParticleMinMaxCurve(0.015f, 0.03f);
+        effect.main.startColor = ParticleMinMaxGradient(SR_MATH_NS::FColor(0.75f, 0.9f, 1.f, 1.f));
+        effect.main.simulationSpace = ParticleSimulationSpace::World;
+        effect.main.maxParticles = 128;
+
+        effect.emission.rateOverTime = ParticleMinMaxCurve(20.f);
+
+        effect.shape.shapeType = ParticleShapeType::Sphere;
+        effect.shape.radius = 1.5f;
+        effect.shape.randomizeDirection = 1.f;
+
+        effect.noise.enabled = true;
+        effect.noise.strength = ParticleMinMaxCurve(3.f);
+        effect.noise.frequency = 1.5f;
+        effect.noise.scrollSpeed = 2.f;
+
+        ParticleGradient gradient;
+        gradient.keys.emplace_back(0.f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 0.f));
+        gradient.keys.emplace_back(0.2f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 1.f));
+        gradient.keys.emplace_back(1.f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 0.f));
+        effect.colorOverLifetime.enabled = true;
+        effect.colorOverLifetime.color = ParticleMinMaxGradient(gradient);
+
+        effect.renderer.renderMode = ParticleRenderMode::StretchedBillboard;
+        effect.renderer.lengthScale = 1.f;
+        effect.renderer.velocityScale = 0.08f;
+    }
+
+    void ParticlePresets::SetupElectricSparks(ParticleEffect& effect) {
+        effect.main.duration = 1.f;
+        effect.main.startLifetime = ParticleMinMaxCurve(0.3f, 0.8f);
+        effect.main.startSpeed = ParticleMinMaxCurve(1.5f, 5.f);
+        effect.main.startSize = ParticleMinMaxCurve(0.02f, 0.035f);
+        effect.main.startColor = ParticleMinMaxGradient(SR_MATH_NS::FColor(0.6f, 0.8f, 1.f, 1.f));
+        effect.main.gravityModifier = 1.f;
+        effect.main.simulationSpace = ParticleSimulationSpace::World;
+        effect.main.maxParticles = 512;
+
+        effect.emission.rateOverTime = ParticleMinMaxCurve(0.f);
+
+        effect.shape.shapeType = ParticleShapeType::Sphere;
+        effect.shape.radius = 0.02f;
+
+        ParticleGradient gradient;
+        gradient.keys.emplace_back(0.f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 1.f));
+        gradient.keys.emplace_back(0.5f, SR_MATH_NS::FColor(0.4f, 0.6f, 1.f, 0.8f));
+        gradient.keys.emplace_back(1.f, SR_MATH_NS::FColor(0.2f, 0.4f, 1.f, 0.f));
+        effect.colorOverLifetime.enabled = true;
+        effect.colorOverLifetime.color = ParticleMinMaxGradient(gradient);
+
+        /// Остывающая искра тускнеет по мере торможения
+        ParticleGradient speedGradient;
+        speedGradient.keys.emplace_back(0.f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 0.4f));
+        speedGradient.keys.emplace_back(1.f, SR_MATH_NS::FColor(1.f, 1.f, 1.f, 1.f));
+        effect.colorBySpeed.enabled = true;
+        effect.colorBySpeed.color = ParticleMinMaxGradient(speedGradient);
+        effect.colorBySpeed.speedRange = SR_MATH_NS::FVector2(0.f, 3.f);
+
+        effect.collision.enabled = true;
+        effect.collision.planes.emplace_back();
+        effect.collision.bounce = 0.3f;
+        effect.collision.dampen = 0.4f;
+        effect.collision.lifetimeLoss = 0.3f;
+
+        effect.renderer.renderMode = ParticleRenderMode::StretchedBillboard;
+        effect.renderer.lengthScale = 1.f;
+        effect.renderer.velocityScale = 0.03f;
     }
 }

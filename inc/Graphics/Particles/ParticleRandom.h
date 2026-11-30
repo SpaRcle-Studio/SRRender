@@ -32,7 +32,8 @@ namespace SR_GRAPH_NS {
     enum class ParticleRandomStream : uint32_t {
         StartLifetime = 1, StartSpeed, StartSize, StartRotation, StartColor,
         VelocityX, VelocityY, VelocityZ, ForceX, ForceY, ForceZ,
-        LimitVelocity, Color, Size, RotationSpeed, Frame, StartFrame, Noise
+        LimitVelocity, Color, Size, RotationSpeed, Frame, StartFrame, Noise,
+        ColorBySpeed, SizeBySpeed
     };
 
     SR_NODISCARD SR_FORCE_INLINE float_t ParticleRandomFloat01(uint32_t seed, ParticleRandomStream stream) noexcept {

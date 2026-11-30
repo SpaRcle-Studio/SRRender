@@ -44,8 +44,18 @@ namespace SR_GRAPH_NS {
         /// @method @evaluate
         SR_NODISCARD uint32_t GetParticleCount() const noexcept { return m_simulation.GetParticles().count; }
 
+        void SetSubEmitter(ParticleSubEmitterEvent event, uint32_t count, float_t inheritVelocity);
+
         SR_NODISCARD SR_UTILS_NS::AssetSlot& GetEffectSlot() noexcept { return m_effect; }
         SR_NODISCARD ParticleEffect* GetEffect() const;
+
+        /// Обновление разбито на фазы ParticleUpdater: Prepare, EmitSubEmitterParticles и Finish вызываются
+        /// последовательно, SimulateParticles и PrepareInstances - параллельно для разных эмиттеров.
+        void PrepareUpdate(float_t deltaTime);
+        void SimulateParticles();
+        void EmitSubEmitterParticles();
+        void PrepareInstances();
+        void FinishUpdate();
 
         void Simulate(float_t deltaTime);
 
@@ -70,8 +80,16 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD int32_t GetVirtualUBO() const override { return m_virtualUBO; }
         SR_NODISCARD SR_UTILS_NS::VertexLayoutDescriptionsRef GetShaderVertexLayoutDescriptions() const noexcept override;
 
+        SR_NODISCARD const SR_MATH_NS::AABB* GetCustomBounds() const override { return &m_bounds; }
+        SR_NODISCARD FrustumCullingType GetFrustumCullingType() const noexcept override { return FrustumCullingType::AABB; }
+
     private:
+        SR_NODISCARD static ParticleRenderMode GetRenderMode(const ParticleEffect& effect);
         SR_NODISCARD bool IsMeshMode() const;
+        SR_NODISCARD bool IsVisibleForCulling() const;
+        SR_NODISCARD ParticleCullingMode GetCullingMode(const ParticleEffect& effect) const;
+        SR_NODISCARD SR_MATH_NS::AABB ComputeLocalBounds(const ParticleEffect& effect) const;
+        SR_NODISCARD const uint32_t* SortParticles(const ParticleEffect& effect);
         SR_NODISCARD ParticleSimulationContext MakeContext(float_t deltaTime) const;
         SR_NODISCARD uint64_t GetRenderParamsHash() const;
         SR_NODISCARD uint32_t GetFramesCount() const;
@@ -80,7 +98,7 @@ namespace SR_GRAPH_NS {
         void UpdateBuffers();
         void AllocateInstanceBuffers(uint32_t capacity);
         void FreeInstanceBuffers();
-        void FillInstanceData();
+        void FillInstanceData(const ParticleEffect* pEffect);
 
     private:
         /// @virtualProperty(geometryName) @getter(GetGeometryName) @dontSave @readOnly
@@ -96,8 +114,30 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::AssetSlot m_effect;
         /// @property
         bool m_playOnEnable = true;
+        /// @property @tooltip(Событие эмиттера на родительском объекте, по которому рождаются частицы этого эмиттера. Собственное излучение при этом выключено)
+        ParticleSubEmitterEvent m_subEmitterEvent = ParticleSubEmitterEvent::None;
+        /// @property @range(1, 1000) @condition(This.m_subEmitterEvent != ParticleSubEmitterEvent::None) @tooltip(Частиц на одно событие)
+        uint32_t m_subEmitterCount = 1;
+        /// @property @drag(0.01f) @range(0.f, 1.f) @condition(This.m_subEmitterEvent != ParticleSubEmitterEvent::None) @tooltip(Доля скорости родительской частицы, передаваемая новым)
+        float_t m_subEmitterInheritVelocity = 0.f;
 
         ParticleSimulation m_simulation;
+        ParticleSimulationContext m_context;
+        /// Эффект текущего обновления: параллельные фазы не обращаются к AssetSlot
+        ParticleEffect* m_pUpdateEffect = nullptr;
+        ParticleSystem* m_pSubEmitterParent = nullptr;
+        bool m_isInstancesChanged = false;
+        /// Биты ParticleSubEmitterEvent, запрошенные дочерними эмиттерами на текущий кадр
+        uint32_t m_requestedEventsMask = 0;
+        float_t m_simulateTime = 0.f;
+        float_t m_catchupTime = 0.f;
+
+        SR_MATH_NS::AABB m_bounds;
+        SR_MATH_NS::AABB m_pendingBounds;
+        /// Камера в пространстве симуляции, для сортировки по расстоянию
+        SR_MATH_NS::FVector3 m_cameraPosition;
+        SR_UTILS_NS::Vector<uint32_t> m_sortIndices;
+        SR_UTILS_NS::Vector<float_t> m_sortKeys;
         uint64_t m_effectRevision = SR_UINT64_MAX;
         uint64_t m_renderParamsHash = 0;
         bool m_isMeshMode = false;

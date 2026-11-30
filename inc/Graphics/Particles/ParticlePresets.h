@@ -14,7 +14,7 @@ namespace SR_GRAPH_NS {
     class ParticleEffect;
 
     SR_ENUM_NS_CLASS_T(ParticlePreset, uint8_t,
-        Fire, Smoke, Sparks, Explosion, DustMotes, Rain, Snow
+        Fire, Smoke, Sparks, Explosion, DustMotes, Rain, Snow, Electricity
     )
 
     /// Готовые эффекты для старта: обычные объекты с ParticleSystem, после создания настраиваются как угодно.
@@ -28,7 +28,7 @@ namespace SR_GRAPH_NS {
         static void Build(const SR_UTILS_NS::GameObject::Ptr& pRoot, ParticlePreset preset);
 
     private:
-        static ParticleEffect* AddEmitter(const SR_UTILS_NS::GameObject::Ptr& pGameObject, bool additive, float_t emission, float_t noiseStrength);
+        static ParticleEffect* AddEmitter(const SR_UTILS_NS::GameObject::Ptr& pGameObject, bool additive, float_t emission, float_t noiseStrength, float_t noiseScale = 3.f);
         static SR_UTILS_NS::GameObject::Ptr AddChildObject(const SR_UTILS_NS::GameObject::Ptr& pParent, SR_UTILS_NS::StringAtom name, const SR_MATH_NS::FVector3& position);
 
         static void SetupFlame(ParticleEffect& effect);
@@ -41,6 +41,11 @@ namespace SR_GRAPH_NS {
         static void SetupDustMotes(ParticleEffect& effect);
         static void SetupRain(ParticleEffect& effect);
         static void SetupSnow(ParticleEffect& effect);
+        static void SetupElectricCore(ParticleEffect& effect);
+        static void SetupElectricGlow(ParticleEffect& effect);
+        static void SetupElectricBolts(ParticleEffect& effect);
+        static void SetupElectricStatic(ParticleEffect& effect);
+        static void SetupElectricSparks(ParticleEffect& effect);
 
     };
 }

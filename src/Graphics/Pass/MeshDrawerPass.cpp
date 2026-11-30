@@ -288,12 +288,13 @@ namespace SR_GRAPH_NS {
     }
 
     bool MeshDrawerPass::PrepareSamplers() {
+        const bool wasDirty = m_samplers.IsSamplersDirty();
         const bool isValid = m_samplers.PrepareSamplers();
 
-        /// Сэмплеры прохода записываются в дескрипторы объектов только при их создании: после пересоздания
-        /// кадровых буферов объекты читали бы удалённые текстуры
-        if (m_samplersRevision != m_samplers.GetTexturesRevision()) {
-            m_samplersRevision = m_samplers.GetTexturesRevision();
+        /// Сэмплеры прохода записываются в дескрипторы объектов только при их создании. Пересозданный кадровый
+        /// буфер получает в пуле те же идентификаторы текстур, но другие VkImageView, поэтому перепривязка нужна
+        /// при любой подготовке устаревших сэмплеров
+        if (wasDirty) {
             bool hasObjects = false;
 
             for (auto&& pRenderQueue : m_renderQueues) {

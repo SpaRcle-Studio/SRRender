@@ -9,8 +9,11 @@
 #include <Graphics/Particles/ParticleRandom.h>
 
 #include <Utils/Math/Matrix4x4.h>
+#include <Utils/Math/AABB.h>
 
 namespace SR_GRAPH_NS {
+    static constexpr uint32_t ParticleBoltImpactFlag = 1U << 31U;
+
     /// Атрибуты хранятся отдельными массивами: модули проходят по одному-двум атрибутам всех частиц подряд.
     struct ParticleBuffer {
         void Reserve(uint32_t capacity);
@@ -26,6 +29,16 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> velocities;
         /// Скорость от VelocityOverLifetime: не накапливается, добавляется к velocities при перемещении.
         SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> animatedVelocities;
+        /// Вектор сегмента молнии от начала к концу, у обычных частиц нулевой.
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> axes;
+        /// Концы сегмента молнии без блуждания.
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> segmentStarts;
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> segmentEnds;
+        /// Упакованные номер начальной точки сегмента, деления молнии, точка крепления ответвления, номер ответвления (PackSegmentPoints)
+        /// и флаг ParticleBoltImpactFlag у сегмента, упирающегося в плоскость. У такого сегмента velocities - скорость события удара.
+        SR_UTILS_NS::Vector<uint32_t> segmentPoints;
+        /// Амплитуда блуждания изломов основной молнии, м.
+        SR_UTILS_NS::Vector<float_t> segmentWiggles;
         SR_UTILS_NS::Vector<SR_MATH_NS::FVector4> startColors;
         SR_UTILS_NS::Vector<SR_MATH_NS::FVector4> colors;
         SR_UTILS_NS::Vector<float_t> ages;
@@ -37,6 +50,27 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::Vector<uint32_t> seeds;
     };
 
+    /// События частиц в мировых координатах, для дочерних эмиттеров.
+    struct ParticleEventBuffer {
+        static constexpr uint32_t MaxEvents = 1024;
+
+        void Clear() noexcept;
+        void Add(const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& velocity);
+
+        SR_NODISCARD uint32_t GetCount() const noexcept { return static_cast<uint32_t>(positions.size()); }
+
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> positions;
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> velocities;
+    };
+
+    /// Рождение частиц не у эмиттера, а в заданной точке (дочерний эмиттер в месте события).
+    struct ParticleSpawnOrigin {
+        /// Точка и скорость в мировых координатах.
+        SR_MATH_NS::FVector3 position;
+        SR_MATH_NS::FVector3 velocity;
+        float_t inheritVelocity = 0.f;
+    };
+
     struct ParticleSimulationContext {
         SR_MATH_NS::Matrix4x4 emitterMatrix = SR_MATH_NS::Matrix4x4::Identity();
         SR_MATH_NS::Matrix4x4 emitterInverseMatrix = SR_MATH_NS::Matrix4x4::Identity();
@@ -44,6 +78,10 @@ namespace SR_GRAPH_NS {
         /// Ускорение свободного падения в мировых осях, без множителя эффекта.
         SR_MATH_NS::FVector3 gravity;
         float_t deltaTime = 0.f;
+        /// Биты ParticleSubEmitterEvent, которые нужно записывать в буферы событий.
+        uint32_t eventsMask = 0;
+        /// Дочерний эмиттер рождает частицы только по событиям родителя, собственное излучение выключено.
+        bool isSubEmitter = false;
     };
 
     class SR_GRAPHICS_DLL_API ParticleSimulation final : public SR_UTILS_NS::NonCopyable {
@@ -52,10 +90,16 @@ namespace SR_GRAPH_NS {
         void Stop(bool clear);
         void SetPaused(bool paused) noexcept { m_isPaused = paused; }
         void Clear();
+        void ClearEvents() noexcept;
 
         void Simulate(const ParticleEffect& effect, const ParticleSimulationContext& context);
         void Emit(const ParticleEffect& effect, const ParticleSimulationContext& context, uint32_t count);
+        void EmitAt(const ParticleEffect& effect, const ParticleSimulationContext& context, const ParticleSpawnOrigin& origin, uint32_t count);
         void Translate(const SR_MATH_NS::FVector3& offset) noexcept;
+
+        /// Границы живых частиц в пространстве симуляции с запасом на их размер. false - частиц нет.
+        SR_NODISCARD bool ComputeBounds(SR_MATH_NS::AABB& bounds) const noexcept;
+        SR_NODISCARD const ParticleEventBuffer& GetEvents(ParticleSubEmitterEvent event) const noexcept;
 
         SR_NODISCARD bool IsPlaying() const noexcept { return m_isPlaying; }
         SR_NODISCARD bool IsPaused() const noexcept { return m_isPaused; }
@@ -70,11 +114,32 @@ namespace SR_GRAPH_NS {
         void UpdateParticles(const ParticleEffect& effect, const ParticleSimulationContext& context, float_t deltaTime);
         /// Цвет, размер и кадр по возрасту для частиц начиная с first
         void UpdateAppearance(const ParticleEffect& effect, uint32_t first);
-        void SpawnParticles(const ParticleEffect& effect, const ParticleSimulationContext& context, uint32_t count, float_t cycle01);
+        void SpawnParticles(const ParticleEffect& effect, const ParticleSimulationContext& context, uint32_t count, float_t cycle01, const ParticleSpawnOrigin* pOrigin = nullptr);
+        /// branchId 0 - основная молния, иначе ответвление от точки anchorPoint основной молнии с делением anchorSubdivisions.
+        /// Ответвление получает seed и амплитуду блуждания основной молнии, чтобы двигаться вместе с ней.
+        void SpawnBolt(const ParticleEffect& effect, const ParticleSimulationContext& context, const SR_MATH_NS::FVector3& start,
+            const SR_MATH_NS::FVector3& direction, float_t length, uint32_t subdivisions, float_t widthScale, float_t cycle01,
+            uint32_t seed, uint32_t branchId, uint32_t anchorPoint, uint32_t anchorSubdivisions, float_t wiggleAmplitude);
+        void UpdateLightning(const ParticleEffect& effect, const ParticleSimulationContext& context, float_t deltaTime);
+        void BuildCollisionPlanes(const ParticleEffect& effect, const ParticleSimulationContext& context);
+        void AddEventAt(const ParticleSimulationContext& context, ParticleSubEmitterEvent event,
+            const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& velocity, bool isWorldSpace);
+        /// Возвращает true, если после ударов есть частицы с исчерпанным временем жизни
+        SR_NODISCARD bool UpdateCollisions(const ParticleEffect& effect, const ParticleSimulationContext& context);
+        void RemoveDead(const ParticleEffect& effect, const ParticleSimulationContext& context);
         void ResetBursts(const ParticleEffect& effect);
+        void AddEvent(const ParticleSimulationContext& context, ParticleSubEmitterEvent event, uint32_t index, bool isWorldSpace);
+        SR_NODISCARD ParticleEventBuffer& GetEventBuffer(ParticleSubEmitterEvent event) noexcept;
 
         void GenerateShapePoint(const ParticleShapeModule& shape, SR_MATH_NS::FVector3& position, SR_MATH_NS::FVector3& direction);
         SR_NODISCARD SR_MATH_NS::FVector3 RandomUnitVector();
+
+        SR_NODISCARD static SR_MATH_NS::FVector3 TransformDirection(const SR_MATH_NS::Matrix4x4& matrix, const SR_MATH_NS::FVector3& direction);
+        SR_NODISCARD static SR_MATH_NS::FVector3 TransformPosition(const SR_MATH_NS::Matrix4x4& matrix, const SR_MATH_NS::FVector3& position);
+        SR_NODISCARD static SR_MATH_NS::FVector3 GetWiggleOffset(uint32_t seed, uint32_t pointIndex, uint32_t segmentsCount, float_t phase);
+        SR_NODISCARD static SR_MATH_NS::FVector3 GetBoltPointOffset(uint32_t seed, uint32_t packedPoints, uint32_t pointIndex, float_t amplitude, float_t phase);
+        SR_NODISCARD static uint32_t PackSegmentPoints(uint32_t pointIndex, uint32_t subdivisions, uint32_t anchorPoint, uint32_t anchorSubdivisions, uint32_t branchId);
+        SR_NODISCARD static SR_MATH_NS::FVector3 SampleCurlNoise(const ParticleNoiseModule& noise, const SR_MATH_NS::FVector3& position, float_t time);
 
     private:
         ParticleBuffer m_particles;
@@ -83,8 +148,17 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::Vector<float_t> m_burstNextTime;
         SR_UTILS_NS::Vector<uint32_t> m_burstFiredCount;
 
+        ParticleEventBuffer m_birthEvents;
+        ParticleEventBuffer m_deathEvents;
+        ParticleEventBuffer m_collisionEvents;
+        ParticleEventBuffer m_emptyEvents;
+
+        /// Плоскости столкновений в пространстве симуляции: xyz - нормаль, w - смещение вдоль неё
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector4> m_collisionPlanes;
+
         SR_MATH_NS::FVector3 m_lastEmitterPosition;
         float_t m_time = 0.f;
+        float_t m_noiseTime = 0.f;
         float_t m_delay = 0.f;
         float_t m_rateAccumulator = 0.f;
         float_t m_distanceAccumulator = 0.f;
