@@ -306,6 +306,7 @@ namespace SR_GRAPH_NS {
         }
 
         GetPipeline()->Dispatch(groupsX, groupsY, 1u);
+        GetPipeline()->WriteMemoryBarrier(MemoryBarrierType::ComputeToCompute);
 
         m_pReductionShader->UnUse();
 
@@ -368,7 +369,7 @@ namespace SR_GRAPH_NS {
 
             index++;
 
-            GetPipeline()->WriteMemoryBarrier(MemoryBarrierType::ComputeToReadAttachment);
+            GetPipeline()->WriteMemoryBarrier(MemoryBarrierType::ComputeToCompute);
         }
 
         /// лишние m_reductionUBOLinear удаляем
