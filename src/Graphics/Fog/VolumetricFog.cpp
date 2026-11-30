@@ -117,4 +117,12 @@ namespace SR_GRAPH_NS {
             0.f
         ));
     }
+
+    void VolumetricFog::UseDisabledUniforms(SR_GTYPES_NS::Shader& shader) {
+        static const SR_UTILS_NS::StringAtom densityParams = "fogDensityParams";
+        static const SR_UTILS_NS::StringAtom aerialParams = "fogAerialParams";
+
+        shader.SetVec4(densityParams, SR_MATH_NS::FVector4(0.f, 0.f, 0.f, 0.f));
+        shader.SetVec4(aerialParams, SR_MATH_NS::FVector4(0.f, 0.f, 0.f, 0.f));
+    }
 }

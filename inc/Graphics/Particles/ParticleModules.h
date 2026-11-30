@@ -31,8 +31,9 @@ namespace SR_GRAPH_NS {
         Automatic, AlwaysSimulate, Pause, PauseAndCatchup
     )
 
+    /// Trail - точки вдоль пути частицы через равные расстояния (шаг задаёт дочерний эмиттер)
     SR_ENUM_NS_CLASS_T(ParticleSubEmitterEvent, uint8_t,
-        None, Birth, Death, Collision
+        None, Birth, Death, Collision, Trail
     )
 
     /// @dontScript

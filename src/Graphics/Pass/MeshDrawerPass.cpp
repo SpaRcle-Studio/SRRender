@@ -10,6 +10,7 @@
 #include <Graphics/Render/RenderContext.h>
 #include <Graphics/Render/RenderTechnique.h>
 #include <Graphics/Lighting/LightSystem.h>
+#include <Graphics/Fog/VolumetricFog.h>
 #include <Graphics/Types/Shader.h>
 #include <Graphics/Types/Framebuffer.h>
 #include <Graphics/Types/Camera.h>
@@ -170,6 +171,14 @@ namespace SR_GRAPH_NS {
             shader.SetFloat(SHADER_SHADOW_STRENGTH, dirLightParams.shadowStrength);
             shader.SetFloat(SHADER_AMBIENT_INTENSITY, dirLightParams.ambientIntensity);
             GetRenderScene()->GetLightSystem()->UseSkyUniforms(shader);
+
+            /// Объемный туман считается только до поверхности сцены: полупрозрачное поверх неё учитывает его само
+            if (auto&& pFog = GetRenderScene()->GetVolumetricFog()) {
+                pFog->UseUniforms(shader);
+            }
+            else {
+                VolumetricFog::UseDisabledUniforms(shader);
+            }
         }
 
         for (auto&& pAnotherPass : m_useSharedFromPass) {

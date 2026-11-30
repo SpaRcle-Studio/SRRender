@@ -29,6 +29,7 @@
 #include <Utils/World/WorldShape.h>
 #include <Utils/World/FloatingOrigin.h>
 #include <Utils/World/CelestialSystem.h>
+#include <Utils/World/Scene.h>
 
 namespace SR_GRAPH_NS {
     RenderScene::RenderScene(const ScenePtr& scene, RenderContext* pContext)
@@ -180,7 +181,7 @@ namespace SR_GRAPH_NS {
     void RenderScene::Update() {
         SR_TRACY_ZONE_N("Update render");
 
-        m_particleUpdater.Update(SR_HTYPES_NS::Time::Instance().DeltaTime());
+        m_particleUpdater.Update(SR_HTYPES_NS::Time::Instance().DeltaTime() * (m_scene ? SR_MAX(m_scene->GetSpeed(), 0.f) : 1.f));
 
         /// Высота светил считается от верха под главной камерой (на сферическом мире он меняется с позицией)
         if (auto&& pCamera = GetMainCamera()) {

@@ -1850,6 +1850,13 @@ namespace SR_GRAPH_NS {
         FlushTextureBindGroup();
         FlushPushConstantBindGroup();
 
+        if (m_drawIndirectVBO != SR_ID_INVALID) {
+            if (m_internalData->VBOs.IsAlive(m_drawIndirectVBO)) SR_LIKELY_ATTRIBUTE {
+                m_internalData->activeRenderPass.DrawIndirect(m_internalData->VBOs.At(m_drawIndirectVBO), 0);
+            }
+            return;
+        }
+
         m_internalData->activeRenderPass.Draw(count, m_drawInstancesCount, 0, m_drawInstancesStart);
     }
 
@@ -1863,6 +1870,13 @@ namespace SR_GRAPH_NS {
         FlushDescriptorBindGroup();
         FlushTextureBindGroup();
         FlushPushConstantBindGroup();
+
+        if (m_drawIndirectVBO != SR_ID_INVALID) {
+            if (m_internalData->VBOs.IsAlive(m_drawIndirectVBO)) SR_LIKELY_ATTRIBUTE {
+                m_internalData->activeRenderPass.DrawIndexedIndirect(m_internalData->VBOs.At(m_drawIndirectVBO), 0);
+            }
+            return;
+        }
 
         m_internalData->activeRenderPass.DrawIndexed(count, m_drawInstancesCount, 0, 0, m_drawInstancesStart);
     }
@@ -2234,7 +2248,18 @@ namespace SR_GRAPH_NS {
 
         wgpu::BufferDescriptor desc{};
         desc.size  = (size + 3) & ~uint64_t(3);
-        desc.usage = wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst;
+        desc.usage = wgpu::BufferUsage::Vertex | wgpu::BufferUsage::Indirect | wgpu::BufferUsage::CopyDst;
+
+        /// Как в Vulkan: буфер того же размера переписывается на месте, иначе заменяется под тем же ID
+        const bool isExisting = VBO >= 0 && m_internalData->VBOs.IsAlive(VBO);
+        if (isExisting) {
+            auto&& existing = m_internalData->VBOs.At(VBO);
+            if (existing && existing.GetSize() == desc.size) {
+                WriteBufferOrdered(existing, 0, pData, size);
+                ++m_state.operations;
+                return VBO;
+            }
+        }
 
         wgpu::Buffer pBuffer = m_internalData->device.CreateBuffer(&desc);
         if (!pBuffer) {
@@ -2246,6 +2271,11 @@ namespace SR_GRAPH_NS {
         ++m_state.operations;
         ++m_state.allocations;
         m_state.allocatedMemory += desc.size;
+
+        if (isExisting) {
+            m_internalData->VBOs.At(VBO) = std::move(pBuffer);
+            return VBO;
+        }
 
         return m_internalData->VBOs.Add(std::move(pBuffer));
     }

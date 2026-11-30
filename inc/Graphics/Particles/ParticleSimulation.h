@@ -39,6 +39,8 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::Vector<uint32_t> segmentPoints;
         /// Амплитуда блуждания изломов основной молнии, м.
         SR_UTILS_NS::Vector<float_t> segmentWiggles;
+        /// Путь с последней точки события Trail, м.
+        SR_UTILS_NS::Vector<float_t> trailDistances;
         SR_UTILS_NS::Vector<SR_MATH_NS::FVector4> startColors;
         SR_UTILS_NS::Vector<SR_MATH_NS::FVector4> colors;
         SR_UTILS_NS::Vector<float_t> ages;
@@ -80,6 +82,8 @@ namespace SR_GRAPH_NS {
         float_t deltaTime = 0.f;
         /// Биты ParticleSubEmitterEvent, которые нужно записывать в буферы событий.
         uint32_t eventsMask = 0;
+        /// Расстояние между точками события Trail в пространстве симуляции, м.
+        float_t trailSpacing = 0.f;
         /// Дочерний эмиттер рождает частицы только по событиям родителя, собственное излучение выключено.
         bool isSubEmitter = false;
     };
@@ -129,6 +133,8 @@ namespace SR_GRAPH_NS {
         void RemoveDead(const ParticleEffect& effect, const ParticleSimulationContext& context);
         void ResetBursts(const ParticleEffect& effect);
         void AddEvent(const ParticleSimulationContext& context, ParticleSubEmitterEvent event, uint32_t index, bool isWorldSpace);
+        /// События Trail на отрезке пути частицы за шаг: точки через context.trailSpacing с учётом пройденного раньше
+        void AddTrailEvents(const ParticleSimulationContext& context, uint32_t index, const SR_MATH_NS::FVector3& start, bool isWorldSpace);
         SR_NODISCARD ParticleEventBuffer& GetEventBuffer(ParticleSubEmitterEvent event) noexcept;
 
         void GenerateShapePoint(const ParticleShapeModule& shape, SR_MATH_NS::FVector3& position, SR_MATH_NS::FVector3& direction);
@@ -151,6 +157,7 @@ namespace SR_GRAPH_NS {
         ParticleEventBuffer m_birthEvents;
         ParticleEventBuffer m_deathEvents;
         ParticleEventBuffer m_collisionEvents;
+        ParticleEventBuffer m_trailEvents;
         ParticleEventBuffer m_emptyEvents;
 
         /// Плоскости столкновений в пространстве симуляции: xyz - нормаль, w - смещение вдоль неё

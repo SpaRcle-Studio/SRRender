@@ -13,6 +13,8 @@
 #include <Utils/Types/IRawMeshHolder.h>
 
 namespace SR_GRAPH_NS {
+    struct Frustum;
+
     /// Один эмиттер. Эффект из нескольких эмиттеров собирается иерархией объектов.
     /// @category(Render.Particles)
     class SR_GRAPHICS_DLL_API ParticleSystem : public SR_GTYPES_NS::IRenderComponent, public SR_HTYPES_NS::IRawMeshHolder {
@@ -80,6 +82,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD int32_t GetVirtualUBO() const override { return m_virtualUBO; }
         SR_NODISCARD SR_UTILS_NS::VertexLayoutDescriptionsRef GetShaderVertexLayoutDescriptions() const noexcept override;
 
+        SR_NODISCARD bool IsSupportShadows() const override { return true; }
         SR_NODISCARD const SR_MATH_NS::AABB* GetCustomBounds() const override { return &m_bounds; }
         SR_NODISCARD FrustumCullingType GetFrustumCullingType() const noexcept override { return FrustumCullingType::AABB; }
 
@@ -87,6 +90,8 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD static ParticleRenderMode GetRenderMode(const ParticleEffect& effect);
         SR_NODISCARD bool IsMeshMode() const;
         SR_NODISCARD bool IsVisibleForCulling() const;
+        /// Виден ли хотя бы один эмиттер объекта и его потомков
+        SR_NODISCARD static bool IsEffectVisible(SR_UTILS_NS::SceneObject& object, const Frustum& frustum);
         SR_NODISCARD ParticleCullingMode GetCullingMode(const ParticleEffect& effect) const;
         SR_NODISCARD SR_MATH_NS::AABB ComputeLocalBounds(const ParticleEffect& effect) const;
         SR_NODISCARD const uint32_t* SortParticles(const ParticleEffect& effect);
@@ -95,7 +100,10 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD uint32_t GetFramesCount() const;
         SR_NODISCARD uint32_t GetCurrentFrameSlot() const;
 
+        SR_NODISCARD uint32_t GetDrawElementsCount() const;
+        void DrawIndirect(int32_t indirectVBO);
         void UpdateBuffers();
+        void WriteIndirectArguments(uint32_t frameSlot);
         void AllocateInstanceBuffers(uint32_t capacity);
         void FreeInstanceBuffers();
         void FillInstanceData(const ParticleEffect* pEffect);
@@ -120,6 +128,9 @@ namespace SR_GRAPH_NS {
         uint32_t m_subEmitterCount = 1;
         /// @property @drag(0.01f) @range(0.f, 1.f) @condition(This.m_subEmitterEvent != ParticleSubEmitterEvent::None) @tooltip(Доля скорости родительской частицы, передаваемая новым)
         float_t m_subEmitterInheritVelocity = 0.f;
+        /// @property @drag(0.01f) @range(0.01f, 100.f) @condition(This.m_subEmitterEvent == ParticleSubEmitterEvent::Trail)
+        /// @tooltip(Расстояние между точками шлейфа вдоль пути родительской частицы, м)
+        float_t m_subEmitterTrailSpacing = 0.1f;
 
         ParticleSimulation m_simulation;
         ParticleSimulationContext m_context;
@@ -129,6 +140,8 @@ namespace SR_GRAPH_NS {
         bool m_isInstancesChanged = false;
         /// Биты ParticleSubEmitterEvent, запрошенные дочерними эмиттерами на текущий кадр
         uint32_t m_requestedEventsMask = 0;
+        /// Наименьший шаг шлейфа среди дочерних эмиттеров с событием Trail, 0 - не запрошен
+        float_t m_requestedTrailSpacing = 0.f;
         float_t m_simulateTime = 0.f;
         float_t m_catchupTime = 0.f;
 
@@ -142,14 +155,14 @@ namespace SR_GRAPH_NS {
         uint64_t m_renderParamsHash = 0;
         bool m_isMeshMode = false;
 
-        /// Число инстансов запекается в кешируемый командный буфер, поэтому рисуется вся ёмкость,
-        /// а мёртвые слоты гасятся нулевым размером.
         uint32_t m_instanceCapacity = 0;
         uint32_t m_filledInstances = 0;
         SR_UTILS_NS::Vector<float_t> m_instanceData;
 
         /// Свой буфер на каждый кадр свапчейна: в буфер кадра, который ещё читает GPU, писать нельзя.
         std::array<int32_t, SR_MAX_FRAMES_IN_FLIGHT> m_VBOs;
+        /// Аргументы непрямой отрисовки по кадрам: командный буфер кешируется, а число живых частиц меняется каждый кадр
+        std::array<int32_t, SR_MAX_FRAMES_IN_FLIGHT> m_indirectVBOs;
         uint32_t m_dirtyFramesMask = 0;
         bool m_isInstanceBufferDirty = true;
 

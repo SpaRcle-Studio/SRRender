@@ -21,6 +21,7 @@ namespace SR_GRAPH_NS {
         segmentEnds.resize(capacity);
         segmentPoints.resize(capacity);
         segmentWiggles.resize(capacity);
+        trailDistances.resize(capacity);
         startColors.resize(capacity);
         colors.resize(capacity);
         ages.resize(capacity);
@@ -44,6 +45,7 @@ namespace SR_GRAPH_NS {
             segmentEnds[index] = segmentEnds[last];
             segmentPoints[index] = segmentPoints[last];
             segmentWiggles[index] = segmentWiggles[last];
+            trailDistances[index] = trailDistances[last];
             startColors[index] = startColors[last];
             colors[index] = colors[last];
             ages[index] = ages[last];
@@ -144,6 +146,7 @@ namespace SR_GRAPH_NS {
         m_birthEvents.Clear();
         m_deathEvents.Clear();
         m_collisionEvents.Clear();
+        m_trailEvents.Clear();
     }
 
     void ParticleSimulation::Translate(const SR_MATH_NS::FVector3& offset) noexcept {
@@ -217,6 +220,8 @@ namespace SR_GRAPH_NS {
                 return m_deathEvents;
             case ParticleSubEmitterEvent::Collision:
                 return m_collisionEvents;
+            case ParticleSubEmitterEvent::Trail:
+                return m_trailEvents;
             default:
                 return m_emptyEvents;
         }
@@ -244,6 +249,31 @@ namespace SR_GRAPH_NS {
         else {
             GetEventBuffer(event).Add(TransformPosition(context.emitterMatrix, position), TransformDirection(context.emitterMatrix, velocity));
         }
+    }
+
+    void ParticleSimulation::AddTrailEvents(const ParticleSimulationContext& context, uint32_t index, const SR_MATH_NS::FVector3& start, bool isWorldSpace) {
+        auto&& buffer = m_particles;
+
+        const SR_MATH_NS::FVector3 step = buffer.positions[index] - start;
+        const float_t stepLength = step.Length();
+        float_t& travelled = buffer.trailDistances[index];
+
+        if (stepLength < 1e-6f || travelled + stepLength < context.trailSpacing) {
+            travelled += stepLength;
+            return;
+        }
+
+        /// Точки ставятся внутри шага, а не в конце: у быстрой частицы иначе шлейф рвётся на пунктир
+        const SR_MATH_NS::FVector3 direction = step * (1.f / stepLength);
+        const SR_MATH_NS::FVector3 velocity = buffer.velocities[index] + buffer.animatedVelocities[index];
+
+        float_t offset = SR_MAX(context.trailSpacing - travelled, 0.f);
+        while (offset <= stepLength) {
+            AddEventAt(context, ParticleSubEmitterEvent::Trail, start + direction * offset, velocity, isWorldSpace);
+            offset += context.trailSpacing;
+        }
+
+        travelled = stepLength - (offset - context.trailSpacing);
     }
 
     bool ParticleSimulation::ComputeBounds(SR_MATH_NS::AABB& bounds) const noexcept {
@@ -535,6 +565,7 @@ namespace SR_GRAPH_NS {
             buffer.velocities[index] = direction * startSpeed + inheritedVelocity;
             buffer.animatedVelocities[index] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
             buffer.axes[index] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
+            buffer.trailDistances[index] = 0.f;
             buffer.ages[index] = 0.f;
             buffer.lifetimes[index] = SR_MAX(lifetime, 0.001f);
             buffer.startSizes[index] = SR_MAX(startSize, 0.f);
@@ -940,6 +971,9 @@ namespace SR_GRAPH_NS {
         auto&& limitVelocity = effect.limitVelocityOverLifetime;
         auto&& noise = effect.noise;
 
+        const uint32_t trailBit = 1U << static_cast<uint32_t>(ParticleSubEmitterEvent::Trail);
+        const bool isTrailRequested = (context.eventsMask & trailBit) != 0 && context.trailSpacing > 0.f;
+
         for (uint32_t i = 0; i < buffer.count; ++i) {
             const float_t t = buffer.ages[i] / buffer.lifetimes[i];
             const uint32_t seed = buffer.seeds[i];
@@ -992,7 +1026,12 @@ namespace SR_GRAPH_NS {
                 buffer.animatedVelocities[i] += SampleCurlNoise(noise, buffer.positions[i], m_noiseTime) * strength;
             }
 
+            const SR_MATH_NS::FVector3 start = buffer.positions[i];
             buffer.positions[i] += (velocity + buffer.animatedVelocities[i]) * deltaTime;
+
+            if (isTrailRequested) {
+                AddTrailEvents(context, i, start, isWorldSpace);
+            }
         }
 
         if (UpdateCollisions(effect, context)) {

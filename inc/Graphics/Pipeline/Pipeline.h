@@ -393,6 +393,12 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD uint32_t GetDrawInstancesCount() const noexcept { return m_drawInstancesCount; }
         SR_NODISCARD uint32_t GetDrawInstancesStart() const noexcept { return m_drawInstancesStart; }
 
+        /// Draw/DrawIndices берут аргументы из VBO (раскладка VkDrawIndirectCommand / VkDrawIndexedIndirectCommand,
+        /// firstInstance 0), их число вершин и инстансов игнорируется. Буфер можно переписывать после записи
+        /// командного буфера - так меняется число инстансов без его перезаписи. SR_ID_INVALID - обычный вызов.
+        void SetDrawIndirectBuffer(int32_t VBO) noexcept { m_drawIndirectVBO = VBO; }
+        SR_NODISCARD int32_t GetDrawIndirectBuffer() const noexcept { return m_drawIndirectVBO; }
+
     protected:
         Memory::UBOManager* m_uboManager = nullptr;
         struct FrameCaptureRequest {
@@ -455,6 +461,7 @@ namespace SR_GRAPH_NS {
         uint32_t m_frames = 0;
         uint32_t m_drawInstancesCount = 1;
         uint32_t m_drawInstancesStart = 0;
+        int32_t m_drawIndirectVBO = SR_ID_INVALID;
         uint32_t m_framesPerSecond = 0;
         std::optional<SR_UTILS_NS::TimePointType> m_lastSecond;
 

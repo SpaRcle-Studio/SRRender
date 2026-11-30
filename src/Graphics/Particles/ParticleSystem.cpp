@@ -6,6 +6,7 @@
 #include <Graphics/Particles/ParticleUpdater.h>
 #include <Graphics/Render/RenderScene.h>
 #include <Graphics/Pipeline/Pipeline.h>
+#include <Graphics/Pipeline/ShaderUtils.h>
 #include <Graphics/Memory/DescriptorManager.h>
 #include <Graphics/Memory/UBOManager.h>
 #include <Graphics/Utils/MeshUtils.h>
@@ -50,7 +51,9 @@ namespace SR_GRAPH_NS {
         , m_effect(ParticleEffectAsset::GetClassStaticName(), ParticleEffect::GetClassStaticName())
     {
         m_VBOs.fill(SR_ID_INVALID);
+        m_indirectVBOs.fill(SR_ID_INVALID);
         m_effect.SetEmbedded(SRNew<ParticleEffect>());
+        SetCastShadows(false);
     }
 
     ParticleEffect* ParticleSystem::GetEffect() const {
@@ -141,7 +144,37 @@ namespace SR_GRAPH_NS {
             return true;
         }
 
-        return pCamera->GetFrustum().IsAABBVisible(GetAABB());
+        auto&& frustum = pCamera->GetFrustum();
+
+        auto&& pSceneObject = GetSceneObject();
+        if (!pSceneObject) {
+            return frustum.IsAABBVisible(GetAABB());
+        }
+
+        /// Эмиттеры одного эффекта (иерархия объектов) замирают только вместе: иначе, пока часть эффекта
+        /// вне камеры, их циклы расходятся и больше не совпадают
+        SR_UTILS_NS::SceneObject* pRoot = pSceneObject.Get();
+        while (pRoot->GetParent() && pRoot->GetParent()->GetComponent<ParticleSystem>()) {
+            pRoot = const_cast<SR_UTILS_NS::SceneObject*>(pRoot->GetParent().Get());
+        }
+
+        return IsEffectVisible(*pRoot, frustum);
+    }
+
+    bool ParticleSystem::IsEffectVisible(SR_UTILS_NS::SceneObject& object, const Frustum& frustum) {
+        if (auto&& pSystem = object.GetComponent<ParticleSystem>()) {
+            if (pSystem->IsActive() && frustum.IsAABBVisible(pSystem->GetAABB())) {
+                return true;
+            }
+        }
+
+        for (auto&& pChild : object.GetChildrenRef()) {
+            if (pChild && IsEffectVisible(*pChild, frustum)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     void ParticleSystem::PrepareUpdate(float_t deltaTime) {
@@ -178,6 +211,7 @@ namespace SR_GRAPH_NS {
         const bool isMeshMode = IsMeshMode();
         if (isMeshMode != m_isMeshMode) {
             m_isMeshMode = isMeshMode;
+            m_dirtyFramesMask = SR_UINT32_MAX;
             ReRegisterRenderObject();
         }
 
@@ -196,6 +230,12 @@ namespace SR_GRAPH_NS {
                     if (auto&& pParentSystem = pParentObject->GetComponent<ParticleSystem>()) {
                         m_pSubEmitterParent = pParentSystem.Get();
                         m_pSubEmitterParent->m_requestedEventsMask |= 1U << static_cast<uint32_t>(m_subEmitterEvent);
+
+                        if (m_subEmitterEvent == ParticleSubEmitterEvent::Trail) {
+                            const float_t spacing = SR_MAX(m_subEmitterTrailSpacing, 0.01f);
+                            auto&& requested = m_pSubEmitterParent->m_requestedTrailSpacing;
+                            requested = requested > 0.f ? SR_MIN(requested, spacing) : spacing;
+                        }
                     }
                 }
             }
@@ -252,6 +292,7 @@ namespace SR_GRAPH_NS {
 
         ParticleSimulationContext context = m_context;
         context.eventsMask = m_requestedEventsMask;
+        context.trailSpacing = m_requestedTrailSpacing;
 
         float_t remaining = m_simulateTime;
 
@@ -318,6 +359,7 @@ namespace SR_GRAPH_NS {
         SR_TRACY_ZONE;
 
         m_requestedEventsMask = 0;
+        m_requestedTrailSpacing = 0.f;
 
         if (m_pUpdateEffect && m_pendingBounds != m_bounds) {
             m_bounds = m_pendingBounds;
@@ -456,12 +498,6 @@ namespace SR_GRAPH_NS {
             pMotion[3] = particles.ages[i] / particles.lifetimes[i];
         }
 
-        for (uint32_t i = count; i < m_filledInstances; ++i) {
-            float_t* pParams = pData + i * ParticleInstanceFloats + ParticleParamsOffset;
-            pParams[0] = 0.f;
-            pParams[1] = 0.f;
-        }
-
         m_filledInstances = count;
     }
 
@@ -547,6 +583,14 @@ namespace SR_GRAPH_NS {
                 m_hasErrors = true;
                 return;
             }
+
+            WriteIndirectArguments(i);
+
+            if (m_indirectVBOs[i] == SR_ID_INVALID) SR_UNLIKELY_ATTRIBUTE {
+                SR_ERROR("ParticleSystem::AllocateInstanceBuffers() : failed to allocate indirect buffer for frame {}!", i);
+                m_hasErrors = true;
+                return;
+            }
         }
 
         m_dirtyFramesMask = 0;
@@ -562,7 +606,34 @@ namespace SR_GRAPH_NS {
             VBO = SR_ID_INVALID;
         }
 
+        for (auto&& VBO : m_indirectVBOs) {
+            if (VBO != SR_ID_INVALID && pPipeline) {
+                pPipeline->FreeVBO(&VBO);
+            }
+            VBO = SR_ID_INVALID;
+        }
+
         m_instanceCapacity = 0;
+    }
+
+    uint32_t ParticleSystem::GetDrawElementsCount() const {
+        if (IsMeshMode()) {
+            return static_cast<uint32_t>(GetRawMesh()->GetIndices(GetMeshId()).size());
+        }
+        return 6;
+    }
+
+    void ParticleSystem::WriteIndirectArguments(uint32_t frameSlot) {
+        auto&& pPipeline = TryGetPipeline();
+        if (!pPipeline) SR_UNLIKELY_ATTRIBUTE {
+            return;
+        }
+
+        /// Раскладка VkDrawIndexedIndirectCommand. Неиндексированная отрисовка читает первые четыре поля,
+        /// и нулевой vertexOffset там служит её firstInstance
+        const std::array<uint32_t, 5> arguments = { GetDrawElementsCount(), m_filledInstances, 0, 0, 0 };
+
+        m_indirectVBOs[frameSlot] = pPipeline->AllocateVBO(m_indirectVBOs[frameSlot], sizeof(arguments), arguments.data());
     }
 
     void ParticleSystem::UpdateBuffers() {
@@ -582,6 +653,7 @@ namespace SR_GRAPH_NS {
 
         if ((m_dirtyFramesMask & frameBit) != 0 && m_VBOs[frameSlot] != SR_ID_INVALID) {
             m_VBOs[frameSlot] = pPipeline->AllocateVBO(m_VBOs[frameSlot], m_instanceData.size() * sizeof(float_t), m_instanceData.data());
+            WriteIndirectArguments(frameSlot);
             m_dirtyFramesMask &= ~frameBit;
         }
 
@@ -606,9 +678,13 @@ namespace SR_GRAPH_NS {
             return;
         }
 
-        auto&& pPipeline = GetPipeline();
+        /// Число инстансов читается GPU из буфера при каждом исполнении закешированного командного буфера
+        const int32_t indirectVBO = m_indirectVBOs[GetCurrentFrameSlot()];
+        if (indirectVBO == SR_ID_INVALID) SR_UNLIKELY_ATTRIBUTE {
+            return;
+        }
 
-        pPipeline->SetDrawInstancesCount(m_instanceCapacity);
+        auto&& pPipeline = GetPipeline();
 
         const bool isMeshMode = IsMeshMode();
 
@@ -617,20 +693,53 @@ namespace SR_GRAPH_NS {
             pPipeline->BindIBO(m_geometryIBO);
         }
 
-        DrawRenderObject(
-            this,
-            isMeshMode ? static_cast<uint32_t>(GetRawMesh()->GetIndices(GetMeshId()).size()) : 6,
-            m_virtualUBO,
-            m_virtualDescriptor,
-            m_dirtyMaterial,
-            m_hasErrors
-        );
+        DrawIndirect(indirectVBO);
 
         if (isMeshMode) {
             pPipeline->BindVBO(SR_ID_INVALID, 1, VertexInputRate::Vertex);
         }
+    }
 
-        pPipeline->ResetDrawInstancesCount();
+    void ParticleSystem::DrawIndirect(int32_t indirectVBO) {
+        auto&& pPipeline = GetPipeline();
+
+        pPipeline->SetDrawIndirectBuffer(indirectVBO);
+
+        /// Проход теней рисует все каскады одним вызовом, выбирая каскад номером инстанса. Номер инстанса
+        /// занят частицами, поэтому каскады рисуются отдельными вызовами с номером в push-константе
+        const uint32_t layersCount = pPipeline->GetDrawInstancesCount();
+        const uint32_t firstLayer = pPipeline->GetDrawInstancesStart();
+        auto&& pShader = pPipeline->GetCurrentShader();
+        const bool isLayered = layersCount > 1 && pShader;
+
+        if (isLayered) {
+            pShader->SetConstInt(SHADER_PC_SHADOW_CASCADE_INDEX, static_cast<int32_t>(firstLayer));
+        }
+
+        DrawRenderObject(this, GetDrawElementsCount(), m_virtualUBO, m_virtualDescriptor, m_dirtyMaterial, m_hasErrors);
+
+        if (isLayered && !m_hasErrors) {
+            const bool isIndexed = GetIBO().has_value();
+
+            for (uint32_t layer = firstLayer + 1; layer < firstLayer + layersCount; ++layer) {
+                pShader->SetConstInt(SHADER_PC_SHADOW_CASCADE_INDEX, static_cast<int32_t>(layer));
+                pShader->FlushConstants();
+
+                if (isIndexed) {
+                    pPipeline->DrawIndices(GetDrawElementsCount());
+                }
+                else {
+                    pPipeline->Draw(GetDrawElementsCount());
+                }
+            }
+        }
+
+        if (isLayered) {
+            /// Значение прохода для слоя со всеми каскадами
+            pShader->SetConstInt(SHADER_PC_SHADOW_CASCADE_INDEX, -1);
+        }
+
+        pPipeline->SetDrawIndirectBuffer(SR_ID_INVALID);
     }
 
     bool ParticleSystem::Bind() {
@@ -743,6 +852,7 @@ namespace SR_GRAPH_NS {
 
         m_simulation.Stop(true);
         m_filledInstances = 0;
+        m_dirtyFramesMask = SR_UINT32_MAX;
 
         Super::OnDisable();
     }
@@ -797,6 +907,7 @@ namespace SR_GRAPH_NS {
     void ParticleSystem::OnRawMeshChanged() {
         IRawMeshHolder::OnRawMeshChanged();
         m_isGeometryDirty = true;
+        m_dirtyFramesMask = SR_UINT32_MAX;
         ReRegisterRenderObject();
         MarkMaterialDirty();
     }

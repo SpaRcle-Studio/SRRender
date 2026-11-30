@@ -34,6 +34,8 @@ namespace SR_GRAPH_NS {
         void OnDestroy() override;
 
         void UseUniforms(SR_GTYPES_NS::Shader& shader) const;
+        /// Тумана на сцене нет: обнуляет плотности, оставшиеся в шейдере от прежнего компонента
+        static void UseDisabledUniforms(SR_GTYPES_NS::Shader& shader);
 
     private:
         void RegisterFog();

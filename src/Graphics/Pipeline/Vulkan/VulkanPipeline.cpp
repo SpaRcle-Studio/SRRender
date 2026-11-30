@@ -2963,6 +2963,13 @@ namespace SR_GRAPH_NS {
 
         FlushVBOBuffers();
 
+        if (m_drawIndirectVBO != SR_ID_INVALID) {
+            if (auto&& pIndirectBuffer = m_memory->GetVBO(static_cast<uint32_t>(m_drawIndirectVBO))) SR_LIKELY_ATTRIBUTE {
+                vkCmdDrawIndirect(m_internalData->currentCmd, *pIndirectBuffer->GetCRef(), 0, 1, sizeof(VkDrawIndirectCommand));
+            }
+            return;
+        }
+
         vkCmdDraw(m_internalData->currentCmd, count, m_drawInstancesCount, 0, m_drawInstancesStart);
     }
 
@@ -2997,6 +3004,13 @@ namespace SR_GRAPH_NS {
         }
 
         FlushVBOBuffers();
+
+        if (m_drawIndirectVBO != SR_ID_INVALID) {
+            if (auto&& pIndirectBuffer = m_memory->GetVBO(static_cast<uint32_t>(m_drawIndirectVBO))) SR_LIKELY_ATTRIBUTE {
+                vkCmdDrawIndexedIndirect(m_internalData->currentCmd, *pIndirectBuffer->GetCRef(), 0, 1, sizeof(VkDrawIndexedIndirectCommand));
+            }
+            return;
+        }
 
         vkCmdDrawIndexed(m_internalData->currentCmd, count, m_drawInstancesCount, 0, 0, m_drawInstancesStart);
     }
