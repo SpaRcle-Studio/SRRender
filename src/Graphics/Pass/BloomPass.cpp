@@ -26,7 +26,8 @@ namespace SR_GRAPH_NS {
 
             if (!m_useSSBOFromPasses.empty()) {
                 pMaterialData->AddShaderDefine("SR_BLOOM_EXPOSURE");
-            }        }
+            }        
+		}
 
         return Super::Init();
     }
