@@ -47,7 +47,9 @@ namespace SR_GRAPH_NS {
         /// @property
         ParticleCollisionModule collision;
         /// @property
-        ParticleLightningModule lightning;
+        ParticleChainModule chain;
+        /// @property
+        ParticleJitterModule jitter;
         /// @property
         ParticleTextureSheetModule textureSheetAnimation;
         /// @property

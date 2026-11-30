@@ -12,7 +12,8 @@
 #include <Utils/Math/AABB.h>
 
 namespace SR_GRAPH_NS {
-    static constexpr uint32_t ParticleBoltImpactFlag = 1U << 31U;
+    /// Конец цепочки, упёршийся в плоскость столкновений: порождает события удара, пока жив.
+    static constexpr uint32_t ParticleChainImpactFlag = 1U << 0U;
 
     /// Атрибуты хранятся отдельными массивами: модули проходят по одному-двум атрибутам всех частиц подряд.
     struct ParticleBuffer {
@@ -29,16 +30,13 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> velocities;
         /// Скорость от VelocityOverLifetime: не накапливается, добавляется к velocities при перемещении.
         SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> animatedVelocities;
-        /// Вектор сегмента молнии от начала к концу, у обычных частиц нулевой.
-        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> axes;
-        /// Концы сегмента молнии без блуждания.
-        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> segmentStarts;
-        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> segmentEnds;
-        /// Упакованные номер начальной точки сегмента, деления молнии, точка крепления ответвления, номер ответвления (PackSegmentPoints)
-        /// и флаг ParticleBoltImpactFlag у сегмента, упирающегося в плоскость. У такого сегмента velocities - скорость события удара.
-        SR_UTILS_NS::Vector<uint32_t> segmentPoints;
-        /// Амплитуда блуждания изломов основной молнии, м.
-        SR_UTILS_NS::Vector<float_t> segmentWiggles;
+        /// Смещение Jitter, входящее в positions: перед перемещением вычитается, после - считается заново.
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> displacements;
+        /// Ключ случайного блуждания Jitter: частицы с одним ключом смещаются одинаково.
+        SR_UTILS_NS::Vector<uint32_t> jitterKeys;
+        SR_UTILS_NS::Vector<float_t> jitterWeights;
+        /// Биты ParticleChainImpactFlag.
+        SR_UTILS_NS::Vector<uint32_t> flags;
         /// Путь с последней точки события Trail, м.
         SR_UTILS_NS::Vector<float_t> trailDistances;
         SR_UTILS_NS::Vector<SR_MATH_NS::FVector4> startColors;
@@ -126,12 +124,16 @@ namespace SR_GRAPH_NS {
         /// Цвет, размер и кадр по возрасту для частиц начиная с first
         void UpdateAppearance(const ParticleEffect& effect, uint32_t first);
         void SpawnParticles(const ParticleEffect& effect, const ParticleSimulationContext& context, uint32_t count, float_t cycle01, const ParticleSpawnOrigin* pOrigin = nullptr);
-        /// branchId 0 - основная молния, иначе ответвление от точки anchorPoint основной молнии с делением anchorSubdivisions.
-        /// Ответвление получает seed и амплитуду блуждания основной молнии, чтобы двигаться вместе с ней.
-        void SpawnBolt(const ParticleEffect& effect, const ParticleSimulationContext& context, const SR_MATH_NS::FVector3& start,
-            const SR_MATH_NS::FVector3& direction, float_t length, uint32_t subdivisions, float_t widthScale, float_t cycle01,
-            uint32_t seed, uint32_t branchId, uint32_t anchorPoint, uint32_t anchorSubdivisions, float_t wiggleAmplitude);
-        void UpdateLightning(const ParticleEffect& effect, const ParticleSimulationContext& context, float_t deltaTime);
+        /// branchId 0 - основная цепочка, иначе ответвление. Ответвление получает seed основной цепочки, а его первая точка -
+        /// ключ и вес Jitter точки крепления (anchorKey, anchorWeight), чтобы смещаться вместе с ней.
+        void SpawnChain(const ParticleEffect& effect, const ParticleSimulationContext& context, const SR_MATH_NS::FVector3& start,
+            const SR_MATH_NS::FVector3& direction, const SR_MATH_NS::FVector3& velocity, float_t length, uint32_t subdivisions,
+            float_t widthScale, float_t cycle01, uint32_t seed, uint32_t branchId, uint32_t anchorKey, float_t anchorWeight);
+        /// События удара концов цепочек, касающихся плоскостей
+        void UpdateChainImpacts(const ParticleEffect& effect, const ParticleSimulationContext& context, float_t deltaTime);
+        /// Убирает из позиций смещение Jitter прошлого шага: перемещение и столкновения идут без него
+        void RemoveDisplacements();
+        void ApplyJitter(const ParticleEffect& effect);
         void BuildCollisionPlanes(const ParticleEffect& effect, const ParticleSimulationContext& context);
         void AddEventAt(const ParticleSimulationContext& context, ParticleSubEmitterEvent event,
             const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& velocity, uint32_t source, bool isWorldSpace);
@@ -152,9 +154,9 @@ namespace SR_GRAPH_NS {
 
         SR_NODISCARD static SR_MATH_NS::FVector3 TransformDirection(const SR_MATH_NS::Matrix4x4& matrix, const SR_MATH_NS::FVector3& direction);
         SR_NODISCARD static SR_MATH_NS::FVector3 TransformPosition(const SR_MATH_NS::Matrix4x4& matrix, const SR_MATH_NS::FVector3& position);
-        SR_NODISCARD static SR_MATH_NS::FVector3 GetWiggleOffset(uint32_t seed, uint32_t pointIndex, uint32_t segmentsCount, float_t phase);
-        SR_NODISCARD static SR_MATH_NS::FVector3 GetBoltPointOffset(uint32_t seed, uint32_t packedPoints, uint32_t pointIndex, float_t amplitude, float_t phase);
-        SR_NODISCARD static uint32_t PackSegmentPoints(uint32_t pointIndex, uint32_t subdivisions, uint32_t anchorPoint, uint32_t anchorSubdivisions, uint32_t branchId);
+        /// Плавное случайное блуждание по ключу: компоненты в -1..1, phase - число смен направления
+        SR_NODISCARD static SR_MATH_NS::FVector3 GetJitterOffset(uint32_t key, float_t phase);
+        SR_NODISCARD static uint32_t GetChainPointKey(uint32_t seed, uint32_t branchId, uint32_t pointIndex);
         SR_NODISCARD static SR_MATH_NS::FVector3 SampleCurlNoise(const ParticleNoiseModule& noise, const SR_MATH_NS::FVector3& position, float_t time);
 
     private:
@@ -185,6 +187,8 @@ namespace SR_GRAPH_NS {
         bool m_isEmitting = false;
         bool m_isPaused = false;
         bool m_hasLastEmitterPosition = false;
+        /// В позициях есть смещение Jitter, которое нужно убрать перед следующим перемещением
+        bool m_hasDisplacements = false;
 
     };
 }

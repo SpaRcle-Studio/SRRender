@@ -20,7 +20,7 @@ namespace SR_GRAPH_NS {
     )
 
     SR_ENUM_NS_CLASS_T(ParticleRenderMode, uint8_t,
-        Billboard, StretchedBillboard, HorizontalBillboard, VerticalBillboard, Mesh, Beam, Ribbon
+        Billboard, StretchedBillboard, HorizontalBillboard, VerticalBillboard, Mesh, Ribbon
     )
 
     SR_ENUM_NS_CLASS_T(ParticleSortMode, uint8_t,
@@ -316,39 +316,53 @@ namespace SR_GRAPH_NS {
         float_t radiusScale = 0.5f;
     };
 
-    /// Каждая излучённая частица становится молнией: ломаной из неподвижных сегментов, рисуемых лентой (режим Ribbon).
-    /// Начало и направление берутся из формы, конец - пересечение с плоскостями Collision (там же событие Collision) или длина.
-    /// Ширина, время жизни и цвет сегментов - из Main, одни на всю молнию.
+    /// Каждая излучённая частица становится цепочкой частиц-точек от точки формы вдоль её направления до цели:
+    /// пересечения с плоскостями Collision (там же событие Collision) или длины. Точки одной цепочки - одна лента в режиме Ribbon.
+    /// Время жизни, размер и цвет из Main одни на всю цепочку, движение и модули по времени жизни у точек обычные.
+    /// Молнии, трещины, корни, лучи: изломы - jaggedness, ветвление - branch*, дрожание точек - модуль Jitter.
     /// @dontScript
-    struct SR_GRAPHICS_DLL_API ParticleLightningModule : public SR_UTILS_NS::Serializable {
+    struct SR_GRAPHICS_DLL_API ParticleChainModule : public SR_UTILS_NS::Serializable {
         SR_STRUCT()
 
-        ParticleLightningModule();
+        ParticleChainModule();
 
         /// @property
         bool enabled = false;
-        /// @property @tooltip(Длина молнии, если она ни во что не попала)
+        /// @property @tooltip(Длина цепочки, если она ни во что не попала)
         ParticleMinMaxCurve length;
-        /// @property @range(1, 6) @tooltip(Число делений пополам: сегментов 2^n)
+        /// @property @range(1, 6) @tooltip(Число делений пополам: отрезков 2^n, точек на одну больше)
         uint32_t subdivisions = 4;
         /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Отклонение середины от прямой как доля длины, на каждом делении вдвое меньше)
         float_t jaggedness = 0.15f;
-        /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Сужение к концу: 0 - одинаковая ширина, 1 - конец нулевой ширины)
+        /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Сужение к концу: 0 - одинаковый размер точек, 1 - конец нулевого размера)
         float_t taper = 0.5f;
         /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Вероятность каждого ответвления)
-        float_t branchProbability = 0.4f;
+        float_t branchProbability = 0.f;
         /// @property @range(0, 8)
         uint32_t maxBranches = 2;
-        /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Длина ответвления как доля длины молнии)
+        /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Длина ответвления как доля длины цепочки)
         float_t branchLength = 0.4f;
-        /// @property @drag(0.01f) @range(0.f, 100.f) @tooltip(Скорость события удара вдоль отражённого направления, для искр дочернего эмиттера)
+        /// @property @drag(0.01f) @range(0.f, 100.f) @tooltip(Скорость события удара: при рождении вдоль отражённого направления, затем вдоль нормали плоскости)
         float_t impactSpeed = 3.f;
-        /// @property @drag(0.1f) @range(0.f, 1000.f) @tooltip(События удара в секунду, пока молния касается плоскости, сверх события при рождении)
+        /// @property @drag(0.1f) @range(0.f, 1000.f) @tooltip(События удара в секунду, пока конец цепочки касается плоскости, сверх события при рождении)
         float_t impactEventRate = 0.f;
-        /// @property @drag(0.001f) @range(0.f, 0.5f) @tooltip(Блуждание изломов за время жизни как доля длины; начало и точка удара неподвижны)
-        float_t wiggle = 0.f;
-        /// @property @drag(0.1f) @range(0.1f, 100.f) @tooltip(Сколько раз в секунду изломы меняют направление блуждания)
-        float_t wiggleFrequency = 12.f;
+    };
+
+    /// Частица блуждает вокруг своего пути: смещение плавно меняет направление со временем и не влияет на скорость.
+    /// Вес смещения у обычных частиц 1, у точек цепочки - 0 на концах и больше к середине; точки с общим ключом
+    /// (начало ответвления и точка крепления) смещаются одинаково.
+    /// @dontScript
+    struct SR_GRAPHICS_DLL_API ParticleJitterModule : public SR_UTILS_NS::Serializable {
+        SR_STRUCT()
+
+        ParticleJitterModule();
+
+        /// @property
+        bool enabled = false;
+        /// @property @tooltip(Наибольшее смещение, м; время кривой - время жизни частицы)
+        ParticleMinMaxCurve amplitude;
+        /// @property @drag(0.1f) @range(0.1f, 100.f) @tooltip(Сколько раз в секунду смещение меняет направление)
+        float_t frequency = 12.f;
     };
 
     /// @dontScript

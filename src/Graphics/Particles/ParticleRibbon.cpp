@@ -5,7 +5,7 @@
 #include <Graphics/Particles/ParticleRibbon.h>
 
 namespace SR_GRAPH_NS {
-    void ParticleRibbonBuilder::Build(const ParticleBuffer& particles, bool isLightning, const ParticleMinMaxCurve& widthOverTrail) {
+    void ParticleRibbonBuilder::Build(const ParticleBuffer& particles, const ParticleMinMaxCurve& widthOverTrail) {
         SR_TRACY_ZONE;
 
         m_count = 0;
@@ -19,10 +19,8 @@ namespace SR_GRAPH_NS {
             m_order.resize(count);
         }
 
-        /// У каждой ленты молнии на одну точку больше, чем сегментов
-        const uint32_t requiredPoints = isLightning ? count * 2 : count;
-        if (m_points.size() < requiredPoints) {
-            m_points.resize(requiredPoints);
+        if (m_points.size() < count) {
+            m_points.resize(count);
         }
 
         for (uint32_t i = 0; i < count; ++i) {
@@ -39,43 +37,26 @@ namespace SR_GRAPH_NS {
             return pBirths[left] < pBirths[right];
         });
 
-        const auto addSegmentEnd = [this, &particles](uint32_t index) {
-            AddPoint(particles, index, particles.positions[index] + particles.axes[index] * 0.5f);
-        };
-
         uint32_t ribbonFirst = 0;
 
         for (uint32_t k = 0; k < count; ++k) {
             const uint32_t index = m_order[k];
 
             if (k > 0 && pRibbonIds[m_order[k - 1]] != pRibbonIds[index]) {
-                if (isLightning) {
-                    addSegmentEnd(m_order[k - 1]);
-                }
-
                 FinishRibbon(ribbonFirst, m_count, widthOverTrail, pRibbonIds[m_order[k - 1]]);
                 ribbonFirst = m_count;
             }
 
-            if (isLightning) {
-                AddPoint(particles, index, particles.positions[index] - particles.axes[index] * 0.5f);
-            }
-            else {
-                AddPoint(particles, index, particles.positions[index]);
-            }
-        }
-
-        if (isLightning) {
-            addSegmentEnd(m_order[count - 1]);
+            AddPoint(particles, index);
         }
 
         FinishRibbon(ribbonFirst, m_count, widthOverTrail, pRibbonIds[m_order[count - 1]]);
     }
 
-    void ParticleRibbonBuilder::AddPoint(const ParticleBuffer& particles, uint32_t index, const SR_MATH_NS::FVector3& position) {
+    void ParticleRibbonBuilder::AddPoint(const ParticleBuffer& particles, uint32_t index) {
         auto&& point = m_points[m_count++];
 
-        point.position = position;
+        point.position = particles.positions[index];
         point.color = particles.colors[index];
         point.width = particles.sizes[index];
         point.age01 = particles.ages[index] / particles.lifetimes[index];

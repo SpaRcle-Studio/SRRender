@@ -73,8 +73,12 @@ namespace SR_GRAPH_NS {
         : strength(1.f)
     { }
 
-    ParticleLightningModule::ParticleLightningModule()
+    ParticleChainModule::ParticleChainModule()
         : length(2.f, 4.f)
+    { }
+
+    ParticleJitterModule::ParticleJitterModule()
+        : amplitude(0.1f)
     { }
 
     ParticleRendererModule::ParticleRendererModule()

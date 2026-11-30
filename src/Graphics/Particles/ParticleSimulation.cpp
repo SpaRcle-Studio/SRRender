@@ -16,11 +16,10 @@ namespace SR_GRAPH_NS {
         positions.resize(capacity);
         velocities.resize(capacity);
         animatedVelocities.resize(capacity);
-        axes.resize(capacity);
-        segmentStarts.resize(capacity);
-        segmentEnds.resize(capacity);
-        segmentPoints.resize(capacity);
-        segmentWiggles.resize(capacity);
+        displacements.resize(capacity);
+        jitterKeys.resize(capacity);
+        jitterWeights.resize(capacity);
+        flags.resize(capacity);
         trailDistances.resize(capacity);
         startColors.resize(capacity);
         colors.resize(capacity);
@@ -42,11 +41,10 @@ namespace SR_GRAPH_NS {
             positions[index] = positions[last];
             velocities[index] = velocities[last];
             animatedVelocities[index] = animatedVelocities[last];
-            axes[index] = axes[last];
-            segmentStarts[index] = segmentStarts[last];
-            segmentEnds[index] = segmentEnds[last];
-            segmentPoints[index] = segmentPoints[last];
-            segmentWiggles[index] = segmentWiggles[last];
+            displacements[index] = displacements[last];
+            jitterKeys[index] = jitterKeys[last];
+            jitterWeights[index] = jitterWeights[last];
+            flags[index] = flags[last];
             trailDistances[index] = trailDistances[last];
             startColors[index] = startColors[last];
             colors[index] = colors[last];
@@ -291,7 +289,6 @@ namespace SR_GRAPH_NS {
         SR_MATH_NS::FVector3 minimum = buffer.positions[0];
         SR_MATH_NS::FVector3 maximum = buffer.positions[0];
         float_t maxSize = 0.f;
-        float_t maxAxisSquared = 0.f;
 
         for (uint32_t i = 0; i < buffer.count; ++i) {
             auto&& position = buffer.positions[i];
@@ -305,12 +302,10 @@ namespace SR_GRAPH_NS {
             maximum.z = SR_MAX(maximum.z, position.z);
 
             maxSize = SR_MAX(maxSize, buffer.sizes[i]);
-            maxAxisSquared = SR_MAX(maxAxisSquared, buffer.axes[i].Dot(buffer.axes[i]));
         }
 
         /// Полный размер, а не половина: повёрнутый и вытянутый квад выходит за радиус
-        const float_t marginSize = maxSize + std::sqrt(maxAxisSquared) * 0.5f;
-        const SR_MATH_NS::FVector3 margin(marginSize, marginSize, marginSize);
+        const SR_MATH_NS::FVector3 margin(maxSize, maxSize, maxSize);
         bounds = SR_MATH_NS::AABB(minimum - margin, maximum + margin);
 
         return true;
@@ -510,10 +505,10 @@ namespace SR_GRAPH_NS {
             return SR_MATH_NS::FVector3(vector.x, vector.y, vector.z);
         };
 
-        auto&& lightning = effect.lightning;
+        auto&& chain = effect.chain;
 
-        /// Молния занимает много частиц и сама проверяет, сколько сегментов поместится
-        if (lightning.enabled) {
+        /// Цепочка занимает много частиц и сама проверяет, сколько точек поместится
+        if (chain.enabled) {
             BuildCollisionPlanes(effect, context);
         }
         else {
@@ -548,12 +543,12 @@ namespace SR_GRAPH_NS {
             const float_t directionLength = direction.Length();
             direction = directionLength > 1e-6f ? direction / directionLength : SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
 
-            if (lightning.enabled) {
-                /// Одно событие рождения на молнию, в её начале: по нему дочерний эмиттер даёт вспышку у источника
+            if (chain.enabled) {
+                /// Одно событие рождения на цепочку, в её начале: по нему дочерний эмиттер даёт вспышку у источника
                 AddEventAt(context, ParticleSubEmitterEvent::Birth, position, SR_MATH_NS::FVector3(0.f, 0.f, 0.f), 0, isWorldSpace);
 
-                const float_t length = lightning.length.Evaluate(cycle01, m_rng.Float01());
-                SpawnBolt(effect, context, position, direction, length, lightning.subdivisions, 1.f, cycle01, m_rng.Next(), 0, 0, 0, 0.f);
+                const float_t length = chain.length.Evaluate(cycle01, m_rng.Float01());
+                SpawnChain(effect, context, position, direction, inheritedVelocity, length, chain.subdivisions, 1.f, cycle01, m_rng.Next(), 0, 0, 0.f);
                 continue;
             }
 
@@ -571,7 +566,10 @@ namespace SR_GRAPH_NS {
             buffer.positions[index] = position;
             buffer.velocities[index] = direction * startSpeed + inheritedVelocity;
             buffer.animatedVelocities[index] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
-            buffer.axes[index] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
+            buffer.displacements[index] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
+            buffer.jitterKeys[index] = seed;
+            buffer.jitterWeights[index] = 1.f;
+            buffer.flags[index] = 0;
             buffer.trailDistances[index] = 0.f;
             buffer.ages[index] = 0.f;
             buffer.lifetimes[index] = SR_MAX(lifetime, 0.001f);
@@ -592,91 +590,96 @@ namespace SR_GRAPH_NS {
         UpdateAppearance(effect, first);
     }
 
-    void ParticleSimulation::UpdateLightning(const ParticleEffect& effect, const ParticleSimulationContext& context, float_t deltaTime) {
-        SR_TRACY_ZONE;
-
-        auto&& lightning = effect.lightning;
+    void ParticleSimulation::UpdateChainImpacts(const ParticleEffect& effect, const ParticleSimulationContext& context, float_t deltaTime) {
+        auto&& chain = effect.chain;
         auto&& buffer = m_particles;
 
-        /// Касание поверхности порождает события удара всю жизнь молнии: искры сыплются, пока дуга держится.
-        /// Точка удара не блуждает, поэтому берётся неподвижный конец сегмента
-        const float_t impactChance = SR_MAX(lightning.impactEventRate, 0.f) * deltaTime;
-        if (impactChance > 0.f) {
-            const bool isWorldSpace = effect.main.simulationSpace == ParticleSimulationSpace::World;
-
-            for (uint32_t i = 0; i < buffer.count; ++i) {
-                if ((buffer.segmentPoints[i] & ParticleBoltImpactFlag) == 0) {
-                    continue;
-                }
-
-                if (m_rng.Float01() < impactChance) {
-                    AddEventAt(context, ParticleSubEmitterEvent::Collision, buffer.segmentEnds[i], buffer.velocities[i], buffer.seeds[i], isWorldSpace);
-                }
-            }
-        }
-
-        if (lightning.wiggle <= 0.f) {
+        /// Касание поверхности порождает события удара всю жизнь цепочки: искры сыплются, пока дуга держится
+        const float_t impactChance = SR_MAX(chain.impactEventRate, 0.f) * deltaTime;
+        if (!chain.enabled || impactChance <= 0.f || buffer.count == 0) {
             return;
         }
 
-        const float_t frequency = SR_MAX(lightning.wiggleFrequency, 0.1f);
+        SR_TRACY_ZONE;
+
+        BuildCollisionPlanes(effect, context);
+
+        const bool isWorldSpace = effect.main.simulationSpace == ParticleSimulationSpace::World;
 
         for (uint32_t i = 0; i < buffer.count; ++i) {
-            const uint32_t packedPoints = buffer.segmentPoints[i];
-            const uint32_t pointIndex = packedPoints & 0x7FU;
-            const float_t amplitude = buffer.segmentWiggles[i];
+            if ((buffer.flags[i] & ParticleChainImpactFlag) == 0 || m_rng.Float01() >= impactChance) {
+                continue;
+            }
 
-            /// Сегменты одной молнии рождены вместе и с одним seed: общая точка соседей смещается одинаково
-            const float_t phase = buffer.ages[i] * frequency;
-            const uint32_t seed = buffer.seeds[i];
+            /// Событие уходит от ближайшей плоскости; смещение Jitter не учитывается, точка удара остаётся на поверхности
+            const SR_MATH_NS::FVector3 position = buffer.positions[i] - buffer.displacements[i];
+            SR_MATH_NS::FVector3 normal(0.f, 1.f, 0.f);
+            float_t nearestDistance = SR_FLOAT_MAX;
 
-            const auto start = buffer.segmentStarts[i] + GetBoltPointOffset(seed, packedPoints, pointIndex, amplitude, phase);
-            const auto end = buffer.segmentEnds[i] + GetBoltPointOffset(seed, packedPoints, pointIndex + 1, amplitude, phase);
+            for (auto&& plane : m_collisionPlanes) {
+                const SR_MATH_NS::FVector3 planeNormal(plane.x, plane.y, plane.z);
+                const float_t distance = std::abs(planeNormal.Dot(position) - plane.w);
+                if (distance < nearestDistance) {
+                    nearestDistance = distance;
+                    normal = planeNormal;
+                }
+            }
 
-            buffer.positions[i] = (start + end) * 0.5f;
-            buffer.axes[i] = end - start;
+            AddEventAt(context, ParticleSubEmitterEvent::Collision, position, normal * chain.impactSpeed, buffer.seeds[i], isWorldSpace);
         }
     }
 
-    uint32_t ParticleSimulation::PackSegmentPoints(uint32_t pointIndex, uint32_t subdivisions, uint32_t anchorPoint, uint32_t anchorSubdivisions, uint32_t branchId) {
-        return (pointIndex & 0x7FU)
-            | ((subdivisions & 0x7U) << 7U)
-            | ((anchorPoint & 0x7FU) << 10U)
-            | ((anchorSubdivisions & 0x7U) << 17U)
-            | ((branchId & 0xFFU) << 20U);
-    }
-
-    SR_MATH_NS::FVector3 ParticleSimulation::GetBoltPointOffset(uint32_t seed, uint32_t packedPoints, uint32_t pointIndex, float_t amplitude, float_t phase) {
-        const uint32_t segmentsCount = 1U << ((packedPoints >> 7U) & 0x7U);
-        const uint32_t anchorPoint = (packedPoints >> 10U) & 0x7FU;
-        const uint32_t anchorSegmentsCount = 1U << ((packedPoints >> 17U) & 0x7U);
-        const uint32_t branchId = (packedPoints & ~ParticleBoltImpactFlag) >> 20U;
-
-        if (branchId == 0) {
-            return GetWiggleOffset(seed, pointIndex, segmentsCount, phase) * amplitude;
+    void ParticleSimulation::RemoveDisplacements() {
+        if (!m_hasDisplacements) {
+            return;
         }
 
-        /// Ответвление тянется за точкой крепления на основной молнии, к своему концу всё меньше, и блуждает само вдвое слабее
-        const float_t anchorWeight = 1.f - static_cast<float_t>(pointIndex) / static_cast<float_t>(segmentsCount);
-        const auto anchorOffset = GetWiggleOffset(seed, anchorPoint, anchorSegmentsCount, phase) * (amplitude * anchorWeight);
-        const auto ownOffset = GetWiggleOffset(ParticleRandom::Hash(seed + branchId), pointIndex, segmentsCount, phase) * (amplitude * 0.5f);
+        auto&& buffer = m_particles;
 
-        return anchorOffset + ownOffset;
-    }
-
-    SR_MATH_NS::FVector3 ParticleSimulation::GetWiggleOffset(uint32_t seed, uint32_t pointIndex, uint32_t segmentsCount, float_t phase) {
-        if (pointIndex == 0 || pointIndex >= segmentsCount) {
-            return SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
+        for (uint32_t i = 0; i < buffer.count; ++i) {
+            buffer.positions[i] -= buffer.displacements[i];
+            buffer.displacements[i] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
         }
 
-        const uint32_t pointKey = ParticleRandom::Hash(seed ^ (pointIndex * 0x9E3779B9U));
+        m_hasDisplacements = false;
+    }
 
-        const auto sample = [pointKey](uint32_t frame) {
-            const uint32_t key = ParticleRandom::Hash(pointKey + frame * 0x85EBCA6BU);
+    void ParticleSimulation::ApplyJitter(const ParticleEffect& effect) {
+        auto&& jitter = effect.jitter;
+        if (!jitter.enabled) {
+            return;
+        }
+
+        SR_TRACY_ZONE;
+
+        auto&& buffer = m_particles;
+        const float_t frequency = SR_MAX(jitter.frequency, 0.1f);
+
+        for (uint32_t i = 0; i < buffer.count; ++i) {
+            const float_t t = buffer.ages[i] / buffer.lifetimes[i];
+            const float_t amplitude = jitter.amplitude.Evaluate(t, ParticleRandomFloat01(buffer.seeds[i], ParticleRandomStream::Jitter));
+
+            /// Фаза от возраста: у точек, рождённых вместе (начало ответвления и точка крепления), она совпадает
+            const SR_MATH_NS::FVector3 displacement = GetJitterOffset(buffer.jitterKeys[i], buffer.ages[i] * frequency) * (amplitude * buffer.jitterWeights[i]);
+
+            buffer.displacements[i] = displacement;
+            buffer.positions[i] += displacement;
+        }
+
+        m_hasDisplacements = true;
+    }
+
+    uint32_t ParticleSimulation::GetChainPointKey(uint32_t seed, uint32_t branchId, uint32_t pointIndex) {
+        return ParticleRandom::Hash(seed ^ (branchId * 0x85EBCA6BU) ^ (pointIndex * 0x9E3779B9U));
+    }
+
+    SR_MATH_NS::FVector3 ParticleSimulation::GetJitterOffset(uint32_t key, float_t phase) {
+        const auto sample = [key](uint32_t frame) {
+            const uint32_t frameKey = ParticleRandom::Hash(key + frame * 0x85EBCA6BU);
             return SR_MATH_NS::FVector3(
-                ParticleRandom::Float01(key, 1) * 2.f - 1.f,
-                ParticleRandom::Float01(key, 2) * 2.f - 1.f,
-                ParticleRandom::Float01(key, 3) * 2.f - 1.f
+                ParticleRandom::Float01(frameKey, 1) * 2.f - 1.f,
+                ParticleRandom::Float01(frameKey, 2) * 2.f - 1.f,
+                ParticleRandom::Float01(frameKey, 3) * 2.f - 1.f
             );
         };
 
@@ -688,10 +691,7 @@ namespace SR_GRAPH_NS {
         const auto from = sample(frame);
         const auto to = sample(frame + 1);
 
-        /// К концам блуждание затухает, чтобы источник и точка удара оставались на месте
-        const float_t envelope = std::sin(static_cast<float_t>(SR_PI) * static_cast<float_t>(pointIndex) / static_cast<float_t>(segmentsCount));
-
-        return (from + (to - from) * smoothBlend) * envelope;
+        return from + (to - from) * smoothBlend;
     }
 
     void ParticleSimulation::BuildCollisionPlanes(const ParticleEffect& effect, const ParticleSimulationContext& context) {
@@ -726,14 +726,14 @@ namespace SR_GRAPH_NS {
         }
     }
 
-    void ParticleSimulation::SpawnBolt(const ParticleEffect& effect, const ParticleSimulationContext& context, const SR_MATH_NS::FVector3& start,
-        const SR_MATH_NS::FVector3& direction, float_t length, uint32_t subdivisions, float_t widthScale, float_t cycle01,
-        uint32_t seed, uint32_t branchId, uint32_t anchorPoint, uint32_t anchorSubdivisions, float_t wiggleAmplitude
+    void ParticleSimulation::SpawnChain(const ParticleEffect& effect, const ParticleSimulationContext& context, const SR_MATH_NS::FVector3& start,
+        const SR_MATH_NS::FVector3& direction, const SR_MATH_NS::FVector3& velocity, float_t length, uint32_t subdivisions,
+        float_t widthScale, float_t cycle01, uint32_t seed, uint32_t branchId, uint32_t anchorKey, float_t anchorWeight
     ) {
         static constexpr uint32_t maxSubdivisions = 6;
 
         auto&& main = effect.main;
-        auto&& lightning = effect.lightning;
+        auto&& chain = effect.chain;
         auto&& buffer = m_particles;
 
         const bool isWorldSpace = main.simulationSpace == ParticleSimulationSpace::World;
@@ -772,7 +772,7 @@ namespace SR_GRAPH_NS {
         points[segmentsCount] = end;
 
         /// Деление пополам со случайным смещением поперёк луча: крупные изломы от первых делений, мелкая дрожь от последних
-        float_t amplitude = hitDistance * SR_CLAMP(lightning.jaggedness, 0.f, 1.f);
+        float_t amplitude = hitDistance * SR_CLAMP(chain.jaggedness, 0.f, 1.f);
 
         for (uint32_t step = segmentsCount; step > 1; step /= 2) {
             const uint32_t half = step / 2;
@@ -788,41 +788,35 @@ namespace SR_GRAPH_NS {
         }
 
         const bool isBranch = branchId != 0;
-        if (!isBranch) {
-            wiggleAmplitude = hitDistance * SR_MAX(lightning.wiggle, 0.f);
-        }
 
-        /// Один seed на всю молнию с ответвлениями: модули по времени жизни меняют все её сегменты одинаково
+        /// Один seed на всю цепочку с ответвлениями: модули по времени жизни меняют все её точки одинаково
         const float_t lifetime = SR_MAX(main.startLifetime.Evaluate(cycle01, ParticleRandomFloat01(seed, ParticleRandomStream::StartLifetime)), 0.001f);
         const float_t width = SR_MAX(main.startSize.Evaluate(cycle01, ParticleRandomFloat01(seed, ParticleRandomStream::StartSize)), 0.f) * widthScale;
         const auto color = main.startColor.Evaluate(cycle01, ParticleRandomFloat01(seed, ParticleRandomStream::StartColor));
-        const float_t taper = SR_CLAMP(lightning.taper, 0.f, 1.f);
+        const float_t taper = SR_CLAMP(chain.taper, 0.f, 1.f);
 
-        const SR_MATH_NS::FVector3 impactVelocity = isHit
-            ? (direction - hitNormal * (2.f * direction.Dot(hitNormal))) * lightning.impactSpeed
-            : SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
+        /// Вес Jitter: концы основной цепочки неподвижны, начало ответвления движется вместе с точкой крепления
+        const auto getJitterWeight = [isBranch, anchorWeight](float_t t) {
+            const float_t envelope = std::sin(static_cast<float_t>(SR_PI) * t);
+            return isBranch ? anchorWeight * (1.f - t) + envelope * 0.5f : envelope;
+        };
 
-        for (uint32_t segment = 0; segment < segmentsCount; ++segment) {
+        for (uint32_t point = 0; point <= segmentsCount; ++point) {
             if (buffer.count >= buffer.GetCapacity()) {
                 return;
             }
 
             const uint32_t index = buffer.count++;
-            const float_t t = static_cast<float_t>(segment) / static_cast<float_t>(segmentsCount);
+            const float_t t = static_cast<float_t>(point) / static_cast<float_t>(segmentsCount);
 
-            buffer.positions[index] = (points[segment] + points[segment + 1]) * 0.5f;
-            buffer.axes[index] = points[segment + 1] - points[segment];
-            buffer.segmentStarts[index] = points[segment];
-            buffer.segmentEnds[index] = points[segment + 1];
-            buffer.segmentPoints[index] = PackSegmentPoints(segment, subdivisions, anchorPoint, anchorSubdivisions, branchId);
-            buffer.segmentWiggles[index] = wiggleAmplitude;
-            buffer.velocities[index] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
-
-            if (isHit && segment + 1 == segmentsCount) {
-                buffer.segmentPoints[index] |= ParticleBoltImpactFlag;
-                buffer.velocities[index] = impactVelocity;
-            }
+            buffer.positions[index] = points[point];
+            buffer.velocities[index] = velocity;
             buffer.animatedVelocities[index] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
+            buffer.displacements[index] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
+            buffer.jitterKeys[index] = isBranch && point == 0 ? anchorKey : GetChainPointKey(seed, branchId, point);
+            buffer.jitterWeights[index] = getJitterWeight(t);
+            buffer.flags[index] = isHit && point == segmentsCount ? ParticleChainImpactFlag : 0;
+            buffer.trailDistances[index] = 0.f;
             buffer.ages[index] = 0.f;
             buffer.lifetimes[index] = lifetime;
             buffer.startSizes[index] = width * (1.f - taper * t);
@@ -832,12 +826,13 @@ namespace SR_GRAPH_NS {
             buffer.colors[index] = color;
             buffer.frames[index] = 0.f;
             buffer.seeds[index] = seed;
-            /// Сегменты рождаются от начала к концу: лента основной молнии и каждого ответвления соединяет их по порядку
+            /// Точки рождаются от начала к концу: лента основной цепочки и каждого ответвления соединяет их по порядку
             buffer.births[index] = m_birthCounter++;
             buffer.ribbonIds[index] = seed + branchId * 0x9E3779B9U;
         }
 
         if (isHit) {
+            const SR_MATH_NS::FVector3 impactVelocity = (direction - hitNormal * (2.f * direction.Dot(hitNormal))) * chain.impactSpeed;
             AddEventAt(context, ParticleSubEmitterEvent::Collision, end, impactVelocity, seed, isWorldSpace);
         }
 
@@ -845,23 +840,23 @@ namespace SR_GRAPH_NS {
             return;
         }
 
-        for (uint32_t branch = 0; branch < lightning.maxBranches; ++branch) {
-            if (m_rng.Float01() >= lightning.branchProbability) {
+        for (uint32_t branch = 0; branch < chain.maxBranches; ++branch) {
+            if (m_rng.Float01() >= chain.branchProbability) {
                 continue;
             }
 
-            /// Ответвление уходит от основного луча в сторону, начинаясь не у самого источника
+            /// Ответвление уходит от основной цепочки в сторону, начинаясь не у самого источника
             const uint32_t pointIndex = 1 + m_rng.Next() % (segmentsCount - 1);
             SR_MATH_NS::FVector3 branchDirection = direction + RandomUnitVector() * 0.8f;
             const float_t branchDirectionLength = branchDirection.Length();
             branchDirection = branchDirectionLength > 1e-6f ? branchDirection / branchDirectionLength : direction;
 
             const float_t pointT = static_cast<float_t>(pointIndex) / static_cast<float_t>(segmentsCount);
-            const float_t branchLength = hitDistance * SR_CLAMP(lightning.branchLength, 0.f, 1.f) * m_rng.Range(0.5f, 1.f);
+            const float_t branchLength = hitDistance * SR_CLAMP(chain.branchLength, 0.f, 1.f) * m_rng.Range(0.5f, 1.f);
 
-            SpawnBolt(effect, context, points[pointIndex], branchDirection, branchLength,
+            SpawnChain(effect, context, points[pointIndex], branchDirection, velocity, branchLength,
                 subdivisions > 1 ? subdivisions - 1 : 1, widthScale * 0.6f * (1.f - taper * pointT), cycle01,
-                seed, branch + 1, pointIndex, subdivisions, wiggleAmplitude);
+                seed, branch + 1, GetChainPointKey(seed, branchId, pointIndex), getJitterWeight(pointT));
         }
     }
 
@@ -955,12 +950,7 @@ namespace SR_GRAPH_NS {
             return;
         }
 
-        /// Сегменты молнии не интегрируются: смещение одного разорвало бы ломаную, двигаются только её точки
-        if (effect.lightning.enabled) {
-            UpdateLightning(effect, context, deltaTime);
-            UpdateAppearance(effect, 0);
-            return;
-        }
+        RemoveDisplacements();
 
         auto&& main = effect.main;
         const bool isWorldSpace = main.simulationSpace == ParticleSimulationSpace::World;
@@ -1050,6 +1040,9 @@ namespace SR_GRAPH_NS {
         if (UpdateCollisions(effect, context)) {
             RemoveDead(effect, context);
         }
+
+        ApplyJitter(effect);
+        UpdateChainImpacts(effect, context, deltaTime);
 
         if (effect.rotationOverLifetime.enabled) {
             auto&& angularVelocity = effect.rotationOverLifetime.angularVelocity;

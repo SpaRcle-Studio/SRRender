@@ -478,7 +478,6 @@ namespace SR_GRAPH_NS {
         float_t* pData = m_instanceData.data();
 
         const uint32_t* pOrder = pEffect ? SortParticles(*pEffect) : nullptr;
-        const bool isBeamMode = pEffect && GetRenderMode(*pEffect) == ParticleRenderMode::Beam;
 
         for (uint32_t instance = 0; instance < count; ++instance) {
             float_t* pInstance = pData + instance * ParticleInstanceFloats;
@@ -486,8 +485,7 @@ namespace SR_GRAPH_NS {
 
             auto&& position = particles.positions[i];
             auto&& color = particles.colors[i];
-            /// В режиме Beam вместо скорости передаётся вектор сегмента
-            const auto velocity = isBeamMode ? particles.axes[i] : particles.velocities[i] + particles.animatedVelocities[i];
+            const auto velocity = particles.velocities[i] + particles.animatedVelocities[i];
 
             float_t* pPosition = pInstance + ParticlePositionOffset;
             pPosition[0] = position.x;
@@ -519,7 +517,7 @@ namespace SR_GRAPH_NS {
     void ParticleSystem::FillRibbonData(const ParticleEffect& effect) {
         SR_TRACY_ZONE;
 
-        m_ribbonBuilder.Build(m_simulation.GetParticles(), effect.lightning.enabled, effect.renderer.ribbonWidthOverTrail);
+        m_ribbonBuilder.Build(m_simulation.GetParticles(), effect.renderer.ribbonWidthOverTrail);
 
         const ParticleRibbonPoint* pPoints = m_ribbonBuilder.GetPoints();
         const uint32_t pointsCount = m_ribbonBuilder.GetPointsCount();
@@ -572,10 +570,6 @@ namespace SR_GRAPH_NS {
     }
 
     ParticleRenderMode ParticleSystem::GetRenderMode(const ParticleEffect& effect) {
-        /// Сегменты молнии осмысленны только как ломаная
-        if (effect.lightning.enabled) {
-            return ParticleRenderMode::Ribbon;
-        }
         return effect.renderer.renderMode;
     }
 

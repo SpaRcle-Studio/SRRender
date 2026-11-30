@@ -26,15 +26,14 @@ namespace SR_GRAPH_NS {
     /// ни щелей, ни перекрытий, которые видны при смешивании по альфе.
     class SR_GRAPHICS_DLL_API ParticleRibbonBuilder final : public SR_UTILS_NS::NonCopyable {
     public:
-        /// isLightning - точки ленты в концах сегментов молнии, а не в центрах частиц.
         /// widthOverTrail - множитель ширины по U, случайное значение кривой своё у каждой ленты
-        void Build(const ParticleBuffer& particles, bool isLightning, const ParticleMinMaxCurve& widthOverTrail);
+        void Build(const ParticleBuffer& particles, const ParticleMinMaxCurve& widthOverTrail);
 
         SR_NODISCARD const ParticleRibbonPoint* GetPoints() const noexcept { return m_points.data(); }
         SR_NODISCARD uint32_t GetPointsCount() const noexcept { return m_count; }
 
     private:
-        void AddPoint(const ParticleBuffer& particles, uint32_t index, const SR_MATH_NS::FVector3& position);
+        void AddPoint(const ParticleBuffer& particles, uint32_t index);
         void FinishRibbon(uint32_t first, uint32_t end, const ParticleMinMaxCurve& widthOverTrail, uint32_t ribbonId);
 
     private:
