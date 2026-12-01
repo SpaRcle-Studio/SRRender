@@ -18,7 +18,7 @@ namespace SR_GTYPES_NS {
         using Super = IndexedMesh;
         using SkeletonRef = SR_UTILS_NS::EntityRef<SR_ANIMATIONS_NS::Skeleton>;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<SkinnedMesh>;
+        using Ptr = SR_HTYPES_NS::Ref<SkinnedMesh>;
 
     public:
         void UseMaterial(SR_GTYPES_NS::Shader& shader) override;

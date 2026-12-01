@@ -13,28 +13,24 @@ namespace SR_ANIMATIONS_NS {
     struct RetargetAnimationContext;
 
     /// @abstract @dontScript
-    class SR_GRAPHICS_DLL_API RetargetAlgorithmBase : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::SharedPtr<RetargetAlgorithmBase> {
+    class SR_GRAPHICS_DLL_API RetargetAlgorithmBase : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::RefObject<RetargetAlgorithmBase> {
         SR_STRUCT()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<RetargetAlgorithmBase>;
+        using Ptr = SR_HTYPES_NS::Ref<RetargetAlgorithmBase>;
 
-        RetargetAlgorithmBase()
-            : Ptr(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        { }
+        RetargetAlgorithmBase() { }
 
         virtual bool Retarget(RetargetAnimationContext& context) const { return false; }
 
     };
 
     /// @abstract @dontScript
-    class RetargetIKCorrectionBase : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::SharedPtr<RetargetIKCorrectionBase> {
+    class RetargetIKCorrectionBase : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::RefObject<RetargetIKCorrectionBase> {
         SR_STRUCT()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<RetargetIKCorrectionBase>;
+        using Ptr = SR_HTYPES_NS::Ref<RetargetIKCorrectionBase>;
 
-        RetargetIKCorrectionBase()
-            : Ptr(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        { }
+        RetargetIKCorrectionBase() { }
 
         virtual void ResetState() { }
         virtual void Apply(const RetargetAnimationContext& context) const { }
@@ -42,14 +38,12 @@ namespace SR_ANIMATIONS_NS {
     };
 
     /// @abstract
-    class RetargetPoseRefinementBase : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::SharedPtr<RetargetPoseRefinementBase> {
+    class RetargetPoseRefinementBase : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::RefObject<RetargetPoseRefinementBase> {
         SR_STRUCT()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<RetargetPoseRefinementBase>;
+        using Ptr = SR_HTYPES_NS::Ref<RetargetPoseRefinementBase>;
 
-        RetargetPoseRefinementBase()
-            : Ptr(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        { }
+        RetargetPoseRefinementBase() { }
 
         virtual void Refine(const RetargetAnimationContext& context) const { }
 

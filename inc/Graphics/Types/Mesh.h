@@ -32,9 +32,9 @@ namespace SR_GTYPES_NS {
         SR_CLASS()
         using Super = SR_GTYPES_NS::IRenderComponent;
     public:
-        using RenderScenePtr = SR_HTYPES_NS::SharedPtr<RenderScene>;
-        using ShaderPtr = SR_HTYPES_NS::SharedPtr<Shader>;
-        using Ptr = SR_HTYPES_NS::SharedPtr<Mesh>;
+        using RenderScenePtr = SR_HTYPES_NS::Ref<RenderScene>;
+        using ShaderPtr = SR_HTYPES_NS::Ref<Shader>;
+        using Ptr = SR_HTYPES_NS::Ref<Mesh>;
 
     public:
         Mesh();

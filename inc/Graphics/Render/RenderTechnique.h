@@ -43,7 +43,7 @@ namespace SR_GRAPH_NS {
     class IFileRenderTechniqueResource : public SR_UTILS_NS::Asset {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<IFileRenderTechniqueResource>;
+        using Ptr = SR_HTYPES_NS::Ref<IFileRenderTechniqueResource>;
 
     public:
         virtual const RenderTechniqueData& GetData(const RenderTechniqueLoadParams& params) const noexcept;
@@ -52,7 +52,7 @@ namespace SR_GRAPH_NS {
 
     class FileRenderTechnique : public IRenderTechnique {
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<FileRenderTechnique>;
+        using Ptr = SR_HTYPES_NS::Ref<FileRenderTechnique>;
 
     public:
         FileRenderTechnique() = default;
@@ -62,12 +62,12 @@ namespace SR_GRAPH_NS {
         static FileRenderTechnique::Ptr Load(const SR_UTILS_NS::Path& path, const RenderTechniqueLoadParams& params);
 
     private:
-        void SetResource(const SR_HTYPES_NS::SharedPtr<IFileRenderTechniqueResource>& pResource);
+        void SetResource(const SR_HTYPES_NS::Ref<IFileRenderTechniqueResource>& pResource);
         void UpdateDataIfNeeded() override;
 
     private:
         RenderTechniqueLoadParams m_loadParams;
-        SR_HTYPES_NS::SharedPtr<IFileRenderTechniqueResource> m_resource;
+        SR_HTYPES_NS::Ref<IFileRenderTechniqueResource> m_resource;
         SR_UTILS_NS::Subscription m_onResourceReloaded;
         bool m_isResourceReloaded = false;
 
@@ -77,7 +77,7 @@ namespace SR_GRAPH_NS {
     class FileRenderTechniqueResource : public IFileRenderTechniqueResource {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<FileRenderTechniqueResource>;
+        using Ptr = SR_HTYPES_NS::Ref<FileRenderTechniqueResource>;
 
     public:
         static FileRenderTechniqueResource::Ptr Load(const SR_UTILS_NS::Path& path);

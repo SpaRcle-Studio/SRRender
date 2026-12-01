@@ -10,7 +10,7 @@
 #include <Utils/Common/Singleton.h>
 #include <Utils/Types/Map.h>
 #include <Utils/Types/ObjectPool.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_GTYPES_NS {
     class Shader;
@@ -74,7 +74,7 @@ namespace SR_GRAPH_NS::Memory {
     class SR_GRAPHICS_DLL_API UBOManager : public SR_UTILS_NS::Singleton<UBOManager> {
         SR_REGISTER_SINGLETON(UBOManager)
         using Super = SR_UTILS_NS::Singleton<UBOManager>;
-        using PipelinePtr = SR_HTYPES_NS::SharedPtr<Pipeline>;
+        using PipelinePtr = SR_HTYPES_NS::Ref<Pipeline>;
     public:
         using VirtualUBO = int32_t;
         using UBO = int32_t;

@@ -10,7 +10,7 @@
 #include <Utils/Common/Singleton.h>
 #include <Utils/Common/Enumerations.h>
 #include <Utils/Types/Thread.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/Types/RawMesh.h>
 #include <Utils/Types/SortedVector.h>
 
@@ -76,16 +76,14 @@ namespace SR_GRAPH_NS {
 
     class MeshManager;
 
-    class BakedMesh : public SR_HTYPES_NS::SharedPtr<BakedMesh> {
-        using Super = SR_HTYPES_NS::SharedPtr<BakedMesh>;
+    class BakedMesh : public SR_HTYPES_NS::RefObject<BakedMesh> {
+        using Super = SR_HTYPES_NS::RefObject<BakedMesh>;
         friend MeshManager;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<BakedMesh>;
+        using Ptr = SR_HTYPES_NS::Ref<BakedMesh>;
 
     public:
-        BakedMesh()
-            : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        { }
+        BakedMesh() { }
 
         ~BakedMesh() override;
 

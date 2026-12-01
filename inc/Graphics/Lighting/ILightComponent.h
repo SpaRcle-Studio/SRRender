@@ -15,7 +15,7 @@ namespace SR_GRAPH_NS {
     /// @hidden @abstract @category(Render.Light)
     class SR_GRAPHICS_DLL_API ILightComponent : public SR_UTILS_NS::Component {
         using Super = SR_UTILS_NS::Component;
-        using RenderScenePtr = SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::RenderScene>;
+        using RenderScenePtr = SR_HTYPES_NS::Ref<SR_GRAPH_NS::RenderScene>;
         SR_CLASS()
     public:
         SR_NODISCARD SR_FORCE_INLINE bool ExecuteInEditMode() const override { return true; }

@@ -34,7 +34,7 @@ namespace SR_GTYPES_NS {
         using ShaderProgram = int32_t;
         friend class SR_GRAPH_NS::ShaderCache;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<Shader>;
+        using Ptr = SR_HTYPES_NS::Ref<Shader>;
 
     public:
         Shader();
@@ -121,7 +121,7 @@ namespace SR_GTYPES_NS {
         void SR_FASTCALL SetConstIVec2(uint64_t hashId, const SR_MATH_NS::IVector2& v) noexcept;
         void SR_FASTCALL SetConstIVec3(uint64_t hashId, const SR_MATH_NS::IVector3& v) noexcept;
 
-        void SR_FASTCALL SetSampler2D(SR_UTILS_NS::StringAtom name, SR_HTYPES_NS::SharedPtr<Texture> pSampler) noexcept;
+        void SR_FASTCALL SetSampler2D(SR_UTILS_NS::StringAtom name, SR_HTYPES_NS::Ref<Texture> pSampler) noexcept;
         void SR_FASTCALL SetSampler2D(SR_UTILS_NS::StringAtom name, int32_t sampler) noexcept;
         void SR_FASTCALL SetSamplerCube(SR_UTILS_NS::StringAtom name, int32_t sampler) noexcept;
 

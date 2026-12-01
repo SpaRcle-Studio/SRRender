@@ -62,15 +62,15 @@ namespace SR_GRAPH_NS {
         Instance
     );
 
-    class SR_GRAPHICS_DLL_API Pipeline : public SR_HTYPES_NS::SharedPtr<Pipeline> {
+    class SR_GRAPHICS_DLL_API Pipeline : public SR_HTYPES_NS::RefObject<Pipeline, SR_UTILS_NS::RefOwnership::External> {
     public:
-        using Super = SR_HTYPES_NS::SharedPtr<Pipeline>;
+        using Super = SR_HTYPES_NS::RefObject<Pipeline, SR_UTILS_NS::RefOwnership::External>;
         using ClearColors = SR_UTILS_NS::Vector<SR_MATH_NS::FColor>;
-        using Ptr = SR_HTYPES_NS::SharedPtr<Pipeline>;
+        using Ptr = SR_HTYPES_NS::Ref<Pipeline>;
         using ShaderPtr = SR_GTYPES_NS::Shader*;
         using FramebufferPtr = SR_GTYPES_NS::Framebuffer*;
-        using RenderContextPtr = SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::RenderContext>;
-        using WindowPtr = SR_HTYPES_NS::SharedPtr<Window>;
+        using RenderContextPtr = SR_HTYPES_NS::Ref<SR_GRAPH_NS::RenderContext>;
+        using WindowPtr = SR_HTYPES_NS::Ref<Window>;
         using ShaderProgram = int32_t;
     public:
         explicit Pipeline(const RenderContextPtr& pContext);
@@ -160,7 +160,7 @@ namespace SR_GRAPH_NS {
         virtual void ReCreateOverlay();
         virtual void SetOverlaySurfaceDirty();
 
-        virtual const SR_HTYPES_NS::SharedPtr<Overlay>& GetOverlay(OverlayType overlayType) const;
+        virtual const SR_HTYPES_NS::Ref<Overlay>& GetOverlay(OverlayType overlayType) const;
         virtual void PrepareOverlay(OverlayType overlayType);
         virtual bool BeginDrawOverlay(OverlayType overlayType);
         virtual void EndDrawOverlay(OverlayType overlayType);
@@ -210,7 +210,7 @@ namespace SR_GRAPH_NS {
         virtual void ReleasePixelRangeRequest(uint64_t workId) { }
 
         /// A null framebuffer selects the presented surface.
-        SR_NODISCARD uint64_t RequestFrameCapture(const SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer>& pFramebuffer, uint32_t width, uint32_t height);
+        SR_NODISCARD uint64_t RequestFrameCapture(const SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>& pFramebuffer, uint32_t width, uint32_t height);
         SR_NODISCARD bool IsFrameCaptureReady(uint64_t request) const;
         bool GetFrameCaptureResult(uint64_t request, SR_MATH_NS::FColor* pixels);
         void ReleaseFrameCapture(uint64_t request);
@@ -405,7 +405,7 @@ namespace SR_GRAPH_NS {
     protected:
         Memory::UBOManager* m_uboManager = nullptr;
         struct FrameCaptureRequest {
-            SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer> pFramebuffer;
+            SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer> pFramebuffer;
             uint32_t width = 0;
             uint32_t height = 0;
             uint64_t readback = SR_ID_INVALID;
@@ -415,7 +415,7 @@ namespace SR_GRAPH_NS {
         uint64_t m_nextFrameCapture = 0;
         DescriptorManager* m_descriptorManager = nullptr;
 
-        SR_UTILS_NS::Map<OverlayType, SR_HTYPES_NS::SharedPtr<Overlay>> m_overlays;
+        SR_UTILS_NS::Map<OverlayType, SR_HTYPES_NS::Ref<Overlay>> m_overlays;
 
         PipelinePreInitInfo m_preInitInfo;
 

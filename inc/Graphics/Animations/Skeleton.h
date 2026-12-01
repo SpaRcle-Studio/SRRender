@@ -27,8 +27,8 @@ namespace SR_ANIMATIONS_NS {
         SR_CLASS()
         using Super = SR_UTILS_NS::Component;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<Skeleton>;
-        using RenderScenePtr = SR_HTYPES_NS::SharedPtr<RenderScene>;
+        using Ptr = SR_HTYPES_NS::Ref<Skeleton>;
+        using RenderScenePtr = SR_HTYPES_NS::Ref<RenderScene>;
 
     public:
         ~Skeleton() override;
@@ -63,8 +63,8 @@ namespace SR_ANIMATIONS_NS {
         void ForEachBone(const SR_HTYPES_NS::Function<void(Bone&)>& callback);
         void ForEachTransform(const SR_HTYPES_NS::Function<void(SR_UTILS_NS::Transform&)>& callback);
 
-        SR_NODISCARD const SR_HTYPES_NS::SharedPtr<RenderContext>& GetRenderContext() const noexcept;
-        SR_NODISCARD const SR_HTYPES_NS::SharedPtr<Pipeline>& GetPipeline() const noexcept;
+        SR_NODISCARD const SR_HTYPES_NS::Ref<RenderContext>& GetRenderContext() const noexcept;
+        SR_NODISCARD const SR_HTYPES_NS::Ref<Pipeline>& GetPipeline() const noexcept;
 
         void SetRig(const SR_UTILS_NS::ResourceRef<SkeletonRig>& rig);
         void SetRawMesh(const SR_HTYPES_NS::RawMeshHolder& rawMesh);
@@ -88,7 +88,7 @@ namespace SR_ANIMATIONS_NS {
         /// @method @editorButton
         void CreateBonesHierarchy();
 
-        SR_NODISCARD SR_HTYPES_NS::SharedPtr<Bone>& GetRootBone() noexcept;
+        SR_NODISCARD SR_HTYPES_NS::Ref<Bone>& GetRootBone() noexcept;
 
     private:
         SR_HTYPES_NS::FlatHashMap<Bone*, uint64_t> m_debugLines;
@@ -103,14 +103,14 @@ namespace SR_ANIMATIONS_NS {
         mutable bool m_isOffsetsSSBODirty = true;
 
         SR_UTILS_NS::Vector<uint32_t> m_indices;
-        SR_UTILS_NS::Vector<SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::Transform3D>> m_transforms;
+        SR_UTILS_NS::Vector<SR_HTYPES_NS::Ref<SR_UTILS_NS::Transform3D>> m_transforms;
         SR_UTILS_NS::Vector<SR_MATH_NS::Matrix4x4> m_matrices;
         SR_UTILS_NS::Vector<SR_MATH_NS::Matrix4x4> m_bindPoseMatrices;
 
         mutable std::unique_ptr<SSBOInstance> m_offsetsSSBO;
         mutable std::array<std::unique_ptr<SSBOInstance>, SR_MAX_FRAMES_IN_FLIGHT> m_bonesSSBO;
-        mutable SR_HTYPES_NS::SharedPtr<Pipeline> m_pipeline;
-        mutable SR_HTYPES_NS::SharedPtr<RenderContext> m_renderContext;
+        mutable SR_HTYPES_NS::Ref<Pipeline> m_pipeline;
+        mutable SR_HTYPES_NS::Ref<RenderContext> m_renderContext;
         SR_UTILS_NS::Subscription m_onRawMeshReloaded;
 
     private:
@@ -128,7 +128,7 @@ namespace SR_ANIMATIONS_NS {
         bool m_hasInvalidBones = false;
 
         /// @property @notNull @debugOnly @dontSave @readOnly @dontInitNull
-        SR_HTYPES_NS::SharedPtr<Bone> m_rootBone;
+        SR_HTYPES_NS::Ref<Bone> m_rootBone;
 
     };
 }

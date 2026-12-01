@@ -9,7 +9,7 @@
 
 #include <Utils/Common/Singleton.h>
 #include <Utils/Types/ObjectPool.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_GTYPES_NS {
     class Shader;
@@ -46,14 +46,14 @@ namespace SR_GRAPH_NS {
         bool FreeDescriptorSet(VirtualDescriptorSet* pVirtualDescriptorSet);
         bool TryFreeDescriptorSet(VirtualDescriptorSet* pVirtualDescriptorSet);
 
-        void SetPipeline(SR_HTYPES_NS::SharedPtr<Pipeline> pipeline) noexcept { m_pipeline = std::move(pipeline); }
+        void SetPipeline(SR_HTYPES_NS::Ref<Pipeline> pipeline) noexcept { m_pipeline = std::move(pipeline); }
 
     private:
         SR_NODISCARD DescriptorSet AllocateMemory(SR_GTYPES_NS::Shader* pShader) const;
 
     private:
         SR_HTYPES_NS::ObjectPool<SR_UTILS_NS::Vector<DescriptorSetInfo>, VirtualDescriptorSet> m_descriptorPool;
-        SR_HTYPES_NS::SharedPtr<Pipeline> m_pipeline;
+        SR_HTYPES_NS::Ref<Pipeline> m_pipeline;
         SR_UTILS_NS::Vector<void*> m_handles;
 
         bool m_multiFrameMode = false;

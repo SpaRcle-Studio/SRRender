@@ -34,12 +34,12 @@ namespace SR_GTYPES_NS {
         SR_CLASS()
         struct RenderTechniqueInfo {
             SR_UTILS_NS::Path path;
-            SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::IRenderTechnique> pTechnique;
+            SR_HTYPES_NS::Ref<SR_GRAPH_NS::IRenderTechnique> pTechnique;
         };
-        using RenderScenePtr = SR_HTYPES_NS::SharedPtr<RenderScene>;
+        using RenderScenePtr = SR_HTYPES_NS::Ref<RenderScene>;
         using Super = SR_UTILS_NS::Component;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<Camera>;
+        using Ptr = SR_HTYPES_NS::Ref<Camera>;
 
     public:
         Camera();

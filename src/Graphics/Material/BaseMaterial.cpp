@@ -13,9 +13,7 @@
 #include <Codegen/BaseMaterial.generated.hpp>
 
 namespace SR_GRAPH_NS {
-    BaseMaterial::BaseMaterial()
-        : SR_HTYPES_NS::SharedPtr<BaseMaterial>(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    BaseMaterial::BaseMaterial() { }
 
     BaseMaterial::~BaseMaterial() {
         SRAssert2(m_registerObjects.IsEmpty(), "Material is not unregistered from all render objects! Application may will crash!");
@@ -50,7 +48,7 @@ namespace SR_GRAPH_NS {
         }
     }
 
-    void BaseMaterial::SetTexture(const SR_UTILS_NS::StringAtom id, const SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Texture>& pTexture) noexcept {
+    void BaseMaterial::SetTexture(const SR_UTILS_NS::StringAtom id, const SR_HTYPES_NS::Ref<SR_GTYPES_NS::Texture>& pTexture) noexcept {
         if (auto&& pData = GetMaterialData()) {
             pData->SetData(id, SR_UTILS_NS::ResourceRef<SR_GTYPES_NS::Texture>(pTexture), ShaderVarType::Sampler2D);
         }

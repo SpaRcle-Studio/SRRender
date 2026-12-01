@@ -29,7 +29,7 @@ namespace SR_GTYPES_NS {
         void Cancel();
 
     private:
-        SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::Pipeline> m_pPipeline;
+        SR_HTYPES_NS::Ref<SR_GRAPH_NS::Pipeline> m_pPipeline;
         uint64_t m_request = SR_ID_INVALID;
         uint32_t m_width = 0;
         uint32_t m_height = 0;

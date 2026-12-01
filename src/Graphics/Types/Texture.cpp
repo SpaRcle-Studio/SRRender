@@ -13,7 +13,7 @@
 
 #include <Utils/Resources/ResourceManager.h>
 #include <Utils/Serialization/SRASerialization.h>
-#include <Utils/Types/WeakPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/TaskManager/TaskManager.h>
 #include <Utils/Common/Features.h>
 
@@ -302,7 +302,7 @@ namespace SR_GTYPES_NS {
         m_imageMetaInfo = m_activeImageMetaInfo = meta;
     }
 
-    void Texture::OnAsyncLoaded(SR_HTYPES_NS::SharedPtr<TextureData>&& pTextureData) {
+    void Texture::OnAsyncLoaded(SR_HTYPES_NS::Ref<TextureData>&& pTextureData) {
         SR_TRACY_ZONE;
 
         m_textureData = std::move(pTextureData);

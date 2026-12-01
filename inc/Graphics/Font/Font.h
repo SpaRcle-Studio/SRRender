@@ -25,7 +25,7 @@ namespace SR_GTYPES_NS {
         using MSDFFreeTypeHandle = void*;
         using MSDFontHandle = void*;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<Font>;
+        using Ptr = SR_HTYPES_NS::Ref<Font>;
 
     public:
         Font();

@@ -275,7 +275,7 @@ namespace SR_GRAPH_NS {
             return false;
         }
         const BakedMesh& mesh = GetMeshUnchecked(index);
-        return mesh.Valid() && mesh->GetRawMesh() && mesh->GetRawMesh()->CanBeUsed();
+        return mesh.GetRawMesh() && mesh.GetRawMesh()->CanBeUsed();
     }
 
     const BakedMesh& DebugRenderer::GetMeshUnchecked(uint32_t index) const noexcept {

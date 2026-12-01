@@ -33,8 +33,7 @@
 
 namespace SR_GRAPH_NS {
     RenderScene::RenderScene(const ScenePtr& scene, RenderContext* pContext)
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        , m_scene(scene)
+        : m_scene(scene)
         , m_context(pContext)
     {
         m_dirtyFrames.set();

@@ -8,7 +8,7 @@
 #include <Graphics/macros.h>
 
 #include <Utils/Math/Vector4.h>
-#include <Utils/Types/WeakPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_GTYPES_NS {
     class Shader;
@@ -20,10 +20,10 @@ namespace SR_GRAPH_NS {
     class Pipeline;
     class IColorBufferPass;
 
-    class SR_GRAPHICS_DLL_API ColorBufferPassRequest final : public SR_HTYPES_NS::SharedPtr<ColorBufferPassRequest> {
+    class SR_GRAPHICS_DLL_API ColorBufferPassRequest final : public SR_HTYPES_NS::RefObject<ColorBufferPassRequest> {
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<ColorBufferPassRequest>;
-        using WeakPtr = SR_HTYPES_NS::WeakPtr<ColorBufferPassRequest>;
+        using Ptr = SR_HTYPES_NS::Ref<ColorBufferPassRequest>;
+        using WeakPtr = SR_HTYPES_NS::WeakRef<ColorBufferPassRequest>;
 
     public:
         ColorBufferPassRequest(IColorBufferPass* pPass, Pipeline* pPipeline, uint64_t requestId, const SR_MATH_NS::FVector2& pos, const SR_MATH_NS::IVector2& imgSize);
@@ -51,7 +51,7 @@ namespace SR_GRAPH_NS {
     public:
         virtual ~IColorBufferPass();
 
-        SR_NODISCARD virtual const SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer>& GetColorFrameBuffer() const noexcept = 0;
+        SR_NODISCARD virtual const SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>& GetColorFrameBuffer() const noexcept = 0;
 
         SR_NODISCARD ColorBufferPassRequest::Ptr CreateColorRequest(float_t x, float_t y);
         SR_NODISCARD ColorBufferPassRequest::Ptr CreateColorRequest(const SR_MATH_NS::FVector2& pos) { return CreateColorRequest(pos.x, pos.y); }

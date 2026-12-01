@@ -26,7 +26,7 @@ namespace SR_GRAPH_NS {
         });
     }
 
-    const SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer>& FrameBufferPass::GetFrameBuffer() const noexcept {
+    const SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>& FrameBufferPass::GetFrameBuffer() const noexcept {
         return m_data.GetFramebuffer();
     }
 

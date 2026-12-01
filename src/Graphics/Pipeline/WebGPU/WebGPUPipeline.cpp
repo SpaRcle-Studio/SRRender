@@ -11,7 +11,7 @@
 #include <Graphics/Types/Shader.h>
 
 #include <Utils/Types/ObjectPool.h>
-#include <Utils/Types/WeakPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/Common/Features.h>
 #include <Utils/Common/Vertices.h>
 #include <Utils/Common/StoreUtils.h>

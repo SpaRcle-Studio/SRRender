@@ -12,7 +12,7 @@ namespace SR_GRAPH_NS {
         SR_CLASS()
         using Super = PostProcessPass;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<BlurPass>;
+        using Ptr = SR_HTYPES_NS::Ref<BlurPass>;
 
     public:
         bool Init() override;

@@ -14,11 +14,11 @@ namespace SR_ANIMATIONS_NS {
     class AnimationGameObjectData;
     class AnimationClip;
 
-    class AnimationPose : public SR_HTYPES_NS::SharedPtr<AnimationPose>, public SR_UTILS_NS::SRClass {
+    class AnimationPose : public SR_HTYPES_NS::RefObject<AnimationPose>, public SR_UTILS_NS::SRClass {
         SR_CLASS()
         using Index = uint32_t;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<AnimationPose>;
+        using Ptr = SR_HTYPES_NS::Ref<AnimationPose>;
 
     public:
         AnimationPose();

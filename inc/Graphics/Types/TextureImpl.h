@@ -35,7 +35,7 @@ namespace SR_GTYPES_NS {
 
     protected:
         SR_NODISCARD int32_t& GetTextureIdRef() const;
-        SR_NODISCARD SR_HTYPES_NS::SharedPtr<TextureData>& GetTextureDataRef() const;
+        SR_NODISCARD SR_HTYPES_NS::Ref<TextureData>& GetTextureDataRef() const;
         SR_NODISCARD ImageFormat& GetImageFormatRef() const;
         SR_NODISCARD ImageMetaInfo& GetImageMetaInfoRef() const;
         SR_NODISCARD ImageMetaInfo& GetActiveImageMetaInfoRef() const;

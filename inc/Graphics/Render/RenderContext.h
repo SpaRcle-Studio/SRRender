@@ -39,18 +39,18 @@ namespace SR_GRAPH_NS {
      * Здесь хранятся все контекстные ресурсы.
      * Исключение - меши, потому что они могут быть в нескольких экземплярах.
      */
-    class SR_GRAPHICS_DLL_API RenderContext : public SR_HTYPES_NS::SharedPtr<RenderContext> {
-        using RenderScenePtr = SR_HTYPES_NS::SharedPtr<RenderScene>;
-        using PipelinePtr = SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::Pipeline>;
-        using Super = SR_HTYPES_NS::SharedPtr<RenderContext>;
-        using MaterialPtr = SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::BaseMaterial>;
-        using TexturePtr = SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Texture>;
-        using SkyboxPtr = SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Skybox>;
-        using FramebufferPtr = SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer>;
+    class SR_GRAPHICS_DLL_API RenderContext : public SR_HTYPES_NS::RefObject<RenderContext, SR_UTILS_NS::RefOwnership::External> {
+        using RenderScenePtr = SR_HTYPES_NS::Ref<RenderScene>;
+        using PipelinePtr = SR_HTYPES_NS::Ref<SR_GRAPH_NS::Pipeline>;
+        using Super = SR_HTYPES_NS::RefObject<RenderContext, SR_UTILS_NS::RefOwnership::External>;
+        using MaterialPtr = SR_HTYPES_NS::Ref<SR_GRAPH_NS::BaseMaterial>;
+        using TexturePtr = SR_HTYPES_NS::Ref<SR_GTYPES_NS::Texture>;
+        using SkyboxPtr = SR_HTYPES_NS::Ref<SR_GTYPES_NS::Skybox>;
+        using FramebufferPtr = SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>;
         using CameraPtr = SR_GTYPES_NS::Camera*;
-        using ShaderPtr = SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Shader>;
-        using RenderTechniquePtr = SR_HTYPES_NS::SharedPtr<IRenderTechnique>;
-        using WindowPtr = SR_HTYPES_NS::SharedPtr<Window>;
+        using ShaderPtr = SR_HTYPES_NS::Ref<SR_GTYPES_NS::Shader>;
+        using RenderTechniquePtr = SR_HTYPES_NS::Ref<IRenderTechnique>;
+        using WindowPtr = SR_HTYPES_NS::Ref<Window>;
         using RenderScenes = std::list<std::pair<SR_WORLD_NS::Scene::Ptr, RenderScenePtr>>;
         struct ShaderDefinition {
             SR_UTILS_NS::StringAtom define;
@@ -58,7 +58,7 @@ namespace SR_GRAPH_NS {
         };
         using Definitions = SR_UTILS_NS::Vector<ShaderDefinition>;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<RenderContext>;
+        using Ptr = SR_HTYPES_NS::Ref<RenderContext>;
 
     public:
         RenderContext();
@@ -109,7 +109,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD FramebufferPtr FindFramebuffer(SR_UTILS_NS::StringAtom name, CameraPtr pCamera) const;
         SR_NODISCARD SR_MATH_NS::UVector2 GetWindowSize() const;
         SR_NODISCARD const std::vector<ShaderPtr>& GetShaders() const noexcept;
-        SR_NODISCARD const std::vector<SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer>>& GetFramebuffers() const noexcept;
+        SR_NODISCARD const std::vector<SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>>& GetFramebuffers() const noexcept;
         SR_NODISCARD const std::vector<TexturePtr>& GetTextures() const noexcept;
         SR_NODISCARD const std::vector<RenderTechniquePtr>& GetRenderTechniques() const noexcept;
         SR_NODISCARD const std::vector<SkyboxPtr>& GetSkyboxes() const noexcept;
@@ -146,8 +146,8 @@ namespace SR_GRAPH_NS {
     private:
         SR_UTILS_NS::StringAtom m_activePreset;
 
-        std::vector<SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer>> m_framebuffers;
-        std::vector<SR_HTYPES_NS::SharedPtr<IRenderTechnique>> m_techniques;
+        std::vector<SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>> m_framebuffers;
+        std::vector<SR_HTYPES_NS::Ref<IRenderTechnique>> m_techniques;
         std::vector<ShaderPtr> m_shaders;
         std::vector<TexturePtr> m_textures;
         std::vector<SkyboxPtr> m_skyboxes;

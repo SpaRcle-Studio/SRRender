@@ -13,7 +13,7 @@ namespace SR_GRAPH_NS {
     class SwapchainPass : public GroupPass {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<SwapchainPass>;
+        using Ptr = SR_HTYPES_NS::Ref<SwapchainPass>;
 
     public:
         bool Render() override;

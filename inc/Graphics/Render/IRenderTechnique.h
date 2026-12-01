@@ -44,13 +44,13 @@ namespace SR_GRAPH_NS {
 
     };
 
-    class SR_GRAPHICS_DLL_API IRenderTechnique : public Memory::IGraphicsResource, public SR_HTYPES_NS::SharedPtr<IRenderTechnique> {
+    class SR_GRAPHICS_DLL_API IRenderTechnique : public Memory::IGraphicsResource, public SR_HTYPES_NS::RefObject<IRenderTechnique> {
     public:
         using CameraPtr = Types::Camera*;
-        using Super = SR_HTYPES_NS::SharedPtr<IRenderTechnique>;
-        using RenderScenePtr = SR_HTYPES_NS::SharedPtr<RenderScene>;
+        using Super = SR_HTYPES_NS::RefObject<IRenderTechnique>;
+        using RenderScenePtr = SR_HTYPES_NS::Ref<RenderScene>;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<IRenderTechnique>;
+        using Ptr = SR_HTYPES_NS::Ref<IRenderTechnique>;
 
     public:
         IRenderTechnique();
@@ -72,8 +72,8 @@ namespace SR_GRAPH_NS {
         void SetCamera(CameraPtr pCamera);
         void SetRenderScene(const RenderScenePtr& pRScene);
         void SetRenderTechniqueData(RenderTechniqueData&& data);
-        void AttachRenderTarget(SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::RenderTarget> pRenderTarget);
-        void DetachRenderTarget(SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::RenderTarget> pRenderTarget);
+        void AttachRenderTarget(SR_HTYPES_NS::Ref<SR_GTYPES_NS::RenderTarget> pRenderTarget);
+        void DetachRenderTarget(SR_HTYPES_NS::Ref<SR_GTYPES_NS::RenderTarget> pRenderTarget);
 
         SR_NODISCARD const RenderTechniqueData& GetRenderTechniqueData() const noexcept { return m_data; }
         SR_NODISCARD RenderTechniqueData& GetRenderTechniqueData() noexcept { return m_data; }
@@ -114,7 +114,7 @@ namespace SR_GRAPH_NS {
 
     protected:
         std::optional<SR_MATH_NS::UVector2> m_surfaceSize;
-        SR_UTILS_NS::Set<SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::RenderTarget>> m_attachedRenderTargets;
+        SR_UTILS_NS::Set<SR_HTYPES_NS::Ref<SR_GTYPES_NS::RenderTarget>> m_attachedRenderTargets;
         RenderTechniqueData m_data;
         RenderScenePtr m_renderScene;
         CameraPtr m_camera = nullptr;

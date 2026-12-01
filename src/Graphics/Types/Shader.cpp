@@ -264,7 +264,7 @@ namespace SR_GRAPH_NS::Types {
         }
     }
 
-    void Shader::SetSampler2D(SR_UTILS_NS::StringAtom name, SR_HTYPES_NS::SharedPtr<Texture> pSampler) noexcept {
+    void Shader::SetSampler2D(SR_UTILS_NS::StringAtom name, SR_HTYPES_NS::Ref<Texture> pSampler) noexcept {
         if (!IsLoaded()) SR_UNLIKELY_ATTRIBUTE {
             return;
         }

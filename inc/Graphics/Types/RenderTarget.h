@@ -67,9 +67,9 @@ namespace SR_GTYPES_NS {
         SR_NODISCARD IRenderTechnique* GetRenderTechnique() const;
 
     private:
-        mutable SR_HTYPES_NS::SharedPtr<RenderScene> m_renderScene;
-        SR_HTYPES_NS::SharedPtr<IRenderTechnique> m_usedRenderTechnique;
-        SR_UTILS_NS::Vector<SR_HTYPES_NS::SharedPtr<BasePass>> m_cachedPasses;
+        mutable SR_HTYPES_NS::Ref<RenderScene> m_renderScene;
+        SR_HTYPES_NS::Ref<IRenderTechnique> m_usedRenderTechnique;
+        SR_UTILS_NS::Vector<SR_HTYPES_NS::Ref<BasePass>> m_cachedPasses;
         SR_UTILS_NS::Vector<ImageFormat> m_cachedFormats;
         RenderTargetMode m_cachedMode = RenderTargetMode::CameraIntegration;
 
@@ -83,7 +83,7 @@ namespace SR_GTYPES_NS {
         SR_UTILS_NS::EntityRef<Camera> m_camera;
 
         /// @property @onChanged(Deactivate) @condition(This.m_mode != RenderTargetMode::CameraShare)
-        SR_UTILS_NS::Vector<SR_HTYPES_NS::SharedPtr<BasePass>> m_passes;
+        SR_UTILS_NS::Vector<SR_HTYPES_NS::Ref<BasePass>> m_passes;
 
         /// @property @onChanged(Deactivate) @condition(This.m_mode == RenderTargetMode::CameraShare)
         SR_UTILS_NS::StringAtom m_frameBufferName;

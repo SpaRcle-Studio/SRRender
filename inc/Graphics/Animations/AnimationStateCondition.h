@@ -20,10 +20,10 @@ namespace SR_ANIMATIONS_NS {
     class AnimationStateTransition;
 
     /// @abstract @dontScript
-    class SR_GRAPHICS_DLL_API AnimationStateCondition : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::SharedPtr<AnimationStateCondition> {
+    class SR_GRAPHICS_DLL_API AnimationStateCondition : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::RefObject<AnimationStateCondition> {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<AnimationStateCondition>;
+        using Ptr = SR_HTYPES_NS::Ref<AnimationStateCondition>;
 
     public:
         AnimationStateCondition();

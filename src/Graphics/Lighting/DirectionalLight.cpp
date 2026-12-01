@@ -46,7 +46,7 @@ namespace SR_GRAPH_NS {
         float_t angularDiameter = m_angularDiameter;
         float_t diskIntensity = m_diskIntensity;
 
-        SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::CelestialBody> pBody = GetParent()->GetComponent<SR_UTILS_NS::CelestialBody>();
+        SR_HTYPES_NS::Ref<SR_UTILS_NS::CelestialBody> pBody = GetParent()->GetComponent<SR_UTILS_NS::CelestialBody>();
         if (!pBody) {
             if (auto&& pGameObject = GetGameObject(); pGameObject && pGameObject->GetParent()) {
                 pBody = pGameObject->GetParent()->GetComponent<SR_UTILS_NS::CelestialBody>();

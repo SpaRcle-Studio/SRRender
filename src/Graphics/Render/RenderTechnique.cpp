@@ -58,7 +58,7 @@ namespace SR_GRAPH_NS {
         return pFileRenderTechnique;
     }
 
-    void FileRenderTechnique::SetResource(const SR_HTYPES_NS::SharedPtr<IFileRenderTechniqueResource>& pResource) {
+    void FileRenderTechnique::SetResource(const SR_HTYPES_NS::Ref<IFileRenderTechniqueResource>& pResource) {
         if (m_resource) {
             m_resource->RemoveUsePoint();
             m_resource = nullptr;

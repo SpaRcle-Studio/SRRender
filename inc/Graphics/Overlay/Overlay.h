@@ -18,11 +18,11 @@ namespace SR_GRAPH_NS {
      *  --------------------------------------------------------
      */
 
-    class Overlay : public SR_HTYPES_NS::SharedPtr<Overlay> {
+    class Overlay : public SR_HTYPES_NS::RefObject<Overlay, SR_UTILS_NS::RefOwnership::External> {
     public:
-        using Super = SR_HTYPES_NS::SharedPtr<Overlay>;
-        using Ptr = SR_HTYPES_NS::SharedPtr<Overlay>;
-        using PipelinePtr = SR_HTYPES_NS::SharedPtr<Pipeline>;
+        using Super = SR_HTYPES_NS::RefObject<Overlay, SR_UTILS_NS::RefOwnership::External>;
+        using Ptr = SR_HTYPES_NS::Ref<Overlay>;
+        using PipelinePtr = SR_HTYPES_NS::Ref<Pipeline>;
 
     public:
         explicit Overlay(PipelinePtr pPipeline);

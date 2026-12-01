@@ -18,9 +18,9 @@ namespace SR_GRAPH_NS {
     class PostProcessPass : public BasePass {
         SR_CLASS()
         using Super = BasePass;
-        using ShaderPtr = SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Shader>;
+        using ShaderPtr = SR_HTYPES_NS::Ref<SR_GTYPES_NS::Shader>;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<PostProcessPass>;
+        using Ptr = SR_HTYPES_NS::Ref<PostProcessPass>;
 
         /// Буфер полупрозрачных объектов (RenderTechniquePresetIntegrationTransparent)
         SR_INLINE_STATIC const SR_UTILS_NS::StringAtom TRANSPARENT_SAMPLER_NAME = "transparentMap";

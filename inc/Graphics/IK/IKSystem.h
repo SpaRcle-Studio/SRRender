@@ -30,7 +30,7 @@ namespace SR_GRAPH_NS {
         using Super = Component;
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<IKSystem>;
+        using Ptr = SR_HTYPES_NS::Ref<IKSystem>;
 
     public:
         void OnDisable() override;

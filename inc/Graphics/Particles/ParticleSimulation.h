@@ -64,7 +64,7 @@ namespace SR_GRAPH_NS {
     };
 
     /// Свойства частицы-источника события, которые может унаследовать дочерний эмиттер.
-    struct ParticleEventAttributes {
+    struct SR_GRAPHICS_DLL_API ParticleEventAttributes {
         SR_MATH_NS::FVector4 color = SR_MATH_NS::FVector4(1.f, 1.f, 1.f, 1.f);
         float_t size = 1.f;
         float_t rotation = 0.f;
@@ -73,7 +73,7 @@ namespace SR_GRAPH_NS {
     };
 
     /// События частиц в мировых координатах, для дочерних эмиттеров.
-    struct ParticleEventBuffer {
+    struct SR_GRAPHICS_DLL_API ParticleEventBuffer {
         static constexpr uint32_t MaxEvents = 1024;
 
         void Clear() noexcept;

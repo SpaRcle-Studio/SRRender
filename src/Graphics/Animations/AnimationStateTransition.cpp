@@ -8,9 +8,7 @@
 #include <Codegen/AnimationStateTransition.generated.hpp>
 
 namespace SR_ANIMATIONS_NS {
-    AnimationStateTransition::AnimationStateTransition()
-        : Ptr(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    AnimationStateTransition::AnimationStateTransition() { }
 
     AnimationStateTransition::~AnimationStateTransition() {
         m_sourceState = nullptr;

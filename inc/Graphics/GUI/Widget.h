@@ -10,7 +10,7 @@
 #include <ImmediateGUI/GUI/ImmediateGUI.h>
 
 #include <Utils/Common/NonCopyable.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/Types/Function.h>
 #include <Utils/Input/InputSystem.h>
 #include <Utils/Input/InputHandler.h>
@@ -38,23 +38,20 @@ namespace SR_GRAPH_GUI_NS {
     typedef uint32_t WidgetFlagBits;
 
     /// @abstract @noCopyable @noMovable
-    class SR_GRAPHICS_DLL_API Widget : public SR_UTILS_NS::Serializable, public SR_UTILS_NS::InputHandler, public SR_HTYPES_NS::SharedPtr<Widget> {
+    class SR_GRAPHICS_DLL_API Widget : public SR_UTILS_NS::Serializable, public SR_UTILS_NS::InputHandler, public SR_HTYPES_NS::RefObject<Widget> {
         friend class WidgetManager;
         SR_CLASS()
     public:
-        using RenderScenePtr = SR_HTYPES_NS::SharedPtr<RenderScene>;
+        using RenderScenePtr = SR_HTYPES_NS::Ref<RenderScene>;
         using ContextPtr = RenderContext*;
-        using ScenePtr = SR_HTYPES_NS::SharedPtr<SR_WORLD_NS::Scene>;
-        using Ptr = SR_HTYPES_NS::SharedPtr<Widget>;
+        using ScenePtr = SR_HTYPES_NS::Ref<SR_WORLD_NS::Scene>;
+        using Ptr = SR_HTYPES_NS::Ref<Widget>;
 
     public:
-        Widget()
-            : Ptr(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        { }
+        Widget() { }
 
         explicit Widget(std::string name, SR_MATH_NS::IVector2 size = SR_MATH_NS::IVector2MAX)
-            : Ptr(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-            , m_name(std::move(name))
+            : m_name(std::move(name))
             , m_size(size)
         { }
 
@@ -96,7 +93,7 @@ namespace SR_GRAPH_GUI_NS {
         void OnKeyUp(const SR_UTILS_NS::KeyboardInputData* pData) override;
         void OnKeyPress(const SR_UTILS_NS::KeyboardInputData* pData) override;
 
-        template<typename T> SR_HTYPES_NS::SharedPtr<T> GetSubWidget() {
+        template<typename T> SR_HTYPES_NS::Ref<T> GetSubWidget() {
             SR_UTILS_NS::StringAtom typeName = T::GetMetaStatic()->GetFactoryName();
             for (auto pWidget : m_subWidgets) {
                 if (pWidget->GetMeta()->GetFactoryName() == typeName) {

@@ -6,8 +6,7 @@
 
 namespace SR_GRAPH_NS {
     FontAtlasPage::FontAtlasPage(SR_MATH_NS::USVector2 size, bool useRGBA)
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        , m_allocator(size.x, size.y)
+        : m_allocator(size.x, size.y)
         , m_pageSize(size)
         , m_useRGBA(useRGBA)
     {
@@ -103,8 +102,7 @@ namespace SR_GRAPH_NS {
     }
 
     FontAtlas::FontAtlas(SR_MATH_NS::USVector2 size, bool useRGBA, uint8_t padding)
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        , m_pageSize(size)
+        : m_pageSize(size)
         , m_useRGBA(useRGBA)
         , m_padding(padding)
     { }

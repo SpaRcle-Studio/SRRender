@@ -190,7 +190,7 @@ namespace SR_ANIMATIONS_NS {
         return const_cast<AnimationGraph*>(m_graph.Get());
     }
 
-    SR_HTYPES_NS::SharedPtr<Skeleton> Animator::GetSkeleton() noexcept {
+    SR_HTYPES_NS::Ref<Skeleton> Animator::GetSkeleton() noexcept {
         return m_skeleton.Get();
     }
 

@@ -32,7 +32,7 @@ namespace SR_GTYPES_NS {
         SR_CLASS()
         using Super = SR_UTILS_NS::Component;
     public:
-        using CameraPtr = SR_HTYPES_NS::SharedPtr<Camera>;
+        using CameraPtr = SR_HTYPES_NS::Ref<Camera>;
 
     public:
         ~IRenderComponent() override;
@@ -68,7 +68,7 @@ namespace SR_GTYPES_NS {
         /// render API
         void MarkUniformsDirty();
         void MarkMaterialDirty();
-        void SetMaterial(const SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::BaseMaterial>& pMaterial);
+        void SetMaterial(const SR_HTYPES_NS::Ref<SR_GRAPH_NS::BaseMaterial>& pMaterial);
         /// @method
         void SetMaterial(const SR_UTILS_NS::Path& path);
         virtual void FreeVideoMemory() { }
@@ -81,8 +81,8 @@ namespace SR_GTYPES_NS {
         SR_NODISCARD virtual const SR_UTILS_NS::UI::MaskInfo& GetMaskInfo() const;
         SR_NODISCARD const SR_MATH_NS::AABB& GetAABB() const;
         SR_NODISCARD virtual const SR_MATH_NS::AABB* GetCustomBounds() const { return nullptr; }
-        SR_NODISCARD const SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::BaseMaterial>& GetMaterial() const noexcept { return m_material; }
-        SR_NODISCARD SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::BaseMaterial>& GetMaterial() noexcept { return m_material; }
+        SR_NODISCARD const SR_HTYPES_NS::Ref<SR_GRAPH_NS::BaseMaterial>& GetMaterial() const noexcept { return m_material; }
+        SR_NODISCARD SR_HTYPES_NS::Ref<SR_GRAPH_NS::BaseMaterial>& GetMaterial() noexcept { return m_material; }
         SR_NODISCARD virtual FrustumCullingType GetFrustumCullingType() const noexcept { return FrustumCullingType::None; }
         SR_NODISCARD virtual int32_t GetVirtualUBO() const { return SR_ID_INVALID; }
         SR_NODISCARD virtual bool IsSupportShadows() const { return false; }
@@ -111,7 +111,7 @@ namespace SR_GTYPES_NS {
         mutable bool m_isAABBDirty : 2 = true;
 
         /// @property @setter(SetMaterial) @getter(GetMaterial) @inspector(MaterialPropertyDrawer)
-        SR_HTYPES_NS::SharedPtr<BaseMaterial> m_material;
+        SR_HTYPES_NS::Ref<BaseMaterial> m_material;
         /// @property @propertyCondition(IsSupportShadows) @onChanged(ReRegisterRenderObject) @tooltip(Включает/выключает отбрасывание теней объектом)
         /// @group(Rendering)
         bool m_castShadows = true;

@@ -9,14 +9,14 @@
 
 #include <EvoVulkan/VulkanKernel.h>
 
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_GRAPH_NS {
     class Pipeline;
 
     class VulkanKernel : public EvoVulkan::Core::VulkanKernel {
         using Super = EvoVulkan::Core::VulkanKernel;
-        using PipelinePtr = SR_HTYPES_NS::SharedPtr<Pipeline>;
+        using PipelinePtr = SR_HTYPES_NS::Ref<Pipeline>;
     public:
         explicit VulkanKernel(PipelinePtr pPipeline);
         ~VulkanKernel() override = default;

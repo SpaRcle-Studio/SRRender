@@ -40,7 +40,7 @@ namespace SR_GTYPES_NS {
             return false;
         }
         m_pPipeline = pRender->GetPipeline();
-        SR_HTYPES_NS::SharedPtr<Framebuffer> pFramebuffer;
+        SR_HTYPES_NS::Ref<Framebuffer> pFramebuffer;
         if (pCamera->IsEditorCamera()) {
             pFramebuffer = pContext->FindFramebuffer(pContext->GetSettings().editorSceneImageName, pCamera.Get());
             if (!pFramebuffer || pFramebuffer->IsFramebufferDead()) {

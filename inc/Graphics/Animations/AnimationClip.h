@@ -35,7 +35,7 @@ namespace SR_ANIMATIONS_NS {
         SR_CLASS()
         using Super = SR_UTILS_NS::Asset;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<AnimationClip>;
+        using Ptr = SR_HTYPES_NS::Ref<AnimationClip>;
         using Channels = SR_UTILS_NS::Vector<AnimationChannel>;
 
     public:

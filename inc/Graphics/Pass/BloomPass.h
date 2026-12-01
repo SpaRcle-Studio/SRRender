@@ -19,7 +19,7 @@ namespace SR_GRAPH_NS {
         SR_CLASS()
         using Super = PostProcessPass;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<BloomPass>;
+        using Ptr = SR_HTYPES_NS::Ref<BloomPass>;
 
     public:
         bool Init() override;

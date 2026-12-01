@@ -18,7 +18,7 @@ namespace SR_GRAPH_NS {
         SR_CLASS()
         using Super = PostProcessPass;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<SSRPass>;
+        using Ptr = SR_HTYPES_NS::Ref<SSRPass>;
 
     public:
         bool Init() override;

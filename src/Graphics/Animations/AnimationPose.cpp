@@ -11,9 +11,7 @@
 #include <Codegen/AnimationPose.generated.hpp>
 
 namespace SR_ANIMATIONS_NS {
-    AnimationPose::AnimationPose()
-        : SR_HTYPES_NS::SharedPtr<AnimationPose>(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    AnimationPose::AnimationPose() { }
 
     AnimationPose::~AnimationPose() = default;
 

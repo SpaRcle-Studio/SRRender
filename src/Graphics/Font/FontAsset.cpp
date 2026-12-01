@@ -399,12 +399,12 @@ namespace SR_GRAPH_NS {
         SR_LOG("FontAsset::OnAssetLoaded() : loaded {} glyphs for \"{}\"", m_glyphs.size(), GetResourceId());
     }
 
-    const SR_HTYPES_NS::SharedPtr<TextureData>& FontAsset::GetAtlasTexture(GlyphRenderType type, uint16_t page) const {
+    const SR_HTYPES_NS::Ref<TextureData>& FontAsset::GetAtlasTexture(GlyphRenderType type, uint16_t page) const {
         SR_TRACY_ZONE;
         if (auto&& pPage = GetAtlasPage(type, page)) {
             return pPage->GetTextureData();
         }
-        static const SR_HTYPES_NS::SharedPtr<TextureData> emptyTextureData;
+        static const SR_HTYPES_NS::Ref<TextureData> emptyTextureData;
         return emptyTextureData;
     }
 

@@ -649,7 +649,7 @@ namespace SR_GRAPH_UI_NS {
         return 0;
     }
 
-    SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Mesh> Gizmo::CreateBoundsMesh(const GameObjectPtr& pGameObject, const SR_MATH_NS::FColor& color) {
+    SR_HTYPES_NS::Ref<SR_GTYPES_NS::Mesh> Gizmo::CreateBoundsMesh(const GameObjectPtr& pGameObject, const SR_MATH_NS::FColor& color) {
         static const SR_UTILS_NS::Path cubePath = "Engine/Models/cube.obj";
 
         auto&& pMesh = SR_GTYPES_NS::Mesh::Load(cubePath, 0);

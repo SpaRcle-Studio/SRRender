@@ -90,7 +90,7 @@ namespace SR_GTYPES_NS {
         }
 
         FreeVideoMemory();
-        SetMaterial(SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::BaseMaterial>());
+        SetMaterial(SR_HTYPES_NS::Ref<SR_GRAPH_NS::BaseMaterial>());
 
         Super::OnDestroy();
     }
@@ -201,7 +201,7 @@ namespace SR_GTYPES_NS {
         SetMaterial(Material::Load(path));
     }
 
-    void IRenderComponent::SetMaterial(const SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::BaseMaterial>& pRawMaterial) {
+    void IRenderComponent::SetMaterial(const SR_HTYPES_NS::Ref<SR_GRAPH_NS::BaseMaterial>& pRawMaterial) {
         SR_TRACY_ZONE;
 
         /// Сцены и префабы старого формата приходят сюда при загрузке

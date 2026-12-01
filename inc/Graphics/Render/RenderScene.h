@@ -41,16 +41,16 @@ namespace SR_GRAPH_NS {
     class VolumetricClouds;
     class VolumetricFog;
 
-    class SR_GRAPHICS_DLL_API RenderScene : public SR_HTYPES_NS::SharedPtr<RenderScene>, public SR_UTILS_NS::ISceneModule {
-        using Super = SR_HTYPES_NS::SharedPtr<RenderScene>;
+    class SR_GRAPHICS_DLL_API RenderScene : public SR_HTYPES_NS::RefObject<RenderScene>, public SR_UTILS_NS::ISceneModule {
+        using Super = SR_HTYPES_NS::RefObject<RenderScene>;
     public:
         using WidgetManagerPtr = GUI::WidgetManager*;
         using WidgetManagers = std::vector<WidgetManagerPtr>;
-        using ScenePtr = SR_HTYPES_NS::SharedPtr<SR_WORLD_NS::Scene>;
-        using WindowPtr = SR_HTYPES_NS::SharedPtr<Window>;
-        using CameraPtr = SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Camera>;
-        using PipelinePtr = SR_HTYPES_NS::SharedPtr<Pipeline>;
-        using Ptr = SR_HTYPES_NS::SharedPtr<RenderScene>;
+        using ScenePtr = SR_HTYPES_NS::Ref<SR_WORLD_NS::Scene>;
+        using WindowPtr = SR_HTYPES_NS::Ref<Window>;
+        using CameraPtr = SR_HTYPES_NS::Ref<SR_GTYPES_NS::Camera>;
+        using PipelinePtr = SR_HTYPES_NS::Ref<Pipeline>;
+        using Ptr = SR_HTYPES_NS::Ref<RenderScene>;
 
         struct CameraInfo {
             CameraPtr pCamera;
@@ -77,7 +77,7 @@ namespace SR_GRAPH_NS {
 
         void SetDirtyCameras();
 
-        void SetTechnique(const SR_HTYPES_NS::SharedPtr<IRenderTechnique>& pTechnique);
+        void SetTechnique(const SR_HTYPES_NS::Ref<IRenderTechnique>& pTechnique);
         void SetTechnique(const SR_UTILS_NS::Path& path);
 
         void Register(const CameraPtr& pCamera);
@@ -95,7 +95,7 @@ namespace SR_GRAPH_NS {
 
         void ForEachTechnique(const SR_HTYPES_NS::Function<void(IRenderTechnique*)>& callback);
 
-        template<typename T> SR_HTYPES_NS::SharedPtr<T> AddRenderer() {
+        template<typename T> SR_HTYPES_NS::Ref<T> AddRenderer() {
             SR_TRACY_ZONE;
             return AddRenderer(T::GetClassStaticName()).template StaticCast<T>();
         }
@@ -141,7 +141,7 @@ namespace SR_GRAPH_NS {
         static void RenderBlackScreen(Pipeline* pPipeline, bool randomColor);
 
     private:
-        SR_HTYPES_NS::SharedPtr<IRenderer> AddRenderer(SR_UTILS_NS::StringAtom name);
+        SR_HTYPES_NS::Ref<IRenderer> AddRenderer(SR_UTILS_NS::StringAtom name);
         void SetObjectMaterial(SR_GTYPES_NS::IRenderComponent* pObject);
 
         void SortCameras();
@@ -155,7 +155,7 @@ namespace SR_GRAPH_NS {
 
     private:
         SR_UTILS_NS::Subscription m_onResourceReloaded;
-        SR_HTYPES_NS::SharedPtr<RenderStrategy> m_renderStrategy;
+        SR_HTYPES_NS::Ref<RenderStrategy> m_renderStrategy;
 
         SR_ANIMATIONS_NS::Skeleton* m_currentSkeleton = nullptr;
 
@@ -174,8 +174,8 @@ namespace SR_GRAPH_NS {
 
         ScenePtr m_scene;
 
-        std::vector<SR_HTYPES_NS::SharedPtr<IRenderer>> m_renderers;
-        SR_HTYPES_NS::SharedPtr<IRenderTechnique> m_technique;
+        std::vector<SR_HTYPES_NS::Ref<IRenderer>> m_renderers;
+        SR_HTYPES_NS::Ref<IRenderTechnique> m_technique;
         RenderContext* m_context = nullptr;
 
         SR_MATH_NS::UVector2 m_surfaceSize;

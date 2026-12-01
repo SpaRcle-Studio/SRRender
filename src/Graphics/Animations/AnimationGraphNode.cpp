@@ -15,8 +15,7 @@ namespace SR_ANIMATIONS_NS {
     { }
 
     AnimationGraphNode::AnimationGraphNode(uint16_t input, uint16_t output)
-        : SR_HTYPES_NS::SharedPtr<AnimationGraphNode>(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        , m_pose(new AnimationPose())
+        : m_pose(new AnimationPose())
     {
         m_inputPins.resize(input);
         m_outputPins.resize(output);
@@ -151,7 +150,7 @@ namespace SR_ANIMATIONS_NS {
         return m_pose;
     }
 
-    bool AnimationGraphNodeStateMachine::SetSimpleClip(const SR_HTYPES_NS::SharedPtr<AnimationClip>& pClip) {
+    bool AnimationGraphNodeStateMachine::SetSimpleClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip) {
         SR_TRACY_ZONE;
 
         if (!m_stateMachine) {

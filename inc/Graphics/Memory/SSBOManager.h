@@ -9,7 +9,7 @@
 
 #include <Utils/Common/Singleton.h>
 #include <Utils/Types/ObjectPool.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_GTYPES_NS {
     class Shader;
@@ -24,7 +24,7 @@ namespace SR_GRAPH_NS {
         using Super = SR_UTILS_NS::Singleton<SSBOManager>;
         using VirtualSSBO = int32_t;
         using SSBO = int32_t;
-        using PipelinePtr = SR_HTYPES_NS::SharedPtr<Pipeline>;
+        using PipelinePtr = SR_HTYPES_NS::Ref<Pipeline>;
     public:
         enum class BindResult : uint8_t {
             None,

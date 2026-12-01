@@ -18,7 +18,7 @@ namespace SR_GRAPH_NS {
         using SSAOKernel = std::vector<SR_MATH_NS::Vector4<float_t>>;
 
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<SSAOPass>;
+        using Ptr = SR_HTYPES_NS::Ref<SSAOPass>;
         SSAOKernel m_kernel;
         SR_GRAPH_NS::SSBOInstance::Ptr m_kernelSSBO;
 

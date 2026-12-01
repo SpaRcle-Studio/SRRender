@@ -10,7 +10,7 @@
 
 #include <Utils/Math/Vector3.h>
 #include <Utils/Math/Vector2.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/Serialization/Serializable.h>
 
 namespace SR_GTYPES_NS {
@@ -20,21 +20,21 @@ namespace SR_GTYPES_NS {
 namespace SR_GRAPH_NS {
     class RenderContext;
 
-    class FrameBufferController final : public SR_HTYPES_NS::SharedPtr<FrameBufferController>, public SR_UTILS_NS::Serializable {
+    class FrameBufferController final : public SR_HTYPES_NS::RefObject<FrameBufferController>, public SR_UTILS_NS::Serializable {
         SR_CLASS()
-        using Super = SR_HTYPES_NS::SharedPtr<FrameBufferController>;
+        using Super = SR_HTYPES_NS::RefObject<FrameBufferController>;
         using ColorFormats = SR_UTILS_NS::Vector<ImageFormat>;
         using ClearColors = SR_UTILS_NS::Vector<SR_MATH_NS::FColor>;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<FrameBufferController>;
+        using Ptr = SR_HTYPES_NS::Ref<FrameBufferController>;
 
     public:
         FrameBufferController();
         ~FrameBufferController() override;
 
     public:
-        SR_NODISCARD const SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer>& GetFramebuffer() const noexcept { return m_framebuffer; }
-        SR_NODISCARD SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer>& GetFramebuffer() noexcept { return m_framebuffer; }
+        SR_NODISCARD const SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>& GetFramebuffer() const noexcept { return m_framebuffer; }
+        SR_NODISCARD SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>& GetFramebuffer() noexcept { return m_framebuffer; }
         SR_NODISCARD uint8_t GetLayersCount() const noexcept { return m_layersCount; }
         SR_NODISCARD SR_UTILS_NS::StringAtom GetName() const noexcept { return m_name; }
         SR_NODISCARD const SR_MATH_NS::FVector2& GetPreScale() const noexcept { return m_preScale; }
@@ -60,7 +60,7 @@ namespace SR_GRAPH_NS {
         void SetArrayLayersCount(uint32_t count);
 
     private:
-        SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer> m_framebuffer;
+        SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer> m_framebuffer;
 
     private:
         /// @property

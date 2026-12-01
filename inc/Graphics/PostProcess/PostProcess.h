@@ -22,13 +22,11 @@ namespace SR_GTYPES_NS {
     class Camera;
 
     /// @abstract
-    struct PostProcessModule : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::SharedPtr<PostProcessModule> {
+    struct PostProcessModule : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::RefObject<PostProcessModule> {
         SR_STRUCT()
-        using Ptr = SR_HTYPES_NS::SharedPtr<PostProcessModule>;
+        using Ptr = SR_HTYPES_NS::Ref<PostProcessModule>;
 
-        PostProcessModule()
-            : SR_HTYPES_NS::SharedPtr<PostProcessModule>(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        { }
+        PostProcessModule() { }
 
         virtual void Apply(BaseMaterial& material, PostProcessModule* pFrom, float_t progress) const { }
     };
@@ -57,7 +55,7 @@ namespace SR_GTYPES_NS {
     class PostProcessSettings : public SR_UTILS_NS::Asset {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<PostProcessSettings>;
+        using Ptr = SR_HTYPES_NS::Ref<PostProcessSettings>;
     public:
         /// @property
         /// @customArgs(pick: enabled, filter name: Shader, relative: resources)
@@ -79,7 +77,7 @@ namespace SR_GTYPES_NS {
         SR_NODISCARD RenderScene* GetRenderScene() const;
 
     private:
-        mutable SR_HTYPES_NS::SharedPtr<RenderScene> m_renderScene;
+        mutable SR_HTYPES_NS::Ref<RenderScene> m_renderScene;
 
     private:
         /// @property

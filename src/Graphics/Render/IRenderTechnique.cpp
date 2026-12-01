@@ -41,9 +41,7 @@ namespace SR_GRAPH_NS {
         }
     }
 
-    IRenderTechnique::IRenderTechnique()
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    IRenderTechnique::IRenderTechnique() { }
 
     IRenderTechnique::~IRenderTechnique() {
         SRAssert(m_attachedRenderTargets.empty());
@@ -133,7 +131,7 @@ namespace SR_GRAPH_NS {
         }
 
         if (!IsGraphicsResourceRegistered()) {
-            AutoFree();
+            GetThis().AutoFree();
             return;
         }
     }
@@ -344,7 +342,7 @@ namespace SR_GRAPH_NS {
         OnHierarchyChanged();
     }
 
-    void IRenderTechnique::AttachRenderTarget(SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::RenderTarget> pRenderTarget) {
+    void IRenderTechnique::AttachRenderTarget(SR_HTYPES_NS::Ref<SR_GTYPES_NS::RenderTarget> pRenderTarget) {
         if (SRVerify(pRenderTarget)) {
             if (!m_attachedRenderTargets.insert(pRenderTarget).second) {
                 SRHalt("IRenderTechnique::AttachRenderTarget() : render target \"{}\" is already attached to technique \"{}\"!", pRenderTarget->GetName(), m_data.name);
@@ -353,7 +351,7 @@ namespace SR_GRAPH_NS {
         OnHierarchyChanged();
     }
 
-    void IRenderTechnique::DetachRenderTarget(SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::RenderTarget> pRenderTarget) {
+    void IRenderTechnique::DetachRenderTarget(SR_HTYPES_NS::Ref<SR_GTYPES_NS::RenderTarget> pRenderTarget) {
         if (SRVerify(pRenderTarget))  {
             if (m_attachedRenderTargets.erase(pRenderTarget) == 0) {
                 SRHalt("IRenderTechnique::DetachRenderTarget() : render target \"{}\" is not attached to technique \"{}\"!", pRenderTarget->GetName(), m_data.name);

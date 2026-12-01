@@ -17,7 +17,7 @@ namespace SR_GRAPH_NS {
         SR_CLASS()
         using Super = SR_UTILS_NS::AssetData;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<ParticleEffect>;
+        using Ptr = SR_HTYPES_NS::Ref<ParticleEffect>;
 
     public:
         /// @property
@@ -68,7 +68,7 @@ namespace SR_GRAPH_NS {
         SR_CLASS()
         using Super = SR_UTILS_NS::DataAsset;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<ParticleEffectAsset>;
+        using Ptr = SR_HTYPES_NS::Ref<ParticleEffectAsset>;
 
     };
 }

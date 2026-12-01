@@ -39,12 +39,12 @@ namespace SR_GRAPH_NS {
         return info.internal.colorBuffer;
     }
 
-    const SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer>& ColorBufferPass::GetColorFrameBuffer() const noexcept {
+    const SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>& ColorBufferPass::GetColorFrameBuffer() const noexcept {
         if (auto&& pParent = GetParent()) {
             return dynamic_cast<FrameBufferPass*>(pParent)->GetFrameBuffer();
         }
         SR_WARN("ColorBufferPass::GetColorFrameBuffer() : parent is not FrameBufferPass!");
-        static SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer> nullValue;
+        static SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer> nullValue;
         return nullValue;
     }
 

@@ -8,8 +8,7 @@
 
 namespace SR_GRAPH_NS {
     ColorBufferPassRequest::ColorBufferPassRequest(IColorBufferPass* pPass, Pipeline* pPipeline, uint64_t requestId, const SR_MATH_NS::FVector2& pos, const SR_MATH_NS::IVector2& imgSize)
-        : Ptr(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        , m_pPass(pPass)
+        : m_pPass(pPass)
         , m_pPipeline(pPipeline)
         , m_requestId(requestId)
         , m_pos(pos)

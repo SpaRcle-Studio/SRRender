@@ -9,9 +9,7 @@
 #include <Codegen/AnimationStateCondition.generated.hpp>
 
 namespace SR_ANIMATIONS_NS {
-    AnimationStateCondition::AnimationStateCondition()
-        : Ptr(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    AnimationStateCondition::AnimationStateCondition() { }
 
     bool AnimationStateConditionAnd::IsSuitable(const StateConditionContext& context) const noexcept {
         for (auto&& pCondition : m_conditions) {

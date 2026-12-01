@@ -19,10 +19,10 @@ namespace SR_ANIMATIONS_NS {
     /// ----------------------------------------------------------------------------------------------------------------
 
     /// @dontScript
-    class SR_GRAPHICS_DLL_API AnimationGraphNode : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::SharedPtr<AnimationGraphNode> {
+    class SR_GRAPHICS_DLL_API AnimationGraphNode : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::RefObject<AnimationGraphNode> {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<AnimationGraphNode>;
+        using Ptr = SR_HTYPES_NS::Ref<AnimationGraphNode>;
 
     public:
         /**
@@ -35,7 +35,7 @@ namespace SR_ANIMATIONS_NS {
 
     public:
         /// @method
-        SR_NODISCARD virtual SR_HTYPES_NS::SharedPtr<AnimationPose> Update(UpdateContext& context);
+        SR_NODISCARD virtual SR_HTYPES_NS::Ref<AnimationPose> Update(UpdateContext& context);
 
         SR_NODISCARD uint32_t GetInputCount() const noexcept { return static_cast<uint32_t>(m_inputPins.size()); }
         SR_NODISCARD uint32_t GetOutputCount() const noexcept { return static_cast<uint32_t>(m_outputPins.size()); }
@@ -64,7 +64,7 @@ namespace SR_ANIMATIONS_NS {
         void ConnectTo(AnimationGraphNode* pNode, uint16_t fromPinIndex, uint16_t toPinIndex);
 
     protected:
-        SR_HTYPES_NS::SharedPtr<AnimationPose> m_pose;
+        SR_HTYPES_NS::Ref<AnimationPose> m_pose;
         AnimationGraph* m_graph = nullptr;
         void* m_userData = nullptr;
 
@@ -92,7 +92,7 @@ namespace SR_ANIMATIONS_NS {
         void OnPostLoad() override;
 
     public:
-        SR_NODISCARD SR_HTYPES_NS::SharedPtr<AnimationPose> Update(UpdateContext& context) override;
+        SR_NODISCARD SR_HTYPES_NS::Ref<AnimationPose> Update(UpdateContext& context) override;
 
     };
 
@@ -102,7 +102,7 @@ namespace SR_ANIMATIONS_NS {
         SR_CLASS()
         using Super = AnimationGraphNode;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<AnimationGraphNodeStateMachine>;
+        using Ptr = SR_HTYPES_NS::Ref<AnimationGraphNodeStateMachine>;
 
     public:
         AnimationGraphNodeStateMachine();
@@ -113,17 +113,17 @@ namespace SR_ANIMATIONS_NS {
         void CloneTo(SR_UTILS_NS::SRClass& clone) const override;
 
         void SetStateMachine(AnimationStateMachine* pMachine);
-        bool SetSimpleClip(const SR_HTYPES_NS::SharedPtr<AnimationClip>& pClip);
+        bool SetSimpleClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip);
 
         SR_NODISCARD bool IsStateActive(SR_UTILS_NS::StringAtom name) const override;
 
-        SR_NODISCARD SR_HTYPES_NS::SharedPtr<AnimationPose> Update(UpdateContext& context) override;
+        SR_NODISCARD SR_HTYPES_NS::Ref<AnimationPose> Update(UpdateContext& context) override;
 
-        SR_NODISCARD const SR_HTYPES_NS::SharedPtr<AnimationStateMachine>& GetMachine() const noexcept { return m_stateMachine; }
+        SR_NODISCARD const SR_HTYPES_NS::Ref<AnimationStateMachine>& GetMachine() const noexcept { return m_stateMachine; }
 
     protected:
         /// @property @notNull @dontInitNull
-        SR_HTYPES_NS::SharedPtr<AnimationStateMachine> m_stateMachine;
+        SR_HTYPES_NS::Ref<AnimationStateMachine> m_stateMachine;
 
     };
 
@@ -137,7 +137,7 @@ namespace SR_ANIMATIONS_NS {
 
         void OnPostLoad() override;
 
-        SR_NODISCARD SR_HTYPES_NS::SharedPtr<AnimationPose> Update(UpdateContext& context) override;
+        SR_NODISCARD SR_HTYPES_NS::Ref<AnimationPose> Update(UpdateContext& context) override;
 
     protected:
         /// @property
@@ -155,10 +155,10 @@ namespace SR_ANIMATIONS_NS {
 
         void OnPostLoad() override;
 
-        SR_NODISCARD SR_HTYPES_NS::SharedPtr<AnimationPose> Update(UpdateContext& context) override;
+        SR_NODISCARD SR_HTYPES_NS::Ref<AnimationPose> Update(UpdateContext& context) override;
 
     private:
-        std::array<SR_HTYPES_NS::SharedPtr<AnimationPose>, 2> m_poses;
+        std::array<SR_HTYPES_NS::Ref<AnimationPose>, 2> m_poses;
 
         /// @property
         float_t m_blendFactor = 0.5f;

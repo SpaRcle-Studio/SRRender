@@ -63,7 +63,7 @@ namespace SR_ANIMATIONS_NS {
 
         SR_NODISCARD SR_UTILS_NS::Path GetGraphPath() const noexcept;
         SR_NODISCARD AnimationGraph* GetGraph() const noexcept;
-        SR_NODISCARD SR_HTYPES_NS::SharedPtr<Skeleton> GetSkeleton() noexcept;
+        SR_NODISCARD SR_HTYPES_NS::Ref<Skeleton> GetSkeleton() noexcept;
 
         /// @method @editorButton @condition(This.m_graph && !This.m_clip.IsValid())
         void InspectGraph();
@@ -98,7 +98,7 @@ namespace SR_ANIMATIONS_NS {
 
         std::vector<bool> m_preparedIKSystems;
 
-        SR_HTYPES_NS::SharedPtr<AnimationGraph> m_graph;
+        SR_HTYPES_NS::Ref<AnimationGraph> m_graph;
 
     };
 }

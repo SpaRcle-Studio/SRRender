@@ -7,7 +7,7 @@
 
 #include <Graphics/Types/Texture.h>
 
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/Types/Optional.h>
 #include <Utils/Common/Hashes.h>
 #include <Utils/Common/Enumerations.h>
@@ -74,7 +74,7 @@ namespace SR_GRAPH_NS {
         ShaderPropertyData(const SR_MATH_NS::IVector3& value) { data.ivec3Value = value; type = Type::IVec3; }
         ShaderPropertyData(const SR_MATH_NS::FVector4& value) { data.vec4Value = value; type = Type::Vec4; }
         ShaderPropertyData(const SR_UTILS_NS::ResourceRef<SR_GTYPES_NS::Texture>& value) { sampler = value; type = Type::Sampler; }
-        ShaderPropertyData(const SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Texture>& value) { sampler = value; type = Type::Sampler; }
+        ShaderPropertyData(const SR_HTYPES_NS::Ref<SR_GTYPES_NS::Texture>& value) { sampler = value; type = Type::Sampler; }
 
         SR_NODISCARD bool operator==(const ShaderPropertyData& other) const {
             if (type != other.type) {

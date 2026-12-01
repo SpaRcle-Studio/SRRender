@@ -25,7 +25,7 @@ namespace SR_GTYPES_NS {
     class SR_GRAPHICS_DLL_API Skybox : public SR_UTILS_NS::IResource, public Memory::IGraphicsResource {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<Skybox>;
+        using Ptr = SR_HTYPES_NS::Ref<Skybox>;
 
     public:
         Skybox();
@@ -35,7 +35,7 @@ namespace SR_GTYPES_NS {
         static Skybox::Ptr CreateEmpty(bool isQuad);
 
     public:
-        SR_NODISCARD SR_HTYPES_NS::SharedPtr<Shader> GetShader() const noexcept { return m_shader; }
+        SR_NODISCARD SR_HTYPES_NS::Ref<Shader> GetShader() const noexcept { return m_shader; }
         SR_NODISCARD int32_t GetVBO();
         SR_NODISCARD int32_t GetIBO();
         SR_NODISCARD int32_t GetVirtualUBO() const;
@@ -49,7 +49,7 @@ namespace SR_GTYPES_NS {
         bool Load() override;
         bool Unload() override;
 
-        void SetShader(const SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Shader>& shader);
+        void SetShader(const SR_HTYPES_NS::Ref<SR_GTYPES_NS::Shader>& shader);
 
         void StartWatch() override;
 
@@ -61,7 +61,7 @@ namespace SR_GTYPES_NS {
         bool Calculate();
 
     private:
-        SR_HTYPES_NS::SharedPtr<Shader> m_shader;
+        SR_HTYPES_NS::Ref<Shader> m_shader;
 
         int32_t m_VBO = SR_ID_INVALID;
         int32_t m_IBO = SR_ID_INVALID;

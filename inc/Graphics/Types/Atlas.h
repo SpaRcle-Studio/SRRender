@@ -45,7 +45,7 @@ namespace SR_GRAPH_NS {
         using Super = SR_UTILS_NS::Asset;
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<Atlas>;
+        using Ptr = SR_HTYPES_NS::Ref<Atlas>;
 
     public:
         SR_NODISCARD const AtlasEntry* GetTexture(SR_UTILS_NS::StringAtom path) const;

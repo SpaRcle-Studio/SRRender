@@ -17,7 +17,7 @@ namespace SR_GTYPES_NS {
         return m_texture.m_id;
     }
 
-    SR_HTYPES_NS::SharedPtr<TextureData>& TextureImpl::GetTextureDataRef() const {
+    SR_HTYPES_NS::Ref<TextureData>& TextureImpl::GetTextureDataRef() const {
         return m_texture.m_textureData;
     }
 

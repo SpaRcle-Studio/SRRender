@@ -7,7 +7,7 @@
 
 #include <Graphics/stdInclude.h>
 
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_GTYPES_NS {
     class IRenderComponent;

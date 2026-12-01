@@ -159,7 +159,7 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    void AnimationGraph::SetSimpleClip(const SR_HTYPES_NS::SharedPtr<AnimationClip>& pClip) {
+    void AnimationGraph::SetSimpleClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip) {
         SR_TRACY_ZONE;
 
         if (m_nodes.empty()) {
@@ -255,7 +255,7 @@ namespace SR_ANIMATIONS_NS {
     void AnimationGraph::FastForwardState(SR_UTILS_NS::StringAtom stateName) {
         for (auto&& pNode : m_nodes) {
             if (pNode->GetMeta() == AnimationGraphNodeStateMachine::GetMetaStatic()) {
-                pNode->StaticCast<AnimationGraphNodeStateMachine>()->GetMachine()->FastForwardState(stateName);
+                pNode.StaticCast<AnimationGraphNodeStateMachine>()->GetMachine()->FastForwardState(stateName);
             }
         }
     }

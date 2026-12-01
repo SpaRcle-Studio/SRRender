@@ -13,7 +13,7 @@ namespace SR_GRAPH_NS {
     class RenderStagesSettings : public SR_UTILS_NS::Asset {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<RenderStagesSettings>;
+        using Ptr = SR_HTYPES_NS::Ref<RenderStagesSettings>;
 
     };
 }

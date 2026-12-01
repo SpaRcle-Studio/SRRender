@@ -41,7 +41,7 @@ namespace SR_GRAPH_NS {
         using Super = SR_UTILS_NS::NonCopyable;
         using ShaderPtr = SR_GTYPES_NS::Shader*;
         using RenderObjectPtr = SR_GTYPES_NS::IRenderComponent*;
-        using RenderQueuePtr = SR_HTYPES_NS::SharedPtr<RenderQueue>;
+        using RenderQueuePtr = SR_HTYPES_NS::Ref<RenderQueue>;
     public:
         explicit RenderStrategy(RenderScene* pRenderScene);
         ~RenderStrategy() override;
@@ -69,7 +69,7 @@ namespace SR_GRAPH_NS {
 
         void MarkUniformsDirty() { m_isUniformsDirty = true; }
 
-        template<class QueueType = RenderQueue, class ReturnType=QueueType> SR_NODISCARD SR_HTYPES_NS::SharedPtr<ReturnType> BuildQueue(MeshDrawerPass* pDrawer);
+        template<class QueueType = RenderQueue, class ReturnType=QueueType> SR_NODISCARD SR_HTYPES_NS::Ref<ReturnType> BuildQueue(MeshDrawerPass* pDrawer);
         void RemoveQueue(RenderQueue* pQueue);
 
     private:
@@ -98,7 +98,7 @@ namespace SR_GRAPH_NS {
 
     };
 
-    template<class QueueType, class ReturnType> SR_HTYPES_NS::SharedPtr<ReturnType> RenderStrategy::BuildQueue(MeshDrawerPass* pDrawer) {
+    template<class QueueType, class ReturnType> SR_HTYPES_NS::Ref<ReturnType> RenderStrategy::BuildQueue(MeshDrawerPass* pDrawer) {
         SR_STATIC_ASSERT2((std::is_base_of_v<RenderQueue, QueueType>), "QueueType must be derived from RenderQueue");
 
         auto&& pQueue = RenderQueuePtr::MakeShared<QueueType, ReturnType>(this, pDrawer);

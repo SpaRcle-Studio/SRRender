@@ -15,11 +15,11 @@ namespace SR_ANIMATIONS_NS {
     class AnimationStateMachine;
 
     /// @abstract @dontScript
-    class SR_GRAPHICS_DLL_API AnimationState : public SR_HTYPES_NS::SharedPtr<AnimationState>, public SR_UTILS_NS::Serializable {
+    class SR_GRAPHICS_DLL_API AnimationState : public SR_HTYPES_NS::RefObject<AnimationState>, public SR_UTILS_NS::Serializable {
         SR_CLASS()
         using Transitions = SR_UTILS_NS::Vector<AnimationStateTransition::Ptr>;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<AnimationState>;
+        using Ptr = SR_HTYPES_NS::Ref<AnimationState>;
 
     public:
         AnimationState();
@@ -93,7 +93,7 @@ namespace SR_ANIMATIONS_NS {
         SR_CLASS()
         using Super = AnimationState;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<AnimationClipState>;
+        using Ptr = SR_HTYPES_NS::Ref<AnimationClipState>;
 
     public:
         ~AnimationClipState() override;
@@ -103,7 +103,7 @@ namespace SR_ANIMATIONS_NS {
 
         void Update(UpdateContext& context) override;
         void ResetState() override;
-        bool SetClip(const SR_HTYPES_NS::SharedPtr<AnimationClip>& pClip);
+        bool SetClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip);
 
         SR_NODISCARD float_t GetProgress() const noexcept override;
         SR_NODISCARD float_t GetDuration() const noexcept override { return m_duration; }
@@ -122,7 +122,7 @@ namespace SR_ANIMATIONS_NS {
         SR_UTILS_NS::Path m_animation;
 
         std::vector<ChannelUpdateContext> m_channelContexts;
-        SR_HTYPES_NS::SharedPtr<AnimationClip> m_clip;
+        SR_HTYPES_NS::Ref<AnimationClip> m_clip;
         uint32_t m_maxKeyFrame = 0;
         float_t m_duration = 0.f;
         float_t m_time = 0.f;

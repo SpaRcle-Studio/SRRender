@@ -96,7 +96,7 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    bool AnimationStateMachine::SetSimpleClip(const SR_HTYPES_NS::SharedPtr<AnimationClip>& pClip) {
+    bool AnimationStateMachine::SetSimpleClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip) {
         SR_TRACY_ZONE;
 
         m_states.resize(2);

@@ -17,9 +17,7 @@
 #include <Utils/Resources/ResourceManager.h>
 
 namespace SR_GRAPH_NS {
-    Window::Window()
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    Window::Window() { }
 
     Window::~Window() {
         SR_SAFE_DELETE_PTR(m_windowImpl);

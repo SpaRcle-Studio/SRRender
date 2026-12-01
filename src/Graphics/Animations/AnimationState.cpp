@@ -28,9 +28,7 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    AnimationState::AnimationState()
-        : SR_HTYPES_NS::SharedPtr<AnimationState>(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    AnimationState::AnimationState() { }
 
     SR_UTILS_NS::StringAtom AnimationState::GetStateName() const noexcept {
         return m_stateName.empty() ? GetDefaultStateName() : m_stateName;
@@ -56,13 +54,13 @@ namespace SR_ANIMATIONS_NS {
     }
 
     void AnimationState::OnStateRemoved(uint32_t stateIndex) {
-        std::erase_if(m_transitions, [stateIndex](const SR_HTYPES_NS::SharedPtr<AnimationStateTransition>& pTransition) {
+        std::erase_if(m_transitions, [stateIndex](const SR_HTYPES_NS::Ref<AnimationStateTransition>& pTransition) {
             return pTransition->GetTargetIndex() == static_cast<int32_t>(stateIndex);
         });
     }
 
     void AnimationState::RemoveTransition(AnimationStateTransition* pTransition) {
-        std::erase_if(m_transitions, [pTransition](const SR_HTYPES_NS::SharedPtr<AnimationStateTransition>& pT) {
+        std::erase_if(m_transitions, [pTransition](const SR_HTYPES_NS::Ref<AnimationStateTransition>& pT) {
             return pT.Get() == pTransition;
         });
     }
@@ -147,7 +145,7 @@ namespace SR_ANIMATIONS_NS {
         SetClip(nullptr);
     }
 
-    bool AnimationClipState::SetClip(const SR_HTYPES_NS::SharedPtr<AnimationClip>& pClip) {
+    bool AnimationClipState::SetClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip) {
         SR_TRACY_ZONE;
 
         if (m_clip == pClip) {

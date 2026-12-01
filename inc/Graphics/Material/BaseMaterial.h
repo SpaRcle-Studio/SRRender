@@ -26,14 +26,14 @@ namespace SR_GRAPH_NS {
     class RenderContext;
 
     /// @abstract @noCopyable @noMovable
-    class SR_GRAPHICS_DLL_API BaseMaterial : public SR_UTILS_NS::Serializable, public SR_UTILS_NS::NonCopyable, public SR_HTYPES_NS::SharedPtr<BaseMaterial> {
+    class SR_GRAPHICS_DLL_API BaseMaterial : public SR_UTILS_NS::Serializable, public SR_UTILS_NS::NonCopyable, public SR_HTYPES_NS::RefObject<BaseMaterial> {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<BaseMaterial>;
+        using Ptr = SR_HTYPES_NS::Ref<BaseMaterial>;
 
     protected:
-        using RenderContextPtr = SR_HTYPES_NS::SharedPtr<RenderContext>;
-        using ShaderPtr = SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Shader>;
+        using RenderContextPtr = SR_HTYPES_NS::Ref<RenderContext>;
+        using ShaderPtr = SR_HTYPES_NS::Ref<SR_GTYPES_NS::Shader>;
         using TexturePtr = SR_GTYPES_NS::Texture*;
 
     public:
@@ -45,7 +45,7 @@ namespace SR_GRAPH_NS {
         void SR_FASTCALL SetColor(SR_UTILS_NS::StringAtom id, const SR_MATH_NS::FColor& v) noexcept;
         void SR_FASTCALL SetFloat(SR_UTILS_NS::StringAtom id, float_t v) noexcept;
         void SR_FASTCALL SetBool(SR_UTILS_NS::StringAtom id, bool v) noexcept;
-        void SR_FASTCALL SetTexture(SR_UTILS_NS::StringAtom id, const SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Texture>& pTexture) noexcept;
+        void SR_FASTCALL SetTexture(SR_UTILS_NS::StringAtom id, const SR_HTYPES_NS::Ref<SR_GTYPES_NS::Texture>& pTexture) noexcept;
         void SR_FASTCALL SetTexture(SR_UTILS_NS::StringAtom id, SR_UTILS_NS::StringView path) noexcept;
 
         SR_NODISCARD bool IsValid() const;

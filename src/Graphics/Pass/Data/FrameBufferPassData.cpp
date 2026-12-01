@@ -107,8 +107,8 @@ namespace SR_GRAPH_NS {
         GetPipeline()->SetCurrentFrameBuffer(nullptr);
     }
 
-    const SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer>& FrameBufferPassData::GetFramebuffer() const noexcept {
-        static SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer> nullValue;
+    const SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>& FrameBufferPassData::GetFramebuffer() const noexcept {
+        static SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer> nullValue;
         auto&& pController = GetFrameBufferController();
         return pController ? pController->GetFramebuffer() : nullValue;
     }

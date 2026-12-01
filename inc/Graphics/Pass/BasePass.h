@@ -32,19 +32,19 @@ namespace SR_GRAPH_NS {
     class FrameBufferPass;
 
     /// @abstract @noCopyable @noMovable
-    class SR_GRAPHICS_DLL_API BasePass : public SR_HTYPES_NS::SharedPtr<BasePass>, public SR_UTILS_NS::Serializable {
+    class SR_GRAPHICS_DLL_API BasePass : public SR_HTYPES_NS::RefObject<BasePass>, public SR_UTILS_NS::Serializable {
         SR_CLASS()
-        using Super = SR_HTYPES_NS::SharedPtr<BasePass>;
+        using Super = SR_HTYPES_NS::RefObject<BasePass>;
     public:
-        using ShaderPtr = SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Shader>;
+        using ShaderPtr = SR_HTYPES_NS::Ref<SR_GTYPES_NS::Shader>;
         using MeshPtr = SR_GTYPES_NS::Mesh*;
         using CameraPtr = SR_GTYPES_NS::Camera*;
         using RenderContextPtr = RenderContext*;
-        using PipelinePtr = SR_HTYPES_NS::SharedPtr<Pipeline>;
-        using RenderScenePtr = SR_HTYPES_NS::SharedPtr<RenderScene>;
-        using FrameBuffers = std::vector<SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer>>;
+        using PipelinePtr = SR_HTYPES_NS::Ref<Pipeline>;
+        using RenderScenePtr = SR_HTYPES_NS::Ref<RenderScene>;
+        using FrameBuffers = std::vector<SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>>;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<BasePass>;
+        using Ptr = SR_HTYPES_NS::Ref<BasePass>;
 
     public:
         BasePass();

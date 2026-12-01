@@ -155,7 +155,7 @@ namespace SR_GRAPH_NS::Memory {
     class SR_GRAPHICS_DLL_API ShaderProgramManager : public SR_UTILS_NS::Singleton<ShaderProgramManager> {
         SR_REGISTER_SINGLETON(ShaderProgramManager)
     public:
-        using PipelinePtr = SR_HTYPES_NS::SharedPtr<Pipeline>;
+        using PipelinePtr = SR_HTYPES_NS::Ref<Pipeline>;
         using VirtualProgram = int32_t;
         using ShaderProgram = int32_t;
     private:

@@ -105,8 +105,8 @@ namespace SR_ANIMATIONS_NS {
         context.pSourceSkeletonHierarchy->Destroy();
         context.pTargetSkeletonHierarchy->Destroy();
 
-        SRAssert2(context.pSourceSkeletonHierarchy.GetPtrData()->GetStrongCount() == 1, "Source skeleton hierarchy is not destroyed!");
-        SRAssert2(context.pTargetSkeletonHierarchy.GetPtrData()->GetStrongCount() == 1, "Target skeleton hierarchy is not destroyed!");
+        SRAssert2(context.pSourceSkeletonHierarchy.GetStrongCount() == 1, "Source skeleton hierarchy is not destroyed!");
+        SRAssert2(context.pTargetSkeletonHierarchy.GetStrongCount() == 1, "Target skeleton hierarchy is not destroyed!");
 
         return result;
     }

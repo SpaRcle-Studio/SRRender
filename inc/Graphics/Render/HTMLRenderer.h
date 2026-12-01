@@ -33,7 +33,7 @@ namespace SR_GRAPH_NS {
             SR_GRAPH_NS::TextBuilder* pTextBuilderRef;
         };
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<HTMLRenderContainer>;
+        using Ptr = SR_HTYPES_NS::Ref<HTMLRenderContainer>;
 
     public:
         HTMLRenderContainer();

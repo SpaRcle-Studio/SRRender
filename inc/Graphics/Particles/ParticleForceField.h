@@ -24,7 +24,7 @@ namespace SR_GRAPH_NS {
     class SR_GRAPHICS_DLL_API ParticleForceField : public SR_UTILS_NS::Component {
         SR_CLASS()
         using Super = SR_UTILS_NS::Component;
-        using RenderScenePtr = SR_HTYPES_NS::SharedPtr<RenderScene>;
+        using RenderScenePtr = SR_HTYPES_NS::Ref<RenderScene>;
     public:
         SR_NODISCARD bool ExecuteInEditMode() const override { return true; }
         SR_NODISCARD bool IsUpdatable() const noexcept override { return false; }

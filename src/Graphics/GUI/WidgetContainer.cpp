@@ -9,9 +9,7 @@
 #include <Codegen/WidgetContainer.generated.hpp>
 
 namespace SR_GRAPH_GUI_NS {
-    WidgetContainerElement::WidgetContainerElement()
-        : SR_HTYPES_NS::SharedPtr<WidgetContainerElement>(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    WidgetContainerElement::WidgetContainerElement() { }
 
     void WidgetContainerElement::Draw() {
         const bool isActive = m_isActive && m_isActive();

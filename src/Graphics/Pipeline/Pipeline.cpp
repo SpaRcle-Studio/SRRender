@@ -25,8 +25,7 @@
 
 namespace SR_GRAPH_NS {
     Pipeline::Pipeline(const RenderContextPtr& pContext)
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Manually)
-        , m_renderContext(pContext)
+        : m_renderContext(pContext)
     {
         m_uboManager = &Memory::UBOManager::Instance();
         m_descriptorManager = &DescriptorManager::Instance();
@@ -58,7 +57,7 @@ namespace SR_GRAPH_NS {
         }
     }
 
-    uint64_t Pipeline::RequestFrameCapture(const SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer>& pFramebuffer, uint32_t width, uint32_t height) {
+    uint64_t Pipeline::RequestFrameCapture(const SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>& pFramebuffer, uint32_t width, uint32_t height) {
         if (!width || !height) {
             return SR_ID_INVALID;
         }
@@ -291,9 +290,9 @@ namespace SR_GRAPH_NS {
 
     void Pipeline::DestroyOverlay() {
         for (auto&& [type, pOverlay] : m_overlays) {
-            pOverlay.AutoFree([](Overlay* pData, SR_HTYPES_NS::SharedPtrDynamicData* pControl) {
+            pOverlay.AutoFree([](Overlay* pData, SR_HTYPES_NS::RefControlBlock* pControl) {
                 pData->Destroy();
-                pControl->deleter(static_cast<void*>(pData));
+                pControl->DeleteObject();
             });
         }
 
@@ -408,11 +407,11 @@ namespace SR_GRAPH_NS {
         return true;
     }
 
-    const SR_HTYPES_NS::SharedPtr<Overlay>& Pipeline::GetOverlay(OverlayType overlayType) const {
+    const SR_HTYPES_NS::Ref<Overlay>& Pipeline::GetOverlay(OverlayType overlayType) const {
         SR_TRACY_ZONE;
         auto&& pIt = m_overlays.find(overlayType);
         if (pIt == m_overlays.end() || !pIt->second) {
-            static SR_HTYPES_NS::SharedPtr<Overlay> pEmpty;
+            static SR_HTYPES_NS::Ref<Overlay> pEmpty;
             return pEmpty;
         }
         return pIt->second;

@@ -16,7 +16,7 @@ namespace SR_GRAPH_NS {
         SR_CLASS()
         using Super = BaseMaterial;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<Material>;
+        using Ptr = SR_HTYPES_NS::Ref<Material>;
 
     public:
         Material();

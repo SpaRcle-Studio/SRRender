@@ -8,7 +8,7 @@
 #include <Graphics/stdInclude.h>
 
 #include <Utils/Common/PassKey.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_GRAPH_NS {
     class RenderContext;
@@ -20,7 +20,7 @@ namespace SR_GRAPH_NS::Memory {
     class IGraphicsResource {
     public:
         using RenderContextPtr = RenderContext*;
-        using PipelinePtr = SR_HTYPES_NS::SharedPtr<Pipeline>;
+        using PipelinePtr = SR_HTYPES_NS::Ref<Pipeline>;
     protected:
         IGraphicsResource() = default;
         virtual ~IGraphicsResource();

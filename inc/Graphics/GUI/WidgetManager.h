@@ -8,7 +8,7 @@
 #include <Graphics/macros.h>
 
 #include <Utils/Types/Thread.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/Input/InputHandler.h>
 #include <Utils/Input/InputSystem.h>
 
@@ -27,10 +27,10 @@ namespace SR_GRAPH_NS::GUI {
     typedef SR_HTYPES_NS::FlatHashMap<void*, Widget*> ViewportsTable;
 
     class SR_GRAPHICS_DLL_API WidgetManager : public SR_UTILS_NS::NonCopyable, public SR_UTILS_NS::InputHandler {
-        using RenderScenePtr = SR_HTYPES_NS::SharedPtr<RenderScene>;
+        using RenderScenePtr = SR_HTYPES_NS::Ref<RenderScene>;
         using ContextPtr = RenderContext*;
-        using ScenePtr = SR_HTYPES_NS::SharedPtr<SR_WORLD_NS::Scene>;
-        using WidgetPtr = SR_HTYPES_NS::SharedPtr<SR_GRAPH_GUI_NS::Widget>;
+        using ScenePtr = SR_HTYPES_NS::Ref<SR_WORLD_NS::Scene>;
+        using WidgetPtr = SR_HTYPES_NS::Ref<SR_GRAPH_GUI_NS::Widget>;
         using Widgets = SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, WidgetPtr>;
     public:
         WidgetManager();
@@ -48,7 +48,7 @@ namespace SR_GRAPH_NS::GUI {
 
         SR_NODISCARD WidgetPtr GetWidget(SR_UTILS_NS::StringAtom name) const;
 
-        template<typename T> SR_HTYPES_NS::SharedPtr<T> GetWidget() {
+        template<typename T> SR_HTYPES_NS::Ref<T> GetWidget() {
             SR_UTILS_NS::StringAtom widgetName = T::GetMetaStatic()->GetFactoryName();
             if (auto&& pWidget = GetWidget(widgetName)) {
                 return pWidget.StaticCast<T>();
@@ -56,7 +56,7 @@ namespace SR_GRAPH_NS::GUI {
             return nullptr;
         }
 
-        template<typename T> SR_HTYPES_NS::SharedPtr<T> OpenWidget() {
+        template<typename T> SR_HTYPES_NS::Ref<T> OpenWidget() {
             if (auto&& pWidget = GetWidget<T>()) {
                 pWidget->Open();
                 return pWidget;

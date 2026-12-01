@@ -16,7 +16,7 @@ namespace SR_GRAPH_NS {
         using Super = BasePass;
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<SkyboxPass>;
+        using Ptr = SR_HTYPES_NS::Ref<SkyboxPass>;
 
     public:
         ~SkyboxPass() override;
@@ -35,7 +35,7 @@ namespace SR_GRAPH_NS {
         bool UpdateParams();
 
     private:
-        SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Skybox> m_skybox;
+        SR_HTYPES_NS::Ref<SR_GTYPES_NS::Skybox> m_skybox;
         bool m_isRendered = false;
         bool m_isSkyboxDirty = true;
         bool m_isShaderDirty = true;

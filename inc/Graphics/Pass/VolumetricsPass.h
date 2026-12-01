@@ -16,7 +16,7 @@ namespace SR_GRAPH_NS {
         SR_CLASS()
         using Super = PostProcessPass;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<VolumetricsPass>;
+        using Ptr = SR_HTYPES_NS::Ref<VolumetricsPass>;
 
     public:
         bool Init() override;

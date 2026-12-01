@@ -18,9 +18,9 @@ namespace SR_GRAPH_NS {
     class SR_GRAPHICS_DLL_API AutoExposurePass : public BasePass {
         SR_CLASS()
         using Super = BasePass;
-        using ShaderPtr = SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Shader>;
+        using ShaderPtr = SR_HTYPES_NS::Ref<SR_GTYPES_NS::Shader>;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<AutoExposurePass>;
+        using Ptr = SR_HTYPES_NS::Ref<AutoExposurePass>;
 
     public:
         bool Init() override;

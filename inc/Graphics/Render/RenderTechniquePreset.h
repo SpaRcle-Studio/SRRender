@@ -12,14 +12,12 @@ namespace SR_GRAPH_NS {
     class FileRenderTechniquePresetResource;
 
     /// @abstract @dontScript
-    class RenderTechniqueLayerBase : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::SharedPtr<RenderTechniqueLayerBase> {
+    class RenderTechniqueLayerBase : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::RefObject<RenderTechniqueLayerBase> {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<RenderTechniqueLayerBase>;
+        using Ptr = SR_HTYPES_NS::Ref<RenderTechniqueLayerBase>;
 
-        RenderTechniqueLayerBase()
-            : Ptr(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        { }
+        RenderTechniqueLayerBase() { }
 
         SR_NODISCARD SR_UTILS_NS::StringAtom GetLayerName() const noexcept { return layer; }
 
@@ -32,16 +30,14 @@ namespace SR_GRAPH_NS {
     };
 
     /// @abstract @dontScript
-    class RenderTechniquePresetIntegrationBase : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::SharedPtr<RenderTechniquePresetIntegrationBase> {
+    class RenderTechniquePresetIntegrationBase : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::RefObject<RenderTechniquePresetIntegrationBase> {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<RenderTechniquePresetIntegrationBase>;
+        using Ptr = SR_HTYPES_NS::Ref<RenderTechniquePresetIntegrationBase>;
         using Params = RenderTechniqueLoadParams;
         using Technique = FileRenderTechniquePresetResource;
 
-        RenderTechniquePresetIntegrationBase()
-            : Ptr(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        { }
+        RenderTechniquePresetIntegrationBase() { }
     public:
         virtual void Integrate(const Technique& technique, const Params& params) const { }
 
@@ -233,7 +229,7 @@ namespace SR_GRAPH_NS {
     class FileRenderTechniquePresetResource : public IFileRenderTechniqueResource {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<FileRenderTechniquePresetResource>;
+        using Ptr = SR_HTYPES_NS::Ref<FileRenderTechniquePresetResource>;
         using Params = RenderTechniqueLoadParams;
 
     public:
@@ -243,7 +239,7 @@ namespace SR_GRAPH_NS {
         const RenderTechniqueData& GetData(const Params& params) const noexcept override;
         RenderTechniqueData& GetInternalData() const noexcept { return m_data; }
 
-        template<typename T> SR_NODISCARD SR_HTYPES_NS::SharedPtr<T> FindIntegration() const noexcept {
+        template<typename T> SR_NODISCARD SR_HTYPES_NS::Ref<T> FindIntegration() const noexcept {
             for (auto&& pIntegration : m_integrations) {
                 if (pIntegration && pIntegration->GetMeta() == T::GetMetaStatic()) {
                     return SR_UTILS_NS::StaticPointerCast<T>(pIntegration);

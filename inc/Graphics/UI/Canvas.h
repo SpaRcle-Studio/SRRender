@@ -81,7 +81,7 @@ namespace SR_GRAPH_UI_NS {
         mutable SR_UTILS_NS::PointerSpace m_pointerSpace = SR_UTILS_NS::PointerSpace::Screen;
         mutable SR_MATH_NS::FVector2 m_pointerPosition;
         mutable SR_MATH_NS::FVector2 m_pointerCanvasPosition;
-        SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Camera> m_camera;
+        SR_HTYPES_NS::Ref<SR_GTYPES_NS::Camera> m_camera;
         SR_MATH_NS::FRect m_viewportRect;
         SR_MATH_NS::IVector2 m_inputClientOrigin;
         bool m_inputWindowAvailable = false;
@@ -93,7 +93,7 @@ namespace SR_GRAPH_UI_NS {
         SR_MATH_NS::UVector2 m_size;
         /// @property @readOnly @dontSave
         SR_MATH_NS::UVector2 m_previewViewportSize;
-        SR_HTYPES_NS::SharedPtr<RenderScene> m_renderScene;
+        SR_HTYPES_NS::Ref<RenderScene> m_renderScene;
 
     };
 

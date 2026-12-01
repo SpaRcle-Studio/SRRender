@@ -36,10 +36,10 @@ namespace SR_GTYPES_NS {
         void FreeVideoMemory() override;
 
     private:
-        mutable SR_HTYPES_NS::SharedPtr<RenderScene> m_renderScene;
+        mutable SR_HTYPES_NS::Ref<RenderScene> m_renderScene;
 
     private:
-        SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Skybox> m_skybox;
+        SR_HTYPES_NS::Ref<SR_GTYPES_NS::Skybox> m_skybox;
         bool m_isRendered = false;
         bool m_isSkyboxDirty = true;
 

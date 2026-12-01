@@ -15,7 +15,7 @@ namespace SR_GRAPH_NS {
         SR_CLASS()
         using Super = MeshDrawerPass;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<CascadedShadowMapPass>;
+        using Ptr = SR_HTYPES_NS::Ref<CascadedShadowMapPass>;
 
     public:
         SR_NODISCARD const std::vector<SR_MATH_NS::Matrix4x4>& GetCascadeMatrices() const { return m_cascadeMatrices; }

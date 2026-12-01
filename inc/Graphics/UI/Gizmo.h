@@ -145,13 +145,13 @@ namespace SR_GRAPH_UI_NS {
         bool BeginBoundsDrag(const SR_MATH_NS::FPoint& mousePos);
         void ProcessBounds(const SR_MATH_NS::FPoint& mousePos);
 
-        SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Mesh> CreateBoundsMesh(const GameObjectPtr& pGameObject, const SR_MATH_NS::FColor& color);
+        SR_HTYPES_NS::Ref<SR_GTYPES_NS::Mesh> CreateBoundsMesh(const GameObjectPtr& pGameObject, const SR_MATH_NS::FColor& color);
         SR_NODISCARD static uint8_t GetBoundsAxisIndex(GizmoOperation operation);
 
     private:
         struct MeshInfo {
-            SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Mesh> pVisual;
-            SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Mesh> pSelection;
+            SR_HTYPES_NS::Ref<SR_GTYPES_NS::Mesh> pVisual;
+            SR_HTYPES_NS::Ref<SR_GTYPES_NS::Mesh> pSelection;
             bool isHovered = false;
         };
         SR_UTILS_NS::Map<GizmoOperation, MeshInfo> m_meshes;
@@ -184,7 +184,7 @@ namespace SR_GRAPH_UI_NS {
 
         SR_MATH_NS::Unit m_rotationAngleOrigin = 0.f;
 
-        SR_UTILS_NS::Vector<SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Mesh>> m_boundsEdges;
+        SR_UTILS_NS::Vector<SR_HTYPES_NS::Ref<SR_GTYPES_NS::Mesh>> m_boundsEdges;
         SR_MATH_NS::AABB m_boundsDragStart;
         SR_MATH_NS::FVector4 m_boundsDragPlane;
         SR_MATH_NS::FVector3 m_boundsDragOrigin;

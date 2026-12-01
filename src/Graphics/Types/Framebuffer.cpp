@@ -7,9 +7,7 @@
 #include <Graphics/Pipeline/Pipeline.h>
 
 namespace SR_GTYPES_NS {
-    Framebuffer::Framebuffer()
-        : SR_HTYPES_NS::SharedPtr<Framebuffer>(this, SR_UTILS_NS::SharedPtrPolicy::Manually)
-    { }
+    Framebuffer::Framebuffer() { }
 
     Framebuffer::~Framebuffer() {
         for (auto&& frameBuffer : m_frameBuffer) {
@@ -35,7 +33,7 @@ namespace SR_GTYPES_NS {
         m_isDead = true;
 
         if (!IsGraphicsResourceRegistered()) {
-            AutoFree();
+            GetThis().AutoFree();
             return;
         }
     }

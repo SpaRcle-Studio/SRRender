@@ -31,7 +31,7 @@ namespace SR_GRAPH_NS {
         FrameBufferPassData();
 
     public:
-        SR_NODISCARD const SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer>& GetFramebuffer() const noexcept;
+        SR_NODISCARD const SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>& GetFramebuffer() const noexcept;
         SR_NODISCARD bool IsFrameBufferRendered() const noexcept { return m_isFrameBufferRendered; }
         SR_NODISCARD const ClearColors& GetClearColors() const noexcept { return m_clearColors; }
         SR_NODISCARD ClearColors& GetClearColors() noexcept { return m_clearColors; }

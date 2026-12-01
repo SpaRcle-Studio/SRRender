@@ -9,7 +9,7 @@
 #include <Graphics/Utils/Frustum.h>
 #include <Graphics/Loaders/SRSL.h>
 
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/Types/SortedVector.h>
 #include <Utils/Types/FastMemoryArray.h>
 
@@ -30,9 +30,9 @@ namespace SR_GRAPH_NS {
 
     struct RenderQueueInfo;
 
-    class SR_GRAPHICS_DLL_API RenderQueue : public SR_HTYPES_NS::SharedPtr<RenderQueue> {
-        using Super = SR_HTYPES_NS::SharedPtr<RenderQueue>;
-        using ShaderPtr = SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Shader>;
+    class SR_GRAPHICS_DLL_API RenderQueue : public SR_HTYPES_NS::RefObject<RenderQueue, SR_UTILS_NS::RefOwnership::External> {
+        using Super = SR_HTYPES_NS::RefObject<RenderQueue, SR_UTILS_NS::RefOwnership::External>;
+        using ShaderPtr = SR_HTYPES_NS::Ref<SR_GTYPES_NS::Shader>;
         using VBO = uint32_t;
         using Layer = SR_UTILS_NS::StringAtom;
 

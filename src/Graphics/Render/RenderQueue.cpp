@@ -19,8 +19,7 @@
 
 namespace SR_GRAPH_NS {
     RenderQueue::RenderQueue(RenderStrategy* pStrategy, MeshDrawerPass* pDrawer)
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Manually)
-        , m_uboManager(Memory::UBOManager::Instance())
+        : m_uboManager(Memory::UBOManager::Instance())
         , m_meshDrawerPass(pDrawer)
         , m_renderStrategy(pStrategy)
     {

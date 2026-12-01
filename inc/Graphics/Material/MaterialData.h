@@ -104,7 +104,7 @@ namespace SR_GRAPH_NS {
         using Super = SR_UTILS_NS::AssetData;
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<MaterialData>;
+        using Ptr = SR_HTYPES_NS::Ref<MaterialData>;
 
         SR_INLINE_STATIC const SR_UTILS_NS::StringAtom PROPERTY_CHANGED_EVENT = "PropertyChanged";
         SR_INLINE_STATIC const SR_UTILS_NS::StringAtom SHADER_CHANGED_EVENT = "ShaderChanged";

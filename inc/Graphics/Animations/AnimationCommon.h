@@ -10,7 +10,7 @@
 #include <ImmediateGUI/GUI/ImmediateGUI.h>
 
 #include <Utils/Types/Time.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/Types/Optional.h>
 #include <Utils/Common/Enumerations.h>
 #include <Utils/Math/Vector3.h>
@@ -97,7 +97,7 @@ namespace SR_ANIMATIONS_NS {
     };
 
     /// @noCopyable @noMovable @dontScript
-    class IAnimationDataSet : public SR_HTYPES_NS::SharedPtr<IAnimationDataSet>, public SR_UTILS_NS::Serializable, public SR_UTILS_NS::NonCopyable {
+    class IAnimationDataSet : public SR_HTYPES_NS::RefObject<IAnimationDataSet>, public SR_UTILS_NS::Serializable, public SR_UTILS_NS::NonCopyable {
         SR_CLASS()
     public:
         IAnimationDataSet();

@@ -55,9 +55,7 @@ namespace SR_GRAPH_NS {
         return result;
     }
 
-    TextureData::TextureData()
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    TextureData::TextureData() { }
 
     TextureData::~TextureData() {
         if (m_deleter) {

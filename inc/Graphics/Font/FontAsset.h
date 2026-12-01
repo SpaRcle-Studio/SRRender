@@ -42,7 +42,7 @@ namespace SR_GRAPH_NS {
         /// Разрешение генерации atlas (pixels per em baseline); масштаб экранного размера: fontSize / GetSamplingPointSize().
         SR_NODISCARD float_t GetSamplingPointSize() const noexcept { return m_samplingPointSize; }
 
-        SR_NODISCARD const SR_HTYPES_NS::SharedPtr<TextureData>& GetAtlasTexture(GlyphRenderType type, uint16_t page) const;
+        SR_NODISCARD const SR_HTYPES_NS::Ref<TextureData>& GetAtlasTexture(GlyphRenderType type, uint16_t page) const;
         SR_NODISCARD bool IsAtlasPageDirty(GlyphRenderType type, uint16_t page) const;
         SR_NODISCARD float GetKerning(GlyphKey left, GlyphKey right) const;
         SR_NODISCARD float_t GetFontAscender() const noexcept { return m_ascender; }
@@ -96,7 +96,7 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::Vector<GlyphKey> m_dirtyGlyphs;
         uint16_t m_fontId = 0;
         SR_HTYPES_NS::FlatHashMap<GlyphKey, FontDetails::Glyph> m_glyphs;
-        SR_HTYPES_NS::SharedPtr<FontAtlas> m_atlases[SR_UTILS_NS::EnumTraits<GlyphRenderType>::NumItems];
+        SR_HTYPES_NS::Ref<FontAtlas> m_atlases[SR_UTILS_NS::EnumTraits<GlyphRenderType>::NumItems];
 
     };
 }

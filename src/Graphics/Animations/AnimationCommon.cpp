@@ -7,9 +7,7 @@
 #include <Codegen/AnimationCommon.generated.hpp>
 
 namespace SR_ANIMATIONS_NS {
-    IAnimationDataSet::IAnimationDataSet()
-        : SR_HTYPES_NS::SharedPtr<IAnimationDataSet>(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-    { }
+    IAnimationDataSet::IAnimationDataSet() { }
 
     SR_UTILS_NS::Optional<bool> IAnimationDataSet::GetBool(const SR_UTILS_NS::StringAtom& name) const { /** NOLINT */
         if (auto&& pIt = m_boolTable.find(name); pIt != m_boolTable.end()) {

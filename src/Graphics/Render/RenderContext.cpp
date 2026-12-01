@@ -38,7 +38,7 @@
 #include <Utils/Platform/Platform.h>
 
 #ifdef SR_ENGINE_USE_MODULAR_BUILD
-    template class SR_GRAPHICS_DLL_API SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::RenderContext>;
+    template class SR_GRAPHICS_DLL_API SR_HTYPES_NS::Ref<SR_GRAPH_NS::RenderContext>;
 #endif
 
 namespace SR_GRAPH_NS {
@@ -47,9 +47,9 @@ namespace SR_GRAPH_NS {
 
         bool dirty = false;
 
-        if constexpr (std::is_same_v<T, std::vector<SR_HTYPES_NS::SharedPtr<IRenderTechnique>>>) {
+        if constexpr (std::is_same_v<T, std::vector<SR_HTYPES_NS::Ref<IRenderTechnique>>>) {
             for (auto&& pIt = std::begin(resourceList); pIt != std::end(resourceList); ) {
-                SR_HTYPES_NS::SharedPtr<IRenderTechnique> pRenderTechnique = *pIt;
+                SR_HTYPES_NS::Ref<IRenderTechnique> pRenderTechnique = *pIt;
 
                 if (!pRenderTechnique) {
                     SRHalt("Render technique is nullptr!");
@@ -69,9 +69,9 @@ namespace SR_GRAPH_NS {
                 }
             }
         }
-        else if constexpr (std::is_same_v<T, std::vector<SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer>>>) {
+        else if constexpr (std::is_same_v<T, std::vector<SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>>>) {
             for (auto&& pIt = std::begin(resourceList); pIt != std::end(resourceList); ) {
-                SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer> pFramebuffer = *pIt;
+                SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer> pFramebuffer = *pIt;
 
                 if (!pFramebuffer) {
                     SRHalt("Framebuffer is nullptr!");
@@ -126,9 +126,7 @@ namespace SR_GRAPH_NS {
         return dirty;
     }
 
-    RenderContext::RenderContext()
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Manually)
-    { }
+    RenderContext::RenderContext() { }
 
     bool RenderContext::Update() noexcept {
         SR_TRACY_ZONE;
@@ -583,7 +581,7 @@ namespace SR_GRAPH_NS {
         return m_shaders;
     }
 
-    const std::vector<SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Framebuffer>>& RenderContext::GetFramebuffers() const noexcept {
+    const std::vector<SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>>& RenderContext::GetFramebuffers() const noexcept {
         return m_framebuffers;
     }
 

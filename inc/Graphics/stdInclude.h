@@ -18,7 +18,7 @@ namespace SR_GRAPH_NS {
 #if defined(SR_ENGINE_USE_MODULAR_BUILD) && !defined(SR_ENGINE_CODEGEN_CLANG_PARSE_MODE)
 #if !defined(SR_GRAPHICS_DLL_EXPORTS) || defined(SR_LINUX)
 namespace SR_HTYPES_NS {
-    extern template class SR_GRAPHICS_DLL_API SharedPtr<SR_GRAPH_NS::RenderContext>;
+    extern template class SR_GRAPHICS_DLL_API Ref<SR_GRAPH_NS::RenderContext>;
 }
 #endif
 #endif

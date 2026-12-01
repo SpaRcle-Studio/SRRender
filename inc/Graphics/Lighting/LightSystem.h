@@ -8,7 +8,7 @@
 #include <Graphics/Lighting/LightType.h>
 
 #include <Utils/Math/Vector3.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 #include <Enum/LightType.hpp>
 
@@ -23,7 +23,7 @@ namespace SR_GRAPH_NS {
     class LightSystem : SR_UTILS_NS::NonCopyable {
         using Super = SR_UTILS_NS::NonCopyable;
     public:
-        using RenderScenePtr = SR_HTYPES_NS::SharedPtr<SR_GRAPH_NS::RenderScene>;
+        using RenderScenePtr = SR_HTYPES_NS::Ref<SR_GRAPH_NS::RenderScene>;
 
         explicit LightSystem(RenderScenePtr pRenderScene);
         ~LightSystem() override;

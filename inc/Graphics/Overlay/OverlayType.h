@@ -7,7 +7,7 @@
 
 #include <Graphics/macros.h>
 
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/Common/Enumerations.h>
 
 namespace SR_GRAPH_NS {

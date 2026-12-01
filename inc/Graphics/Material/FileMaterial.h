@@ -15,7 +15,7 @@ namespace SR_GRAPH_NS {
         SR_CLASS()
         using Super = SR_UTILS_NS::DataAsset;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<FileMaterialResource>;
+        using Ptr = SR_HTYPES_NS::Ref<FileMaterialResource>;
 
     public:
         FileMaterialResource();
@@ -32,7 +32,7 @@ namespace SR_GRAPH_NS {
         using Super = BaseMaterial;
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<FileMaterial>;
+        using Ptr = SR_HTYPES_NS::Ref<FileMaterial>;
 
     public:
         SR_NODISCARD MaterialType GetMaterialType() const noexcept override { return MaterialType::File; }

@@ -7,7 +7,7 @@
 
 #include <Graphics/Memory/SSBOUsage.h>
 
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_GRAPH_NS {
     class RenderContext;
@@ -71,8 +71,8 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD int32_t GetSSBO() const noexcept;
         SR_NODISCARD uint32_t GetCounter() const;
         SR_NODISCARD void* GetMappedData() const;
-        SR_NODISCARD const SR_HTYPES_NS::SharedPtr<RenderContext>& GetRenderContext() const noexcept;
-        SR_NODISCARD const SR_HTYPES_NS::SharedPtr<Pipeline>& GetPipeline() const noexcept;
+        SR_NODISCARD const SR_HTYPES_NS::Ref<RenderContext>& GetRenderContext() const noexcept;
+        SR_NODISCARD const SR_HTYPES_NS::Ref<Pipeline>& GetPipeline() const noexcept;
 
     private:
         bool ReAllocate();
@@ -88,8 +88,8 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::StringAtom m_name;
         SSBOUsage m_usage = SSBOUsage::Auto;
         SSBOFlags m_flags = SSBOFlags::None;
-        mutable SR_HTYPES_NS::SharedPtr<Pipeline> m_pipeline;
-        mutable SR_HTYPES_NS::SharedPtr<RenderContext> m_renderContext;
+        mutable SR_HTYPES_NS::Ref<Pipeline> m_pipeline;
+        mutable SR_HTYPES_NS::Ref<RenderContext> m_renderContext;
 
     };
 }

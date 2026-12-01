@@ -6,7 +6,6 @@
 
 namespace SR_GRAPH_NS {
     Overlay::Overlay(Overlay::PipelinePtr pPipeline)
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Manually)
-        , m_pipeline(std::move(pPipeline))
+        : m_pipeline(std::move(pPipeline))
     { }
 }

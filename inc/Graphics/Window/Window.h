@@ -12,7 +12,7 @@
 #include <Utils/Types/Function.h>
 #include <Utils/Math/Vector2.h>
 #include <Utils/Math/Rect.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_GRAPH_NS {
     namespace GUI {
@@ -23,16 +23,16 @@ namespace SR_GRAPH_NS {
     class RenderContext;
     class BasicWindowImpl;
 
-    class SR_GRAPHICS_DLL_API Window : public SR_HTYPES_NS::SharedPtr<Window> {
+    class SR_GRAPHICS_DLL_API Window : public SR_HTYPES_NS::RefObject<Window> {
     public:
-        using Super = SR_HTYPES_NS::SharedPtr<Window>;
-        using Ptr = SR_HTYPES_NS::SharedPtr<Window>;
+        using Super = SR_HTYPES_NS::RefObject<Window>;
+        using Ptr = SR_HTYPES_NS::Ref<Window>;
         using WindowHandle = void*;
         using ScrollCallback = SR_HTYPES_NS::Function<void(double_t xOffset, double_t yOffset)>;
         using FocusCallback = SR_HTYPES_NS::Function<void(bool)>;
         using DrawCallback = SR_HTYPES_NS::Function<void(void)>;
         using CloseCallback = SR_HTYPES_NS::Function<void(void)>;
-        using RenderContextPtr = SR_HTYPES_NS::SharedPtr<RenderContext>;
+        using RenderContextPtr = SR_HTYPES_NS::Ref<RenderContext>;
         using ResizeCallback = SR_HTYPES_NS::Function<void(const SR_MATH_NS::UVector2&)>;
     public:
         Window();

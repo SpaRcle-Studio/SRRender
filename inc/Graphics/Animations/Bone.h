@@ -14,13 +14,11 @@ namespace SR_ANIMATIONS_NS {
     class Skeleton;
     class BoneComponent;
 
-    class SR_GRAPHICS_DLL_API Bone final : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::SharedPtr<Bone> {
+    class SR_GRAPHICS_DLL_API Bone final : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::RefObject<Bone> {
         SR_CLASS()
-        using GameObjectPtr = SR_HTYPES_NS::SharedPtr<SR_UTILS_NS::GameObject>;
+        using GameObjectPtr = SR_HTYPES_NS::Ref<SR_UTILS_NS::GameObject>;
     public:
-        Bone()
-            : SR_HTYPES_NS::SharedPtr<Bone>(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        { }
+        Bone() { }
 
         bool Initialize();
         void InitTreeIfNeed();

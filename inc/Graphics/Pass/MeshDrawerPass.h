@@ -64,8 +64,8 @@ namespace SR_GRAPH_NS {
         SR_CLASS()
         using Super = BasePass;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<MeshDrawerPass>;
-        using RenderQueuePtr = SR_HTYPES_NS::SharedPtr<RenderQueue>;
+        using Ptr = SR_HTYPES_NS::Ref<MeshDrawerPass>;
+        using RenderQueuePtr = SR_HTYPES_NS::Ref<RenderQueue>;
 
     public:
         MeshDrawerPass();

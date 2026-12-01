@@ -28,7 +28,7 @@ namespace SR_GTYPES_NS {
         friend class TextureImpl;
         friend class ::SR_GRAPH_NS::TextureLoader;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<Texture>;
+        using Ptr = SR_HTYPES_NS::Ref<Texture>;
 
     public:
         Texture();
@@ -66,10 +66,10 @@ namespace SR_GTYPES_NS {
         bool Calculate();
         void FreeTextureData();
         void SetImageMetaInfoInternal(const ImageMetaInfo& meta);
-        void OnAsyncLoaded(SR_HTYPES_NS::SharedPtr<TextureData>&& pTextureData);
+        void OnAsyncLoaded(SR_HTYPES_NS::Ref<TextureData>&& pTextureData);
 
     private:
-        SR_HTYPES_NS::SharedPtr<TextureData> m_textureData;
+        SR_HTYPES_NS::Ref<TextureData> m_textureData;
 
         SR_UTILS_NS::RawPointerHolder<TextureImpl> m_impl;
         int32_t m_id = SR_ID_INVALID;

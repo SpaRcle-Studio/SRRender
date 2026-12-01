@@ -8,7 +8,7 @@
 #include <Graphics/stdInclude.h>
 
 #include <Utils/Common/Singleton.h>
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 
 namespace SR_GRAPH_NS {
     class Window;
@@ -25,8 +25,8 @@ namespace SR_GRAPH_NS::Memory {
         SR_REGISTER_SINGLETON(CameraManager)
         friend class SR_GTYPES_NS::Camera;
         using CameraPtr = Types::Camera*;
-        using RenderScenePtr = SR_HTYPES_NS::SharedPtr<RenderScene>;
-        using PipelinePtr = SR_HTYPES_NS::SharedPtr<Pipeline>;
+        using RenderScenePtr = SR_HTYPES_NS::Ref<RenderScene>;
+        using PipelinePtr = SR_HTYPES_NS::Ref<Pipeline>;
 
         struct CameraInfo {
             bool destroyed = false;

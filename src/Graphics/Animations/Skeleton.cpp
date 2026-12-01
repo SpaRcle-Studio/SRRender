@@ -378,7 +378,7 @@ namespace SR_ANIMATIONS_NS {
         });
     }
 
-    SR_HTYPES_NS::SharedPtr<Bone>& Skeleton::GetRootBone() noexcept {
+    SR_HTYPES_NS::Ref<Bone>& Skeleton::GetRootBone() noexcept {
         if (auto&& pParent = m_parent.Get()) {
             return pParent->GetRootBone();
         }

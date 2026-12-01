@@ -25,11 +25,11 @@ namespace SR_GTYPES_NS {
     /**
      * \Usage Bing -> BeginRenderBuffer -> BeginRender -> EndRender -> EndRenderBuffer
      * */
-    class SR_GRAPHICS_DLL_API Framebuffer : public Memory::IGraphicsResource, public SR_HTYPES_NS::SharedPtr<Framebuffer> {
+    class SR_GRAPHICS_DLL_API Framebuffer : public Memory::IGraphicsResource, public SR_HTYPES_NS::RefObject<Framebuffer, SR_UTILS_NS::RefOwnership::External> {
     public:
         using ClearColors = SR_UTILS_NS::Vector<SR_MATH_NS::FColor>;
-        using PipelinePtr = SR_HTYPES_NS::SharedPtr<Pipeline>;
-        using Ptr = SR_HTYPES_NS::SharedPtr<Framebuffer>;
+        using PipelinePtr = SR_HTYPES_NS::Ref<Pipeline>;
+        using Ptr = SR_HTYPES_NS::Ref<Framebuffer>;
 
     public:
         Framebuffer();

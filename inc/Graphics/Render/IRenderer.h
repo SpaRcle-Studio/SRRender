@@ -7,21 +7,20 @@
 
 #include <Graphics/macros.h>
 
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/TypeTraits/SRClass.h>
 
 namespace SR_GRAPH_NS {
     class RenderScene;
 
     /// @noCopyable @noMovable
-    class SR_GRAPHICS_DLL_API IRenderer : public SR_UTILS_NS::SRClass, public SR_HTYPES_NS::SharedPtr<IRenderer> {
+    class SR_GRAPHICS_DLL_API IRenderer : public SR_UTILS_NS::SRClass, public SR_HTYPES_NS::RefObject<IRenderer, SR_UTILS_NS::RefOwnership::External> {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<IRenderer>;
+        using Ptr = SR_HTYPES_NS::Ref<IRenderer>;
 
         explicit IRenderer()
             : SR_UTILS_NS::SRClass()
-            , SR_HTYPES_NS::SharedPtr<IRenderer>(this, SR_UTILS_NS::SharedPtrPolicy::Manually)
         { }
 
     public:

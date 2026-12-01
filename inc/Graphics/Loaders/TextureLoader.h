@@ -7,7 +7,7 @@
 
 #include <Graphics/Utils/ImageMetaInfo.h>
 
-#include <Utils/Types/SharedPtr.h>
+#include <Utils/Types/RefObject.h>
 #include <Utils/Types/Function.h>
 #include <Utils/FileSystem/Path.h>
 
@@ -20,8 +20,8 @@ namespace SR_GRAPH_NS {
         bool sixteenBit = false;
     };
 
-    class TextureData : public SR_HTYPES_NS::SharedPtr<TextureData>, SR_UTILS_NS::NonCopyable {
-        using Super = SR_HTYPES_NS::SharedPtr<TextureData>;
+    class TextureData : public SR_HTYPES_NS::RefObject<TextureData>, SR_UTILS_NS::NonCopyable {
+        using Super = SR_HTYPES_NS::RefObject<TextureData>;
         using DeleterFn = SR_HTYPES_NS::Function<void(uint8_t*)>;
     private:
         TextureData();

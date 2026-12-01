@@ -14,7 +14,7 @@ namespace SR_GTYPES_NS {
         using Super = IndexedMesh;
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<ProceduralMesh>;
+        using Ptr = SR_HTYPES_NS::Ref<ProceduralMesh>;
 
     public:
         ProceduralMesh() = default;

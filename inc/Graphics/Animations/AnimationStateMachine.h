@@ -34,7 +34,7 @@ namespace SR_ANIMATIONS_NS {
         void FastForwardState(AnimationState* pState);
         void FastForwardState(SR_UTILS_NS::StringAtom stateName);
 
-        bool SetSimpleClip(const SR_HTYPES_NS::SharedPtr<AnimationClip>& pClip);
+        bool SetSimpleClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip);
         void Update(UpdateContext& context);
 
         void AddTransition(AnimationState* pFrom, AnimationState* pTo);

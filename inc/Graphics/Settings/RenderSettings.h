@@ -149,7 +149,7 @@ namespace SR_GRAPH_NS {
     class RenderSettings : public SR_UTILS_NS::Asset {
         SR_CLASS()
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<RenderSettings>;
+        using Ptr = SR_HTYPES_NS::Ref<RenderSettings>;
 
     public:
         SR_NODISCARD const RenderSettingsPreset& GetPreset(SR_UTILS_NS::StringAtom name) const;

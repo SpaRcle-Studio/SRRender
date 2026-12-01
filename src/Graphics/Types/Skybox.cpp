@@ -220,7 +220,7 @@ namespace SR_GTYPES_NS {
         IResource::OnResourceUpdated(pContainer, depth);
     }
 
-    void Skybox::SetShader(const SR_HTYPES_NS::SharedPtr<SR_GTYPES_NS::Shader>& shader) {
+    void Skybox::SetShader(const SR_HTYPES_NS::Ref<SR_GTYPES_NS::Shader>& shader) {
         if (m_shader == shader) {
             return;
         }

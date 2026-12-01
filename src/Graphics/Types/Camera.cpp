@@ -161,7 +161,7 @@ namespace SR_GTYPES_NS {
             return RenderScenePtr();
         }
 
-        if (pScene->Valid()) {
+        if (pScene->GetRefControlBlock()->IsAlive()) {
             return dynamic_cast<RenderScene*>(pScene->GetModule("Render"));
         }
 

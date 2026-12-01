@@ -47,8 +47,7 @@ namespace SR_SRSL_NS {
     }
 
     SRSLShader::SRSLShader(SR_UTILS_NS::Path path)
-        : Super(this, SR_UTILS_NS::SharedPtrPolicy::Automatic)
-        , m_path(std::move(path))
+        : m_path(std::move(path))
     {
         //SRAssert(!m_path.ToStringView().starts_with("Resources"));
     }

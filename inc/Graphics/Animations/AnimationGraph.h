@@ -19,7 +19,7 @@ namespace SR_ANIMATIONS_NS {
         using Hash = uint64_t;
         using Super = IAnimationDataSet;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<AnimationGraph>;
+        using Ptr = SR_HTYPES_NS::Ref<AnimationGraph>;
 
     public:
         AnimationGraph();
@@ -28,7 +28,7 @@ namespace SR_ANIMATIONS_NS {
     public:
         void OnPostLoad() override;
         void CloneTo(SR_UTILS_NS::SRClass& clone) const override;
-        void SetSimpleClip(const SR_HTYPES_NS::SharedPtr<AnimationClip>& pClip);
+        void SetSimpleClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip);
 
         SR_NODISCARD AnimationGraphNode* GetNode(uint64_t index) const;
         SR_NODISCARD uint64_t GetNodeIndex(const AnimationGraphNode* pNode) const;
@@ -84,7 +84,7 @@ namespace SR_ANIMATIONS_NS {
         SR_CLASS()
         using Super = SR_UTILS_NS::Asset;
     public:
-        using Ptr = SR_HTYPES_NS::SharedPtr<AnimationGraphAsset>;
+        using Ptr = SR_HTYPES_NS::Ref<AnimationGraphAsset>;
 
     public:
         AnimationGraphAsset();
