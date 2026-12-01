@@ -24,7 +24,7 @@ namespace SR_GTYPES_NS {
         SR_MATH_NS::AABB aabb;
         SR_UTILS_NS::VertexLayoutDescription vertexLayoutDescription;
         uint32_t materialRegisterId = SR_ID_INVALID;
-        MeshRenderQueues renderQueues;
+        SR_UTILS_NS::Vector<RenderQueueLink> renderQueues;
     };
 
     /// @hidden @abstract @category(Render)
@@ -62,8 +62,7 @@ namespace SR_GTYPES_NS {
         SR_NODISCARD bool IsWaitReRegister() const noexcept { return m_isWaitReRegister; }
         SR_NODISCARD bool IsRenderObjectRegistered() const noexcept;
         SR_NODISCARD const RenderObjectRegistrationInfoInternal& GetRegistrationInfo() const noexcept;
-        SR_NODISCARD MeshRenderQueues& GetRenderQueues() noexcept;
-        SR_NODISCARD RenderQueueInfo* FindRenderQueueInfo(const RenderQueue* pQueue) noexcept;
+        SR_NODISCARD SR_UTILS_NS::Vector<RenderQueueLink>& GetRenderQueues() noexcept;
 
         /// render API
         void MarkUniformsDirty();
@@ -100,6 +99,7 @@ namespace SR_GTYPES_NS {
 
     private:
         IRenderComponentInternalData& GetInternalData() const;
+        void MarkCullingDirty();
 
     protected:
         bool m_hasErrors     = false;

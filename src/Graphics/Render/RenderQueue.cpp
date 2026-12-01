@@ -5,6 +5,7 @@
 #include <Graphics/Pipeline/Pipeline.h>
 #include <Graphics/Pass/MeshDrawerPass.h>
 #include <Graphics/Render/RenderQueue.h>
+#include <Graphics/Render/RenderStrategy.h>
 #include <Graphics/Render/RenderContext.h>
 #include <Graphics/Render/RenderScene.h>
 #include <Graphics/Types/Mesh.h>
@@ -27,7 +28,8 @@ namespace SR_GRAPH_NS {
         m_renderContext = pStrategy->GetRenderContext();
         m_renderScene = pStrategy->GetRenderScene();
         m_pipeline = m_renderContext->GetPipeline().Get();
-        m_renderObjects.reserve(512);
+        m_dirtyObjects.reserve(512);
+        m_objects.reserve(512);
         m_queues.reserve(32);
     }
 
@@ -36,10 +38,14 @@ namespace SR_GRAPH_NS {
 
         m_renderStrategy->RemoveQueue(this);
 
-        for (auto&& [layer, queue] : m_queues) {
-            for (auto&& meshInfo : queue) {
-                meshInfo.pObject->GetRenderQueues().Remove(this);
+        for (auto&& object : m_objects) {
+            if (!object.pObject) {
+                continue;
             }
+
+            object.pObject->GetRenderQueues().erase_if([this](const RenderQueueLink& link) {
+                return link.pQueue == this;
+            });
         }
     }
 
@@ -52,26 +58,35 @@ namespace SR_GRAPH_NS {
 
         PrepareLayers();
 
-        auto&& pNewQueue = info.pObject->GetRenderQueues().Add(this);
-        if (!pNewQueue) SR_UNLIKELY_ATTRIBUTE {
-            SRHalt("RenderQueue::Register() : mesh already registered!");
-            return;
+        auto&& links = info.pObject->GetRenderQueues();
+        for (auto&& link : links) {
+            if (link.pQueue == this) SR_UNLIKELY_ATTRIBUTE {
+                SRHalt("RenderQueue::Register() : mesh already registered!");
+                return;
+            }
         }
 
+        SR_GTYPES_NS::Shader* pShader = nullptr;
         if (info.internal.pMaterial) {
             m_cachedShaderParams.SetFrom(m_meshDrawerPass->GetShaderParams());
             m_cachedShaderParams.SetVertexLayoutDescriptions(info.pObject->GetShaderVertexLayoutDescriptions());
-            pNewQueue->pShader = info.internal.pMaterial->GetShader(m_cachedShaderParams);
+            pShader = info.internal.pMaterial->GetShader(m_cachedShaderParams);
         }
-        else {
-            pNewQueue->pShader = nullptr;
-        }
+
+        const uint32_t objectIndex = AllocateObject();
+
+        auto&& object = m_objects[objectIndex];
+        object.pObject = info.pObject;
+        object.pShader = pShader;
+        object.poolId = info.internal.poolId;
+
+        links.emplace_back(RenderQueueLink { .pQueue = this, .objectIndex = objectIndex });
 
         MeshInfo meshInfo;
         meshInfo.pObject = info.pObject;
-        meshInfo.pShader = pNewQueue->pShader;
-        meshInfo.pInfo = pNewQueue;
-        meshInfo.vbo = info.internal.VBO;
+        meshInfo.pShader = pShader;
+        meshInfo.objectIndex = objectIndex;
+        meshInfo.vbo = info.internal.VBO.has_value() ? static_cast<VBO>(info.internal.VBO.value()) : NoVBO;
         meshInfo.priority = info.internal.priority.value_or(0);
 
         for (auto&& [layer, queue] : m_queues) {
@@ -85,50 +100,50 @@ namespace SR_GRAPH_NS {
     void RenderQueue::UnRegister(const RenderObjectRegistrationInfo& info, bool* pInUpdateQueue) {
         SR_TRACY_ZONE;
 
-        RenderQueue::Queue* pQueue = nullptr;
+        auto&& links = info.pObject->GetRenderQueues();
+        auto&& pLink = links.find_if([this](const RenderQueueLink& link) {
+            return link.pQueue == this;
+        });
 
-        for (auto&& [layer, queue] : m_queues) {
-            if (layer == info.internal.layer) {
-                pQueue = &queue;
-                break;
-            }
-        }
-
-        if (!pQueue) SR_UNLIKELY_ATTRIBUTE {
+        if (pLink == links.end()) {
             return;
         }
 
-        if (info.internal.priority.has_value() && !m_meshDrawerPass->IsPriorityAllowed(info.internal.priority.value())) {
-            return;
-        }
+        const uint32_t objectIndex = pLink->objectIndex;
+        links.erase(pLink);
 
-        if (!m_meshDrawerPass->IsObjectAllowed(info)) {
-            return;
-        }
-
-        auto&& queues = info.pObject->GetRenderQueues();
-
-        auto removedInfo = queues.Remove(this);
+        const ObjectState object = m_objects[objectIndex];
+        FreeObject(objectIndex);
 
         MeshInfo meshInfo;
         meshInfo.pObject = info.pObject;
-        meshInfo.vbo = info.internal.VBO;
+        meshInfo.vbo = info.internal.VBO.has_value() ? static_cast<VBO>(info.internal.VBO.value()) : NoVBO;
         meshInfo.priority = info.internal.priority.value_or(0);
-        meshInfo.pShader = removedInfo.pShader;
+        meshInfo.pShader = object.pShader;
 
-        if (!pQueue->Remove(meshInfo)) {
-            SRHalt("RenderQueue::UnRegister() : mesh not found!");
+        for (auto&& [layer, queue] : m_queues) {
+            if (layer != info.internal.layer) {
+                continue;
+            }
+
+            if (!queue.Remove(meshInfo)) {
+                SRHalt("RenderQueue::UnRegister() : mesh not found!");
+            }
+
+            break;
         }
 
-        if (removedInfo.inUpdateQueue) {
+        if (object.inUpdateQueue) {
             if (pInUpdateQueue) {
                 *pInUpdateQueue = true;
             }
-            for (auto it = m_renderObjects.begin(); it != m_renderObjects.end();) {
-                if (it->pObject == meshInfo.pObject) {
-                    it = m_renderObjects.erase(it);
-                } else {
-                    ++it;
+
+            for (auto pIt = m_dirtyObjects.begin(); pIt != m_dirtyObjects.end(); ) {
+                if (*pIt == objectIndex) {
+                    pIt = m_dirtyObjects.erase(pIt);
+                }
+                else {
+                    ++pIt;
                 }
             }
         }
@@ -177,8 +192,43 @@ namespace SR_GRAPH_NS {
         }
     }
 
-    void RenderQueue::OnObjectDirty(SR_GTYPES_NS::IRenderComponent* pObject, RenderQueueInfo* pInfo) {
-        m_renderObjects.emplace_back(MeshShaderPair { .pObject = pObject, .pInfo = pInfo });
+    void RenderQueue::MarkObjectDirty(uint32_t objectIndex) {
+        auto&& object = m_objects[objectIndex];
+
+        if (!object.isVisible) SR_UNLIKELY_ATTRIBUTE {
+            return;
+        }
+
+        object.dirtyUniformsFrames = UINT16_MAX;
+        EnqueueUpdate(objectIndex);
+    }
+
+    void RenderQueue::EnqueueUpdate(uint32_t objectIndex) {
+        auto&& object = m_objects[objectIndex];
+
+        if (object.inUpdateQueue) {
+            return;
+        }
+
+        object.inUpdateQueue = true;
+        m_dirtyObjects.emplace_back(objectIndex);
+    }
+
+    uint32_t RenderQueue::AllocateObject() {
+        if (!m_freeObjects.empty()) {
+            const uint32_t objectIndex = m_freeObjects.back();
+            m_freeObjects.pop_back();
+            return objectIndex;
+        }
+
+        m_objects.emplace_back(ObjectState());
+
+        return static_cast<uint32_t>(m_objects.size() - 1);
+    }
+
+    void RenderQueue::FreeObject(uint32_t objectIndex) {
+        m_objects[objectIndex] = ObjectState();
+        m_freeObjects.emplace_back(objectIndex);
     }
 
     void RenderQueue::UpdateShaders() {
@@ -187,7 +237,7 @@ namespace SR_GRAPH_NS {
         auto pStart = m_shaders.data();
         auto pEnd = pStart + m_shaders.size();
 
-        for (auto* pElement = pStart; pElement < pEnd; ++pElement) {
+        for (auto pElement = pStart; pElement < pEnd; ++pElement) {
             if ((*pElement)->BeginSharedUBO()) SR_LIKELY_ATTRIBUTE {
                 m_meshDrawerPass->UseSharedUniforms(**pElement);
                 (*pElement)->EndSharedUBO();
@@ -198,47 +248,46 @@ namespace SR_GRAPH_NS {
     void RenderQueue::UpdateMeshes() {
         SR_TRACY_ZONE;
 
-        m_tempRenderObjects.clear();
+        m_tempDirtyObjects.clear();
 
         const uint8_t frameIndex = m_pipeline->GetCurrentImageIndex();
         const uint8_t maxFrames = m_pipeline->GetSwapchainImagesCount();
+        const uint16_t framesMask = static_cast<uint16_t>((1u << maxFrames) - 1u);
+        const uint16_t currentFrameMask = static_cast<uint16_t>(1u << frameIndex);
 
-        auto pStart = m_renderObjects.data();
-        auto pEnd = pStart + m_renderObjects.size();
+        const uint32_t* pStart = m_dirtyObjects.data();
+        const uint32_t* pEnd = pStart + m_dirtyObjects.size();
 
-        for (auto* pElement = pStart; pElement < pEnd; ++pElement) {
-            if (!pElement->pInfo->isVisible) SR_UNLIKELY_ATTRIBUTE {
-                pElement->pInfo->inUpdateQueue = false;
+        for (const uint32_t* pElement = pStart; pElement < pEnd; ++pElement) {
+            auto&& object = m_objects[*pElement];
+
+            if (!object.isVisible) SR_UNLIKELY_ATTRIBUTE {
+                object.inUpdateQueue = false;
                 continue;
             }
-
-            const auto pObject = pElement->pObject;
 
             bool isNeedReUpdate = false;
 
             if (m_multiFrameMode) {
-                pElement->pInfo->dirtyUniformsFrames[frameIndex] = false;
-                for (uint8_t i = 0; i < maxFrames; ++i) {
-                    if (pElement->pInfo->dirtyUniformsFrames[i]) {
-                        isNeedReUpdate = true;
-                        break;
-                    }
-                }
+                object.dirtyUniformsFrames &= static_cast<uint16_t>(~currentFrameMask);
+                isNeedReUpdate = (object.dirtyUniformsFrames & framesMask) != 0;
             }
 
             if (!isNeedReUpdate) {
-                pElement->pInfo->inUpdateQueue = false;
+                object.inUpdateQueue = false;
             }
             else {
-                m_tempRenderObjects.emplace_back(*pElement);
+                m_tempDirtyObjects.emplace_back(*pElement);
             }
+
+            const auto pObject = object.pObject;
 
             auto&& virtualUbo = pObject->GetVirtualUBO();
             if (virtualUbo == SR_ID_INVALID) SR_UNLIKELY_ATTRIBUTE {
                 continue;
             }
 
-            const auto pShader = pElement->pInfo->pShader;
+            const auto pShader = object.pShader;
             if (!pShader || pShader->HasErrors()) SR_UNLIKELY_ATTRIBUTE {
                 continue;
             }
@@ -251,10 +300,10 @@ namespace SR_GRAPH_NS {
             }
         }
 
-        m_renderObjects.clear();
+        m_dirtyObjects.clear();
 
         if (m_multiFrameMode) {
-            std::swap(m_tempRenderObjects, m_renderObjects);
+            std::swap(m_tempDirtyObjects, m_dirtyObjects);
         }
     }
 
@@ -299,7 +348,7 @@ namespace SR_GRAPH_NS {
         for (MeshInfo* pElement = pStart; pElement < pEnd; ) {
             const MeshInfo info = *pElement;
 
-            if (!info.pInfo->isVisible) SR_UNLIKELY_ATTRIBUTE {
+            if (!m_objects[info.objectIndex].isVisible) SR_UNLIKELY_ATTRIBUTE {
                 pElement->state = QUEUE_STATE_INVISIBLE;
                 ++pElement;
                 continue;
@@ -354,7 +403,8 @@ namespace SR_GRAPH_NS {
                     ++pElement;
                     continue;
                 }
-                currentVBO = info.vbo.value_or(SR_INVALID_VBO);
+                /// Объекты без своего VBO не группируются: каждый биндится сам
+                currentVBO = info.vbo == NoVBO ? SR_INVALID_VBO : info.vbo;
             }
 
             const SR_UTILS_NS::UI::MaskInfo& mask = info.pObject->GetMaskInfo();
@@ -496,7 +546,7 @@ namespace SR_GRAPH_NS {
     void RenderQueue::UpdateAllMeshes() {
         SR_TRACY_ZONE;
 
-        m_renderObjects.clear();
+        m_dirtyObjects.clear();
 
         for (auto&& [layer, queue] : m_queues) {
             for (auto&& meshInfo : queue) {
@@ -523,33 +573,45 @@ namespace SR_GRAPH_NS {
             return false;
         }
 
+        auto&& cullingData = m_renderStrategy->GetCullingData();
+
         bool changed = false;
 
-        for (auto&& queue : m_queues | std::views::values) {
-            for (auto&& meshInfo : queue) {
-                bool isVisible = true;
+        ObjectState* pStart = m_objects.data();
+        ObjectState* pEnd = pStart + m_objects.size();
 
-                const FrustumCullingType type = meshInfo.pObject->GetFrustumCullingType();
+        for (ObjectState* pState = pStart; pState < pEnd; ++pState) {
+            if (!pState->pObject) SR_UNLIKELY_ATTRIBUTE {
+                continue;
+            }
 
-                if (type == FrustumCullingType::None) {
-                    /// nothing
-                }
-                else { /// TODO: support other types of frustum culling
-                    isVisible = frustum.IsAABBVisible(meshInfo.pObject->GetAABB());
-                }
+            auto&& data = cullingData[pState->poolId];
 
-                if (meshInfo.pInfo->isVisible != isVisible) {
-                    meshInfo.pInfo->isVisible = isVisible;
-                    if (isVisible) {
-                        meshInfo.pInfo->dirtyUniformsFrames.set();
-                        if (!meshInfo.pInfo->inUpdateQueue) {
-                            meshInfo.pInfo->pRenderQueue->OnObjectDirty(meshInfo.pObject, meshInfo.pInfo);
-                        }
-                    }
-                    changed = true;
-                }
+            bool isVisible = true;
+
+            if (data.type == FrustumCullingType::None) {
+                /// nothing
+            }
+            else if (pState->isVisible) { /// TODO: support other types of frustum culling
+                isVisible = frustum.IsAABBVisible(data.aabb, FrustumCullingHideMargin);
+            }
+            else {
+                isVisible = frustum.IsAABBVisible(data.aabb);
+            }
+
+            if (pState->isVisible == isVisible) SR_LIKELY_ATTRIBUTE {
+                continue;
+            }
+
+            pState->isVisible = isVisible;
+            changed = true;
+
+            if (isVisible) {
+                pState->dirtyUniformsFrames = UINT16_MAX;
+                EnqueueUpdate(static_cast<uint32_t>(pState - pStart));
             }
         }
+
         return changed;
     }
 

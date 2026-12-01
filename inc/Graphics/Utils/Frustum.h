@@ -56,6 +56,9 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD FrustumCorners GetFrustumCorners() const;
 
         SR_NODISCARD bool IsAABBVisible(const SR_MATH_NS::AABB& box) const;
+        /// Плоскости раздвинуты на expandFactor от поперечного сечения пирамиды в центре box,
+        /// т.е. на долю кадра, а не на мировые единицы (одинаково для перспективы и ортографии)
+        SR_NODISCARD bool IsAABBVisible(const SR_MATH_NS::AABB& box, float_t expandFactor) const;
 
         SR_NODISCARD const FrustumPlane& Top() const { return planes[FRUSTUM_SIDE_TOP]; }
         SR_NODISCARD const FrustumPlane& Bottom() const { return planes[FRUSTUM_SIDE_BOTTOM]; }

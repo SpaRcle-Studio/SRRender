@@ -31,6 +31,8 @@ namespace SR_GRAPH_NS {
     void RenderStrategy::Prepare() {
         SR_TRACY_ZONE;
 
+        UpdateCullingData();
+
         if (m_reRegisterQueue.empty()) {
             return;
         }
@@ -54,6 +56,12 @@ namespace SR_GRAPH_NS {
                 if (inUpdateQueue) {
                     info.pObject->MarkUniformsDirty();
                 }
+            }
+            else {
+                /// IsActive() становится ложным раньше OnDisable (SetEnabled, ошибки меша). Оставшаяся регистрация
+                /// со старым poolId заставила бы OnDisable удалить из пула объект, уже занявший этот слот
+                info.pObject->SetRegistrationInfo({});
+                info.pObject->OnReRegistered();
             }
         }
         m_reRegisterQueue.clear();
@@ -100,6 +108,12 @@ namespace SR_GRAPH_NS {
     }
 
     void RenderStrategy::Register(const RenderObjectRegistrationInfo& info) {
+        const uint32_t poolId = info.internal.poolId;
+        if (poolId >= m_cullingData.size()) {
+            m_cullingData.resize(poolId + 1);
+        }
+        FillCullingData(poolId, info.pObject);
+
         for (auto&& pQueue : m_queues) {
             SRAssert(pQueue);
             pQueue->Register(info);
@@ -184,5 +198,44 @@ namespace SR_GRAPH_NS {
         RenderObjectRegistrationInfo info = pObject->CreateRegistrationInfo();
         info.internal.poolId = m_objectPool.Add(pObject);
         return info;
+    }
+
+    void RenderStrategy::MarkCullingDirty(uint32_t poolId) {
+        if (poolId >= m_cullingData.size()) SR_UNLIKELY_ATTRIBUTE {
+            return;
+        }
+
+        auto&& data = m_cullingData[poolId];
+        if (data.dirty) {
+            return;
+        }
+
+        data.dirty = true;
+        m_dirtyCullingData.emplace_back(poolId);
+    }
+
+    void RenderStrategy::UpdateCullingData() {
+        SR_TRACY_ZONE;
+
+        /// По индексу: GetAABB() объекта может пометить другие объекты и дописать в список.
+        /// Слот мог освободиться или перейти к другому объекту: новый объект при регистрации снимает флаг
+        for (uint32_t i = 0; i < m_dirtyCullingData.size(); ++i) {
+            const uint32_t poolId = m_dirtyCullingData[i];
+
+            if (!m_objectPool.IsAlive(poolId) || !m_cullingData[poolId].dirty) SR_UNLIKELY_ATTRIBUTE {
+                continue;
+            }
+
+            FillCullingData(poolId, m_objectPool.AtUnchecked(poolId));
+        }
+
+        m_dirtyCullingData.clear();
+    }
+
+    void RenderStrategy::FillCullingData(uint32_t poolId, RenderObjectPtr pObject) {
+        auto&& data = m_cullingData[poolId];
+        data.aabb = pObject->GetAABB();
+        data.type = pObject->GetFrustumCullingType();
+        data.dirty = false;
     }
 }

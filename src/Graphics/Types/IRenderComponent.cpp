@@ -4,6 +4,7 @@
 
 #include <Graphics/Types/IRenderComponent.h>
 #include <Graphics/Render/RenderScene.h>
+#include <Graphics/Render/RenderStrategy.h>
 #include <Graphics/Material/Material.h>
 #include <Graphics/Types/Shader.h>
 #include <Graphics/Pipeline/Pipeline.h>
@@ -78,7 +79,7 @@ namespace SR_GTYPES_NS {
 
     void IRenderComponent::OnMatrixDirty() {
         MarkUniformsDirty();
-        m_isAABBDirty = true;
+        MarkCullingDirty();
         Super::OnMatrixDirty();
     }
 
@@ -241,28 +242,26 @@ namespace SR_GTYPES_NS {
             return;
         }
 
-        auto&& renderQueues = GetRenderQueues();
-        auto pStart = renderQueues.data();
-        auto pEnd = pStart + renderQueues.size();
-        for (auto pElement = pStart; pElement != pEnd; ++pElement) {
-            if (!pElement->pRenderQueue) SR_LIKELY_ATTRIBUTE {
-                continue;
-            }
-
-            if (!pElement->isVisible) SR_UNLIKELY_ATTRIBUTE {
-                continue;
-            }
-
-            pElement->dirtyUniformsFrames.set();
-            if (pElement->inUpdateQueue) {
-                continue;
-            }
-            pElement->inUpdateQueue = true;
-            pElement->pRenderQueue->OnObjectDirty(this, pElement);
+        for (auto&& link : GetRenderQueues()) {
+            link.pQueue->MarkObjectDirty(link.objectIndex);
         }
     }
 
-    MeshRenderQueues& IRenderComponent::GetRenderQueues() noexcept {
+    void IRenderComponent::MarkCullingDirty() {
+        m_isAABBDirty = true;
+
+        if (!IsRenderObjectRegistered()) {
+            return;
+        }
+
+        if (auto&& pRenderScene = TryGetRenderScene()) {
+            if (auto&& pRenderStrategy = pRenderScene->GetRenderStrategy()) {
+                pRenderStrategy->MarkCullingDirty(m_registrationInfo->poolId);
+            }
+        }
+    }
+
+    SR_UTILS_NS::Vector<RenderQueueLink>& IRenderComponent::GetRenderQueues() noexcept {
         return GetInternalData().renderQueues;
     }
 
@@ -291,7 +290,7 @@ namespace SR_GTYPES_NS {
             return;
         }
         m_aabb = aabb;
-        m_isAABBDirty = true;
+        MarkCullingDirty();
     }
 
     IRenderComponentInternalData& IRenderComponent::GetInternalData() const {
@@ -329,20 +328,8 @@ namespace SR_GTYPES_NS {
         return emptyMaskInfo;
     }
 
-    RenderQueueInfo* IRenderComponent::FindRenderQueueInfo(const RenderQueue* pQueue) noexcept {
-        auto&& renderQueues = GetRenderQueues();
-        auto pStart = renderQueues.data();
-        auto pEnd = pStart + renderQueues.size();
-        for (auto pElement = pStart; pElement != pEnd; ++pElement) {
-            if (pElement->pRenderQueue == pQueue) {
-                return pElement;
-            }
-        }
-        return nullptr;
-    }
-
     void IRenderComponent::SetAABBDirty() {
-        m_isAABBDirty = true;
+        MarkCullingDirty();
     }
 
     /// ================================================================================================================

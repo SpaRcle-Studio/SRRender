@@ -11,6 +11,9 @@
 #include <Graphics/Render/RenderPredicates.h>
 
 #include <Utils/ECS/Transform.h>
+#include <Utils/Math/AABB.h>
+#include <Utils/Types/Vector.h>
+#include <Utils/Types/FastMemoryArray.h>
 
 /**
     - Layer (Only render)
@@ -36,6 +39,13 @@ namespace SR_GRAPH_NS {
     class RenderQueue;
     class MeshDrawerPass;
     class RenderContext;
+
+    /// Куллинг всех очередей идёт по этому плотному массиву (индекс — poolId), а не по объектам
+    struct RenderObjectCullingData {
+        SR_MATH_NS::AABB aabb;
+        FrustumCullingType type = FrustumCullingType::None;
+        bool dirty = false;
+    };
 
     class SR_GRAPHICS_DLL_API RenderStrategy : public SR_UTILS_NS::NonCopyable {
         using Super = SR_UTILS_NS::NonCopyable;
@@ -69,6 +79,9 @@ namespace SR_GRAPH_NS {
 
         void MarkUniformsDirty() { m_isUniformsDirty = true; }
 
+        void MarkCullingDirty(uint32_t poolId);
+        SR_NODISCARD const SR_UTILS_NS::Vector<RenderObjectCullingData>& GetCullingData() const noexcept { return m_cullingData; }
+
         template<class QueueType = RenderQueue, class ReturnType=QueueType> SR_NODISCARD SR_HTYPES_NS::Ref<ReturnType> BuildQueue(MeshDrawerPass* pDrawer);
         void RemoveQueue(RenderQueue* pQueue);
 
@@ -78,6 +91,9 @@ namespace SR_GRAPH_NS {
 
         SR_NODISCARD bool BuildQueueImpl(const RenderQueuePtr& pQueue);
         RenderObjectRegistrationInfo CreateRegistrationInfo(RenderObjectPtr pObject);
+
+        void UpdateCullingData();
+        void FillCullingData(uint32_t poolId, RenderObjectPtr pObject);
 
     private:
         std::vector<RenderQueuePtr> m_queues;
@@ -95,6 +111,9 @@ namespace SR_GRAPH_NS {
         bool m_prepareState = false;
 
         SR_HTYPES_NS::ObjectPool<RenderObjectPtr, uint32_t> m_objectPool;
+
+        SR_UTILS_NS::Vector<RenderObjectCullingData> m_cullingData;
+        SR_HTYPES_NS::FastMemoryArray<uint32_t> m_dirtyCullingData;
 
     };
 

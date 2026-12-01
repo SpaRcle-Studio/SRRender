@@ -154,6 +154,31 @@ namespace SR_GRAPH_NS {
         //return true;
     }
 
+    bool Frustum::IsAABBVisible(const SR_MATH_NS::AABB& box, float_t expandFactor) const {
+        const SR_MATH_NS::FVector3 extents = box.GetExtends();
+        const SR_MATH_NS::FVector3 center = box.GetCenter();
+
+        /// Сумма расстояний до противоположных плоскостей линейна по точке и зависит только от глубины;
+        /// за камерой отрицательна — там запаса нет
+        const float_t width = Left().Distance(center) + Right().Distance(center);
+        const float_t height = Top().Distance(center) + Bottom().Distance(center);
+        const float_t section = width < height ? width : height;
+        const float_t margin = section > 0.f ? section * expandFactor : 0.f;
+
+        for (auto&& plane : planes) {
+            const float_t r =
+                extents.x * plane.normalAbs.x +
+                extents.y * plane.normalAbs.y +
+                extents.z * plane.normalAbs.z;
+
+            if (plane.Distance(center) < -r - margin) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     Frustum::FrustumCorners Frustum::GetFrustumCorners() const {
         FrustumCorners corners;
 

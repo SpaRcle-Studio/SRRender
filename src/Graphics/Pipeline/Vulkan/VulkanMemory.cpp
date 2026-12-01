@@ -190,11 +190,15 @@ namespace SR_GRAPH_NS::VulkanTools {
     int32_t MemoryManager::AllocateUBO(uint32_t UBOSize) {
         SR_TRACY_ZONE;
 
+        /// UBO объектов пишутся каждый кадр: map/unmap на каждую запись — вызовы драйвера на объект
         auto&& pBuffer = EvoVulkan::Types::VmaBuffer::Create(
             m_kernel->GetAllocator(),
             VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
             VMA_MEMORY_USAGE_CPU_TO_GPU,
-            UBOSize
+            UBOSize,
+            VK_SHARING_MODE_EXCLUSIVE,
+            0,
+            VMA_ALLOCATION_CREATE_MAPPED_BIT
         );
 
         if (!pBuffer) {

@@ -37,7 +37,10 @@ namespace SR_GTYPES_NS {
         SR_NODISCARD SR_UTILS_NS::VertexLayoutDescriptionsRef GetShaderVertexLayoutDescriptions() const noexcept override;
 
         SR_NODISCARD FrustumCullingType GetFrustumCullingType() const noexcept override { return m_frustumCullingType; }
-        void SetFrustumCullingType(FrustumCullingType type) override { m_frustumCullingType = type; }
+        void SetFrustumCullingType(FrustumCullingType type) override {
+            m_frustumCullingType = type;
+            SetAABBDirty();
+        }
 
         bool Calculate() override;
 
@@ -51,7 +54,7 @@ namespace SR_GTYPES_NS {
         bool FreeIBO();
 
     public:
-        /// @property @group(Rendering)
+        /// @property @group(Rendering) @onChanged(SetAABBDirty)
         FrustumCullingType m_frustumCullingType = FrustumCullingType::AABB;
 
     protected:
