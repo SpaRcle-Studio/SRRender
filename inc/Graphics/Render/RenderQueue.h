@@ -73,7 +73,7 @@ namespace SR_GRAPH_NS {
 
     public:
         RenderQueue(RenderStrategy* pStrategy, MeshDrawerPass* pDrawer);
-        ~RenderQueue() override;
+        virtual ~RenderQueue();
 
         void Register(const RenderObjectRegistrationInfo& info);
         void UnRegister(const RenderObjectRegistrationInfo& info, bool* pInUpdateQueue);

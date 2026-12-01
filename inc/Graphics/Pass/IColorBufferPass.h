@@ -27,7 +27,7 @@ namespace SR_GRAPH_NS {
 
     public:
         ColorBufferPassRequest(IColorBufferPass* pPass, Pipeline* pPipeline, uint64_t requestId, const SR_MATH_NS::FVector2& pos, const SR_MATH_NS::IVector2& imgSize);
-        ~ColorBufferPassRequest() override;
+        ~ColorBufferPassRequest();
 
         SR_NODISCARD bool IsReady() const;
         SR_NODISCARD SR_MATH_NS::FColor FetchColor(bool release);

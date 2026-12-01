@@ -13,6 +13,11 @@
 #include <Codegen/Mesh3D.generated.hpp>
 
 namespace SR_GTYPES_NS {
+    SR_HTYPES_NS::RefPool<Mesh3D, 256>& Mesh3D::GetRefPool() {
+        static SR_HTYPES_NS::RefPool<Mesh3D, 256>* pPool = new SR_HTYPES_NS::RefPool<Mesh3D, 256>();
+        return *pPool;
+    }
+
     const SR_HTYPES_NS::FastMemoryArray<uint32_t>& Mesh3D::GetIndices() const {
         SR_TRACY_ZONE;
         return GetRawMesh()->GetIndices(GetMeshId());

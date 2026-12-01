@@ -20,14 +20,14 @@ namespace SR_GRAPH_NS {
         bool sixteenBit = false;
     };
 
-    class TextureData : public SR_HTYPES_NS::RefObject<TextureData>, SR_UTILS_NS::NonCopyable {
+    class TextureData final : public SR_HTYPES_NS::RefObject<TextureData>, SR_UTILS_NS::NonCopyable {
         using Super = SR_HTYPES_NS::RefObject<TextureData>;
         using DeleterFn = SR_HTYPES_NS::Function<void(uint8_t*)>;
     private:
         TextureData();
 
     public:
-        ~TextureData() override;
+        ~TextureData();
 
     public:
         static TextureData::Ptr Create(uint32_t width, uint32_t height, uint8_t* pData, DeleterFn&& deleter, TextureLoadInfo info);

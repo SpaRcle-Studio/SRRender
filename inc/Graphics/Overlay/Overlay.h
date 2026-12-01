@@ -26,6 +26,7 @@ namespace SR_GRAPH_NS {
 
     public:
         explicit Overlay(PipelinePtr pPipeline);
+        virtual ~Overlay() = default;
 
     public:
         SR_NODISCARD virtual bool Init() = 0;

@@ -23,7 +23,7 @@ namespace SR_GRAPH_NS {
     class RenderContext;
     class BasicWindowImpl;
 
-    class SR_GRAPHICS_DLL_API Window : public SR_HTYPES_NS::RefObject<Window> {
+    class SR_GRAPHICS_DLL_API Window final : public SR_HTYPES_NS::RefObject<Window> {
     public:
         using Super = SR_HTYPES_NS::RefObject<Window>;
         using Ptr = SR_HTYPES_NS::Ref<Window>;
@@ -36,7 +36,7 @@ namespace SR_GRAPH_NS {
         using ResizeCallback = SR_HTYPES_NS::Function<void(const SR_MATH_NS::UVector2&)>;
     public:
         Window();
-        ~Window() override;
+        ~Window();
 
     public:
         bool Initialize(const std::string& name, const SR_MATH_NS::UVector2& size);

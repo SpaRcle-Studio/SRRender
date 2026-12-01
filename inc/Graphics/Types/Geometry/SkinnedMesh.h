@@ -9,6 +9,7 @@
 #include <Graphics/Animations/Skeleton.h>
 
 #include <Utils/Types/IRawMeshHolder.h>
+#include <Utils/Types/RefPool.h>
 #include <Utils/ECS/EntityRef.h>
 
 namespace SR_GTYPES_NS {
@@ -21,6 +22,8 @@ namespace SR_GTYPES_NS {
         using Ptr = SR_HTYPES_NS::Ref<SkinnedMesh>;
 
     public:
+        SR_NODISCARD static SR_HTYPES_NS::RefPool<SkinnedMesh, 256>& GetRefPool();
+
         void UseMaterial(SR_GTYPES_NS::Shader& shader) override;
         void UseModelMatrix(SR_GTYPES_NS::Shader& shader) override;
 

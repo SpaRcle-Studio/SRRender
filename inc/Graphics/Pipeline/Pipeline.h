@@ -74,7 +74,7 @@ namespace SR_GRAPH_NS {
         using ShaderProgram = int32_t;
     public:
         explicit Pipeline(const RenderContextPtr& pContext);
-        ~Pipeline() override;
+        virtual ~Pipeline();
 
         /// ---------------------------------------- Инициализация рендера ---------------------------------------------
 

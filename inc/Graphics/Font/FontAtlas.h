@@ -23,7 +23,7 @@ namespace SR_GRAPH_NS {
         uint32_t refCount = 0;
     };
 
-    class FontAtlasPage : public SR_HTYPES_NS::RefObject<FontAtlasPage> {
+    class FontAtlasPage final : public SR_HTYPES_NS::RefObject<FontAtlasPage> {
         using Super = SR_HTYPES_NS::RefObject<FontAtlasPage>;
     public:
         FontAtlasPage(SR_MATH_NS::USVector2 size, bool useRGBA);
@@ -45,7 +45,7 @@ namespace SR_GRAPH_NS {
 
     };
 
-    class FontAtlas : public SR_HTYPES_NS::RefObject<FontAtlas> {
+    class FontAtlas final : public SR_HTYPES_NS::RefObject<FontAtlas> {
         using Super = SR_HTYPES_NS::RefObject<FontAtlas>;
     public:
         FontAtlas(SR_MATH_NS::USVector2 size, bool useRGBA, uint8_t padding);

@@ -6,6 +6,7 @@
 #define SR_ENGINE_GRAPHICS_MESH_3D_H
 
 #include <Utils/Types/IRawMeshHolder.h>
+#include <Utils/Types/RefPool.h>
 
 #include <Graphics/Types/Geometry/IndexedMesh.h>
 
@@ -15,6 +16,8 @@ namespace SR_GTYPES_NS {
         using Super = IndexedMesh;
         SR_CLASS()
     public:
+        SR_NODISCARD static SR_HTYPES_NS::RefPool<Mesh3D, 256>& GetRefPool();
+
         void UseMaterial(SR_GTYPES_NS::Shader& shader) override;
         void UseModelMatrix(SR_GTYPES_NS::Shader& shader) override;
 

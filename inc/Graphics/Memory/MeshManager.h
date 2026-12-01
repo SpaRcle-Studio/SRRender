@@ -76,7 +76,7 @@ namespace SR_GRAPH_NS {
 
     class MeshManager;
 
-    class BakedMesh : public SR_HTYPES_NS::RefObject<BakedMesh> {
+    class BakedMesh final : public SR_HTYPES_NS::RefObject<BakedMesh> {
         using Super = SR_HTYPES_NS::RefObject<BakedMesh>;
         friend MeshManager;
     public:
@@ -85,7 +85,7 @@ namespace SR_GRAPH_NS {
     public:
         BakedMesh() { }
 
-        ~BakedMesh() override;
+        ~BakedMesh();
 
     public:
         void Destroy();

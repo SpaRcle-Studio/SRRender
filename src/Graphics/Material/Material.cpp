@@ -9,6 +9,11 @@
 #include <Codegen/Material.generated.hpp>
 
 namespace SR_GRAPH_NS {
+    SR_HTYPES_NS::RefPool<Material, 256>& Material::GetRefPool() {
+        static SR_HTYPES_NS::RefPool<Material, 256>* pPool = new SR_HTYPES_NS::RefPool<Material, 256>();
+        return *pPool;
+    }
+
     Material::Material()
         : Super()
         , m_source(FileMaterialResource::GetClassStaticName(), MaterialData::GetClassStaticName())

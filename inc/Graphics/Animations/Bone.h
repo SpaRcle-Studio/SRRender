@@ -20,6 +20,8 @@ namespace SR_ANIMATIONS_NS {
     public:
         Bone() { }
 
+        SR_NODISCARD static SR_HTYPES_NS::RefPool<Bone>& GetRefPool();
+
         bool Initialize();
         void InitTreeIfNeed();
 

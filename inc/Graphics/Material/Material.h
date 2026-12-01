@@ -8,6 +8,7 @@
 #include <Graphics/Material/BaseMaterial.h>
 
 #include <Utils/Resources/AssetSlot.h>
+#include <Utils/Types/RefPool.h>
 
 namespace SR_GRAPH_NS {
     /// Материал, данные которого берутся из файла .mat или хранятся внутри владельца.
@@ -23,6 +24,8 @@ namespace SR_GRAPH_NS {
         ~Material() override;
 
     public:
+        SR_NODISCARD static SR_HTYPES_NS::RefPool<Material, 256>& GetRefPool();
+
         SR_NODISCARD static BaseMaterial::Ptr Load(const SR_UTILS_NS::Path& path);
         SR_NODISCARD static BaseMaterial::Ptr LoadAsEmbedded(const SR_UTILS_NS::Path& path);
         SR_NODISCARD static BaseMaterial::Ptr CreateEmbedded();

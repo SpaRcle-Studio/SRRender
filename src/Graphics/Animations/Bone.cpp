@@ -12,6 +12,11 @@
 #include <Codegen/Bone.generated.hpp>
 
 namespace SR_ANIMATIONS_NS {
+    SR_HTYPES_NS::RefPool<Bone>& Bone::GetRefPool() {
+        static SR_HTYPES_NS::RefPool<Bone>* pPool = new SR_HTYPES_NS::RefPool<Bone>();
+        return *pPool;
+    }
+
     void Bone::InitTree(Bone* pParent) {
         this->pRoot = pParent ? pParent->pRoot : this;
         this->pParent = pParent;

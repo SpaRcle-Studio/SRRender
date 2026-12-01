@@ -14,6 +14,11 @@
 #include <Codegen/SkinnedMesh.generated.hpp>
 
 namespace SR_GTYPES_NS {
+    SR_HTYPES_NS::RefPool<SkinnedMesh, 256>& SkinnedMesh::GetRefPool() {
+        static SR_HTYPES_NS::RefPool<SkinnedMesh, 256>* pPool = new SR_HTYPES_NS::RefPool<SkinnedMesh, 256>();
+        return *pPool;
+    }
+
     const SR_HTYPES_NS::FastMemoryArray<uint32_t>& SkinnedMesh::GetIndices() const {
         return GetRawMesh()->GetIndices(GetMeshId());
     }
