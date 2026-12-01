@@ -7,6 +7,7 @@
 #include <ImmediateGUI/GUI/ImmediateGUI.h>
 
 #include <Utils/Platform/Platform.h>
+#include <Utils/Input/InputSystem.h>
 
 #define SR_BORDERSIZE 5 * 2
 
@@ -218,6 +219,29 @@ namespace SR_GRAPH_NS {
                 }
 
                 return DefWindowProc(hwnd, msg, wParam, lParam);
+            }
+            case WM_CHAR: {
+                /// Управляющие символы (Backspace, Enter, Tab, Escape) читаются как клавиши, текстом не приходят
+                const auto&& byte = static_cast<char>(wParam & 0xFF);
+                if (static_cast<unsigned char>(byte) < 32 || static_cast<unsigned char>(byte) == 127) {
+                    return 0;
+                }
+
+                /// Окно ANSI: WM_CHAR приходит в кодовой странице системы
+                wchar_t wideChar = 0;
+                if (MultiByteToWideChar(CP_ACP, MB_PRECOMPOSED, &byte, 1, &wideChar, 1) != 1) {
+                    return 0;
+                }
+
+                char utf8[8] = {};
+                const int32_t length = WideCharToMultiByte(CP_UTF8, 0, &wideChar, 1, utf8, sizeof(utf8), nullptr, nullptr);
+                if (length > 0) {
+                    SR_UTILS_NS::InputTextEvent event;
+                    event.SetText(SR_UTILS_NS::StringView(utf8, static_cast<SR_UTILS_NS::SizeType>(length)));
+                    SR_UTILS_NS::Input::Instance().AddTextEvent(std::move(event));
+                }
+
+                return 0;
             }
             case WM_SYSCHAR: {
                 /// Alt+Enter is application input: without this the window has no menu for the mnemonic and Windows beeps.

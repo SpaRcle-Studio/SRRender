@@ -9,6 +9,7 @@
 #include <Graphics/Pipeline/ShaderUtils.h>
 #include <Graphics/Pipeline/Pipeline.h>
 #include <Graphics/Render/RenderScene.h>
+#include <Graphics/Render/ShaderGlobals.h>
 #include <Graphics/SRSL/ShaderVariables.h>
 #include <Graphics/Lighting/LightSystem.h>
 
@@ -147,6 +148,7 @@ namespace SR_GRAPH_NS {
             pShader->SetFloat(SHADER_SHADOW_STRENGTH, dirLightParams.shadowStrength);
             pShader->SetFloat(SHADER_AMBIENT_INTENSITY, dirLightParams.ambientIntensity);
             GetRenderScene()->GetLightSystem()->UseSkyUniforms(*pShader);
+            ShaderGlobals::Instance().UseUniforms(*pShader);
 
             pShader->EndSharedUBO();
         }

@@ -5,6 +5,7 @@
 #include <Graphics/Clouds/VolumetricClouds.h>
 #include <Graphics/Render/RenderScene.h>
 #include <Graphics/Types/Shader.h>
+#include <Graphics/Pipeline/ShaderUtils.h>
 
 #include <Utils/World/Scene.h>
 
@@ -92,5 +93,28 @@ namespace SR_GRAPH_NS {
             static_cast<float_t>(SR_MATH_NS::Clamp<uint32_t>(m_primarySteps, 8, 128)),
             static_cast<float_t>(SR_MATH_NS::Clamp<uint32_t>(m_lightSteps, 1, 10))
         ));
+
+        shader.SetInt(SHADER_CLOUDS_ZONE_COUNT, static_cast<int32_t>(m_zoneCount));
+        shader.SetValue<false>(SHADER_CLOUDS_ZONES, m_zones.data());
+        shader.SetValue<false>(SHADER_CLOUDS_ZONE_SHAPES, m_zoneShapes.data());
+    }
+
+    void VolumetricClouds::SetZone(uint32_t index, const SR_MATH_NS::FVector3& center, float_t radius, float_t coverage, float_t densityScale, float_t cloudType, float_t softness) {
+        if (index >= ZONES_MAX) {
+            SR_WARN("VolumetricClouds::SetZone() : zone index {} is out of range, max zones: {}", index, ZONES_MAX);
+            return;
+        }
+
+        m_zones[index] = SR_MATH_NS::FVector4(center.x, center.y, center.z, SR_MAX(radius, 0.f));
+        m_zoneShapes[index] = SR_MATH_NS::FVector4(
+            SR_CLAMP01(coverage),
+            SR_MAX(densityScale, 0.f),
+            SR_CLAMP01(cloudType),
+            SR_MATH_NS::Clamp(softness, 0.01f, 1.f)
+        );
+    }
+
+    void VolumetricClouds::SetZoneCount(uint32_t count) {
+        m_zoneCount = SR_MIN(count, ZONES_MAX);
     }
 }

@@ -169,7 +169,9 @@ namespace SR_GRAPH_NS {
         if (!IsValidParticle(index)) {
             return;
         }
-        m_simulation.GetParticles().positions[index] = ToSimulationPosition(position);
+        auto&& particles = m_simulation.GetParticles();
+        particles.positions[index] = ToSimulationPosition(position);
+        particles.collisionStarts[index] = particles.positions[index];
     }
 
     SR_MATH_NS::FVector3 ParticleSystem::GetParticleVelocity(uint32_t index) const {
@@ -283,6 +285,7 @@ namespace SR_GRAPH_NS {
 
         context.gravity = SR_UTILS_NS::WorldShape::FindUp(TryGetScene(), context.emitterPosition) * -ParticleGravity;
         context.isSubEmitter = m_subEmitterEvent != ParticleSubEmitterEvent::None;
+        context.emissionScale = m_emissionScale;
         context.emitterVelocity = m_emitterVelocity;
         context.pMeshShape = &m_meshShape;
 
@@ -368,26 +371,32 @@ namespace SR_GRAPH_NS {
             return true;
         }
 
-        auto&& pCamera = pRenderScene->GetMainCamera();
-        if (!pCamera) {
+        /// GetMainCamera отдаёт редакторную камеру, пока она есть, и в режиме игры тоже: эффект рисуется и в окне
+        /// сцены, и в окне игры, поэтому замирает, только если его не видит ни одна из них
+        auto&& pMainCamera = pRenderScene->GetMainCamera();
+        auto&& pGameCamera = pRenderScene->GetGameCamera();
+        if (!pMainCamera && !pGameCamera) {
             return true;
         }
 
-        auto&& frustum = pCamera->GetFrustum();
-
         auto&& pSceneObject = GetSceneObject();
-        if (!pSceneObject) {
-            return frustum.IsAABBVisible(GetAABB());
-        }
 
         /// Эмиттеры одного эффекта (иерархия объектов) замирают только вместе: иначе, пока часть эффекта
         /// вне камеры, их циклы расходятся и больше не совпадают
-        SR_UTILS_NS::SceneObject* pRoot = pSceneObject.Get();
-        while (pRoot->GetParent() && pRoot->GetParent()->GetComponent<ParticleSystem>()) {
+        SR_UTILS_NS::SceneObject* pRoot = pSceneObject ? pSceneObject.Get() : nullptr;
+        while (pRoot && pRoot->GetParent() && pRoot->GetParent()->GetComponent<ParticleSystem>()) {
             pRoot = const_cast<SR_UTILS_NS::SceneObject*>(pRoot->GetParent().Get());
         }
 
-        return IsEffectVisible(*pRoot, frustum);
+        auto&& isVisible = [this, pRoot](const Frustum& frustum) {
+            return pRoot ? IsEffectVisible(*pRoot, frustum) : frustum.IsAABBVisible(GetAABB());
+        };
+
+        if (pMainCamera && isVisible(pMainCamera->GetFrustum())) {
+            return true;
+        }
+
+        return pGameCamera && pGameCamera.Get() != pMainCamera.Get() && isVisible(pGameCamera->GetFrustum());
     }
 
     bool ParticleSystem::IsEffectVisible(SR_UTILS_NS::SceneObject& object, const Frustum& frustum) {

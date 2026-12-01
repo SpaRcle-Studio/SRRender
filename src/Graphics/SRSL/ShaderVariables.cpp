@@ -68,6 +68,10 @@ namespace SR_SRSL_NS {
         { "SKY_BODY_ATMOSPHERES",           "vec4[16]"      },
         { "SKY_REFERENCE_BODY",             "vec4"          },
         { "SKY_REFERENCE_VISIBILITY",       "float"         },
+        /// размер массивов - VolumetricClouds::ZONES_MAX
+        { "CLOUDS_ZONE_COUNT",              "int"           },
+        { "CLOUDS_ZONES",                   "vec4[16]"      },
+        { "CLOUDS_ZONE_SHAPES",             "vec4[16]"      },
         { "ATMOSPHERE_PARAMS",              "vec4"          },
         { "ATMOSPHERE_COLOR",               "vec4"          },
     };

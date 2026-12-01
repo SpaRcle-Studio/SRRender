@@ -43,6 +43,9 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> impactNormals;
         /// Путь с последней точки события Trail, м.
         SR_UTILS_NS::Vector<float_t> trailDistances;
+        /// Позиция на последней проверке столкновений с миром: при ограничении запросов на шаг луч идёт отсюда,
+        /// и путь за пропущенные шаги тоже проверяется.
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> collisionStarts;
         SR_UTILS_NS::Vector<SR_MATH_NS::FVector4> startColors;
         SR_UTILS_NS::Vector<SR_MATH_NS::FVector4> colors;
         SR_UTILS_NS::Vector<float_t> ages;
@@ -174,6 +177,8 @@ namespace SR_GRAPH_NS {
         /// Ускорение свободного падения в мировых осях, без множителя эффекта.
         SR_MATH_NS::FVector3 gravity;
         float_t deltaTime = 0.f;
+        /// Множитель rateOverTime и rateOverDistance.
+        float_t emissionScale = 1.f;
         /// Биты ParticleSubEmitterEvent, которые нужно записывать в буферы событий.
         uint32_t eventsMask = 0;
         /// Расстояние между точками события Trail в пространстве симуляции, м.
@@ -288,8 +293,6 @@ namespace SR_GRAPH_NS {
 
         /// Плоскости столкновений в пространстве симуляции: xyz - нормаль, w - смещение вдоль неё
         SR_UTILS_NS::Vector<SR_MATH_NS::FVector4> m_collisionPlanes;
-        /// Позиции частиц до перемещения на текущем шаге, для лучей столкновений с миром
-        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> m_stepStartPositions;
         /// С какой частицы начинать запросы к физике на следующем шаге, если все за шаг не помещаются
         uint32_t m_worldCollisionCursor = 0;
 

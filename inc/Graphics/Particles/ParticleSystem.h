@@ -44,6 +44,13 @@ namespace SR_GRAPH_NS {
         /// @method
         void TriggerSubEmitter(uint32_t particleIndex);
 
+        /// Множитель частоты излучения (rateOverTime, rateOverDistance) поверх эффекта: интенсивность
+        /// излучения меняется без правки общего ассета эффекта
+        /// @method
+        void SetEmissionScale(float_t scale) noexcept { m_emissionScale = SR_MAX(scale, 0.f); }
+        /// @method @evaluate
+        SR_NODISCARD float_t GetEmissionScale() const noexcept { return m_emissionScale; }
+
         /// @method @evaluate
         SR_NODISCARD bool IsPlaying() const noexcept { return m_simulation.IsPlaying(); }
         /// @method @evaluate
@@ -174,6 +181,8 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::AssetSlot m_effect;
         /// @property
         bool m_playOnEnable = true;
+        /// @property @drag(0.01f) @range(0.f, 1000.f) @tooltip(Множитель частоты излучения эффекта: rateOverTime и rateOverDistance)
+        float_t m_emissionScale = 1.f;
         /// @property @tooltip(Событие эмиттера на родительском объекте, по которому рождаются частицы этого эмиттера. Собственное излучение при этом выключено)
         ParticleSubEmitterEvent m_subEmitterEvent = ParticleSubEmitterEvent::None;
         /// @property @range(1, 1000) @condition(This.m_subEmitterEvent != ParticleSubEmitterEvent::None) @tooltip(Частиц на одно событие)

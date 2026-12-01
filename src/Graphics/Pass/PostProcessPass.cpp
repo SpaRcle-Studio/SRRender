@@ -11,6 +11,7 @@
 #include <Graphics/Render/RenderScene.h>
 #include <Graphics/Render/RenderTechnique.h>
 #include <Graphics/Render/RenderContext.h>
+#include <Graphics/Render/ShaderGlobals.h>
 #include <Graphics/Lighting/LightSystem.h>
 #include <Graphics/Pipeline/Pipeline.h>
 
@@ -180,6 +181,7 @@ namespace SR_GRAPH_NS {
             pShader->SetVec3(SHADER_GROUND_COLOR, dirLightParams.groundColor.RGB());
             pShader->SetFloat(SHADER_SUN_INTENSITY, dirLightParams.intensity);
             pLightSystem->UseSkyUniforms(*pShader);
+            ShaderGlobals::Instance().UseUniforms(*pShader);
 
             UseSharedUniforms(*pShader);
 

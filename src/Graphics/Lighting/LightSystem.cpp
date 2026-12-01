@@ -3,6 +3,7 @@
 //
 
 #include <Graphics/Render/RenderScene.h>
+#include <Graphics/Clouds/VolumetricClouds.h>
 #include <Graphics/Lighting/LightSystem.h>
 #include <Graphics/Lighting/ILightComponent.h>
 #include <Graphics/Lighting/DirectionalLight.h>
@@ -98,7 +99,8 @@ namespace SR_GRAPH_NS {
     void LightSystem::SetObserverUp(const SR_MATH_NS::FVector3& up, bool forceUpdate) {
         /// ~0.25 градуса: на планете 20 км это ~90 м пути, высота солнца меняется незаметно
         constexpr float_t minChangeCos = 0.99999f;
-        if (!forceUpdate && SR_MATH_NS::Dot(m_observerUp, up) > minChangeCos) {
+        const bool isOvercastChanged = !SR_EQUALS(GetOvercast(), m_appliedOvercast);
+        if (!forceUpdate && !isOvercastChanged && SR_MATH_NS::Dot(m_observerUp, up) > minChangeCos) {
             return;
         }
 
@@ -188,6 +190,42 @@ namespace SR_GRAPH_NS {
             }
         }
         m_directionalLightParams.starsIntensity = 1.f - SR_MATH_NS::Curve::SmoothStep(-0.12f, 0.05f, emitterHeight);
+
+        ApplyOvercast();
+    }
+
+    float_t LightSystem::GetOvercast() const {
+        auto&& pClouds = m_renderScene ? m_renderScene->GetVolumetricClouds() : nullptr;
+        return pClouds ? SR_CLAMP01(pClouds->GetOvercast()) : 0.f;
+    }
+
+    void LightSystem::ApplyOvercast() {
+        const float_t overcast = GetOvercast();
+        m_appliedOvercast = overcast;
+        if (overcast <= 0.f) {
+            return;
+        }
+
+        /// Сплошные облака рассеивают прямой свет: светила почти не дают направленного света и теней,
+        /// окружение остается основным освещением, но теряет цвет неба
+        const float_t directScale = 1.f - 0.85f * overcast;
+
+        auto&& primary = m_directionalLightParams;
+        primary.intensity *= directScale;
+        primary.diskIntensity *= 1.f - overcast;
+        primary.shadowStrength *= 1.f - overcast;
+        primary.starsIntensity *= 1.f - overcast;
+
+        auto&& desaturate = [overcast](const SR_MATH_NS::FColor& color) {
+            const float_t luminance = color.x * 0.2126f + color.y * 0.7152f + color.z * 0.0722f;
+            return SR_MATH_NS::Mix(color, SR_MATH_NS::FColor(luminance), 0.8f * overcast) * (1.f - 0.3f * overcast);
+        };
+
+        primary.skyColor = desaturate(primary.skyColor);
+        primary.groundColor = desaturate(primary.groundColor);
+
+        m_secondaryDirectionalLightParams.intensity *= directScale;
+        m_secondaryDirectionalLightParams.diskIntensity *= 1.f - overcast;
     }
 
     void LightSystem::UseSkyUniforms(SR_GTYPES_NS::Shader& shader) const {

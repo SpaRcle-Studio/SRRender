@@ -46,6 +46,9 @@ namespace SR_GRAPH_NS {
 
     private:
         void UpdateDirectionalLights();
+        /// Сплошная облачность над наблюдателем (VolumetricClouds::overcast)
+        void ApplyOvercast();
+        SR_NODISCARD float_t GetOvercast() const;
 
     public:
         RenderScenePtr m_renderScene;
@@ -55,6 +58,7 @@ namespace SR_GRAPH_NS {
     private:
         DirectionalLightParams m_directionalLightParams;
         DirectionalLightParams m_secondaryDirectionalLightParams;
+        float_t m_appliedOvercast = 0.f;
         bool m_hasSecondaryDirectionalLight = false;
         SR_MATH_NS::FVector3 m_observerUp = SR_MATH_NS::FVector3::Up();
 

@@ -35,6 +35,7 @@ namespace SR_GRAPH_NS {
         flags.resize(capacity);
         impactNormals.resize(capacity);
         trailDistances.resize(capacity);
+        collisionStarts.resize(capacity);
         startColors.resize(capacity);
         colors.resize(capacity);
         ages.resize(capacity);
@@ -64,6 +65,7 @@ namespace SR_GRAPH_NS {
             flags[index] = flags[last];
             impactNormals[index] = impactNormals[last];
             trailDistances[index] = trailDistances[last];
+            collisionStarts[index] = collisionStarts[last];
             startColors[index] = startColors[last];
             colors[index] = colors[last];
             ages[index] = ages[last];
@@ -86,6 +88,7 @@ namespace SR_GRAPH_NS {
     void ParticleBuffer::Translate(const SR_MATH_NS::FVector3& offset) noexcept {
         for (uint32_t i = 0; i < count; ++i) {
             positions[i] += offset;
+            collisionStarts[i] += offset;
         }
     }
 
@@ -653,12 +656,12 @@ namespace SR_GRAPH_NS {
 
         if (emission.enabled) {
             const float_t rate = emission.rateOverTime.Evaluate(cycle01, m_rng.Float01());
-            m_rateAccumulator += SR_MAX(rate, 0.f) * deltaTime;
+            m_rateAccumulator += SR_MAX(rate, 0.f) * context.emissionScale * deltaTime;
 
             if (m_hasLastEmitterPosition) {
                 const float_t distance = (context.emitterPosition - m_lastEmitterPosition).Length();
                 const float_t distanceRate = emission.rateOverDistance.Evaluate(cycle01, m_rng.Float01());
-                m_distanceAccumulator += SR_MAX(distanceRate, 0.f) * distance;
+                m_distanceAccumulator += SR_MAX(distanceRate, 0.f) * context.emissionScale * distance;
             }
 
             const auto rateCount = static_cast<uint32_t>(m_rateAccumulator);
@@ -871,6 +874,7 @@ namespace SR_GRAPH_NS {
             }
 
             buffer.positions[index] = position;
+            buffer.collisionStarts[index] = position;
             buffer.velocities[index] = velocity;
             buffer.animatedVelocities[index] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
             buffer.displacements[index] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
@@ -1155,6 +1159,7 @@ namespace SR_GRAPH_NS {
             const float_t pointWidth = width * (1.f - taper * t);
 
             buffer.positions[index] = points[point];
+            buffer.collisionStarts[index] = points[point];
             buffer.velocities[index] = velocity;
             buffer.animatedVelocities[index] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
             buffer.displacements[index] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
@@ -1327,11 +1332,14 @@ namespace SR_GRAPH_NS {
         uint32_t index = m_worldCollisionCursor % count;
         bool hasDead = false;
 
-        /// Луч по пути частицы за шаг: быстрая частица не проскакивает тонкую стену, как при проверке одной точки
+        /// Луч по пути частицы с её прошлой проверки: быстрая частица не проскакивает тонкую стену, как при проверке
+        /// одной точки, а частица, пропустившая шаги из-за ограничения запросов, - поверхность за эти шаги
         for (uint32_t query = 0; query < queries; ++query, index = (index + 1) % count) {
-            auto&& start = m_stepStartPositions[index];
+            const SR_MATH_NS::FVector3 start = buffer.collisionStarts[index];
             const SR_MATH_NS::FVector3 offset = buffer.positions[index] - start;
             const float_t length = offset.Length();
+
+            buffer.collisionStarts[index] = buffer.positions[index];
 
             if (length < 1e-6f) {
                 continue;
@@ -1348,6 +1356,7 @@ namespace SR_GRAPH_NS {
             }
 
             buffer.positions[index] = start + direction * hitDistance + normal * radius;
+            buffer.collisionStarts[index] = buffer.positions[index];
 
             hasDead |= ApplyCollisionResponse(effect, context, index, normal);
         }
@@ -1465,10 +1474,6 @@ namespace SR_GRAPH_NS {
         const bool isInheritCurrent = inheritVelocity.enabled && isWorldSpace && inheritVelocity.mode == ParticleInheritVelocityMode::Current;
         const bool isWorldCollision = collision.enabled && collision.type == ParticleCollisionType::World && ParticleWorldCollider::GetInstance();
 
-        if (isWorldCollision && m_stepStartPositions.size() < buffer.count) {
-            m_stepStartPositions.resize(buffer.GetCapacity());
-        }
-
         for (uint32_t i = 0; i < buffer.count; ++i) {
             const float_t t = buffer.ages[i] / buffer.lifetimes[i];
             const uint32_t seed = buffer.seeds[i];
@@ -1546,10 +1551,6 @@ namespace SR_GRAPH_NS {
 
             const SR_MATH_NS::FVector3 start = buffer.positions[i];
             buffer.positions[i] += (velocity + buffer.animatedVelocities[i]) * deltaTime;
-
-            if (isWorldCollision) {
-                m_stepStartPositions[i] = start;
-            }
 
             if (isTrailRequested) {
                 AddTrailEvents(context, i, start, isWorldSpace);

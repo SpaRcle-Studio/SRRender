@@ -9,6 +9,7 @@
 #include <Graphics/Render/RenderQueue.h>
 #include <Graphics/Render/RenderContext.h>
 #include <Graphics/Render/RenderTechnique.h>
+#include <Graphics/Render/ShaderGlobals.h>
 #include <Graphics/Lighting/LightSystem.h>
 #include <Graphics/Fog/VolumetricFog.h>
 #include <Graphics/Types/Shader.h>
@@ -180,6 +181,8 @@ namespace SR_GRAPH_NS {
                 VolumetricFog::UseDisabledUniforms(shader);
             }
         }
+
+        ShaderGlobals::Instance().UseUniforms(shader);
 
         for (auto&& pAnotherPass : m_useSharedFromPass) {
             pAnotherPass->UseUniformsFromAnotherPass(shader);
