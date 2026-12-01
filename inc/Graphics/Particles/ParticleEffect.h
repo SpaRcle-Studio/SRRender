@@ -31,13 +31,19 @@ namespace SR_GRAPH_NS {
         /// @property
         ParticleLimitVelocityModule limitVelocityOverLifetime;
         /// @property
+        ParticleInheritVelocityModule inheritVelocity;
+        /// @property
         ParticleForceOverLifetimeModule forceOverLifetime;
+        /// @property
+        ParticleExternalForcesModule externalForces;
         /// @property
         ParticleColorOverLifetimeModule colorOverLifetime;
         /// @property
         ParticleSizeOverLifetimeModule sizeOverLifetime;
         /// @property
         ParticleRotationOverLifetimeModule rotationOverLifetime;
+        /// @property
+        ParticleRotationBySpeedModule rotationBySpeed;
         /// @property
         ParticleColorBySpeedModule colorBySpeed;
         /// @property

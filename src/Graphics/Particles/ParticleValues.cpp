@@ -34,10 +34,55 @@ namespace SR_GRAPH_NS {
                 return right.value;
             }
 
-            return left.value + (right.value - left.value) * ((t - left.time) / span);
+            const float_t factor = (t - left.time) / span;
+
+            if (!smooth) {
+                return left.value + (right.value - left.value) * factor;
+            }
+
+            /// Кубический Эрмит: касательные заданы в единицах значения на единицу времени
+            const float_t factor2 = factor * factor;
+            const float_t factor3 = factor2 * factor;
+
+            const float_t h00 = 2.f * factor3 - 3.f * factor2 + 1.f;
+            const float_t h10 = factor3 - 2.f * factor2 + factor;
+            const float_t h01 = -2.f * factor3 + 3.f * factor2;
+            const float_t h11 = factor3 - factor2;
+
+            return h00 * left.value + h10 * span * GetSmoothTangent(i - 1) + h01 * right.value + h11 * span * GetSmoothTangent(i);
         }
 
         return last.value;
+    }
+
+    float_t ParticleCurve::GetSmoothTangent(uint64_t index) const noexcept {
+        const uint64_t count = keys.size();
+
+        const auto getSlope = [this](uint64_t right) {
+            const float_t span = keys[right].time - keys[right - 1].time;
+            return span > 1e-6f ? (keys[right].value - keys[right - 1].value) / span : 0.f;
+        };
+
+        if (index == 0) {
+            return count > 1 ? getSlope(1) : 0.f;
+        }
+
+        if (index + 1 >= count) {
+            return getSlope(index);
+        }
+
+        const float_t leftSlope = getSlope(index);
+        const float_t rightSlope = getSlope(index + 1);
+
+        /// Монотонная интерполяция (Фрич-Карлсон): в экстремуме касательная горизонтальна, кривая не выходит за значения ключей
+        if (leftSlope * rightSlope <= 0.f) {
+            return 0.f;
+        }
+
+        const float_t tangent = (leftSlope + rightSlope) * 0.5f;
+        const float_t limit = 3.f * SR_MIN(std::abs(leftSlope), std::abs(rightSlope));
+
+        return tangent > 0.f ? SR_MIN(tangent, limit) : SR_MAX(tangent, -limit);
     }
 
     ParticleCurve ParticleCurve::Linear(float_t from, float_t to) {

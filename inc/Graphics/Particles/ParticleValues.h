@@ -36,17 +36,21 @@ namespace SR_GRAPH_NS {
         float_t value = 0.f;
     };
 
-    /// Кусочно-линейная кривая на отрезке [0, 1]. Ключи должны идти по возрастанию времени.
+    /// Кривая на отрезке [0, 1]: кусочно-линейная или гладкая через ключи. Ключи должны идти по возрастанию времени.
     /// @dontScript
     struct SR_GRAPHICS_DLL_API ParticleCurve : public SR_UTILS_NS::Serializable {
         SR_STRUCT()
 
         SR_NODISCARD float_t Evaluate(float_t t) const noexcept;
+        /// Наклон гладкой кривой в ключе index
+        SR_NODISCARD float_t GetSmoothTangent(uint64_t index) const noexcept;
 
         SR_NODISCARD static ParticleCurve Linear(float_t from, float_t to);
 
         /// @property
         SR_UTILS_NS::Vector<ParticleCurveKey> keys;
+        /// @property @tooltip(Гладкая кривая через ключи без выбросов за их значения, иначе - отрезки между ключами)
+        bool smooth = false;
     };
 
     /// @dontScript

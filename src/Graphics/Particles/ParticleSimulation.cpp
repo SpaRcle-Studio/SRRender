@@ -6,8 +6,21 @@
 
 #include <Utils/Common/Numeric.h>
 #include <Utils/Math/Noise.h>
+#include <Utils/Types/RawMesh.h>
 
 namespace SR_GRAPH_NS {
+    static std::atomic<ParticleWorldCollider*> ParticleWorldColliderInstance = nullptr;
+
+    void ParticleWorldCollider::SetInstance(ParticleWorldCollider* pCollider) noexcept {
+        ParticleWorldColliderInstance.store(pCollider);
+    }
+
+    ParticleWorldCollider* ParticleWorldCollider::GetInstance() noexcept {
+        return ParticleWorldColliderInstance.load();
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
     void ParticleBuffer::Reserve(uint32_t capacity) {
         SR_TRACY_ZONE;
 
@@ -20,6 +33,7 @@ namespace SR_GRAPH_NS {
         jitterKeys.resize(capacity);
         jitterWeights.resize(capacity);
         flags.resize(capacity);
+        impactNormals.resize(capacity);
         trailDistances.resize(capacity);
         startColors.resize(capacity);
         colors.resize(capacity);
@@ -27,7 +41,10 @@ namespace SR_GRAPH_NS {
         lifetimes.resize(capacity);
         startSizes.resize(capacity);
         sizes.resize(capacity);
+        startSizesYZ.resize(capacity);
+        sizesYZ.resize(capacity);
         rotations.resize(capacity);
+        rotationsXZ.resize(capacity);
         frames.resize(capacity);
         seeds.resize(capacity);
         ribbonIds.resize(capacity);
@@ -45,6 +62,7 @@ namespace SR_GRAPH_NS {
             jitterKeys[index] = jitterKeys[last];
             jitterWeights[index] = jitterWeights[last];
             flags[index] = flags[last];
+            impactNormals[index] = impactNormals[last];
             trailDistances[index] = trailDistances[last];
             startColors[index] = startColors[last];
             colors[index] = colors[last];
@@ -52,7 +70,10 @@ namespace SR_GRAPH_NS {
             lifetimes[index] = lifetimes[last];
             startSizes[index] = startSizes[last];
             sizes[index] = sizes[last];
+            startSizesYZ[index] = startSizesYZ[last];
+            sizesYZ[index] = sizesYZ[last];
             rotations[index] = rotations[last];
+            rotationsXZ[index] = rotationsXZ[last];
             frames[index] = frames[last];
             seeds[index] = seeds[last];
             ribbonIds[index] = ribbonIds[last];
@@ -74,9 +95,10 @@ namespace SR_GRAPH_NS {
         positions.clear();
         velocities.clear();
         sources.clear();
+        attributes.clear();
     }
 
-    void ParticleEventBuffer::Add(const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& velocity, uint32_t source) {
+    void ParticleEventBuffer::Add(const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& velocity, uint32_t source, const ParticleEventAttributes& eventAttributes) {
         if (positions.size() >= MaxEvents) {
             return;
         }
@@ -84,6 +106,170 @@ namespace SR_GRAPH_NS {
         positions.emplace_back(position);
         velocities.emplace_back(velocity);
         sources.emplace_back(source);
+        attributes.emplace_back(eventAttributes);
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    void ParticleMeshShape::Clear() {
+        m_positions.clear();
+        m_normals.clear();
+        m_triangles.clear();
+        m_cumulativeAreas.clear();
+        m_pSource = nullptr;
+        m_sourceMeshId = -1;
+        m_sourceVerticesCount = 0;
+    }
+
+    bool ParticleMeshShape::IsBuiltFrom(const SR_HTYPES_NS::IRawMeshHolder& holder) const noexcept {
+        if (!holder.IsValidMeshId()) {
+            return m_pSource == nullptr;
+        }
+
+        auto&& pRawMesh = holder.GetRawMesh();
+
+        /// Перезагруженный файл остаётся тем же ресурсом: изменение видно по числу вершин
+        return m_pSource == pRawMesh.Get()
+            && m_sourceMeshId == holder.GetMeshId()
+            && m_sourceVerticesCount == pRawMesh->GetVerticesCount(static_cast<uint32_t>(holder.GetMeshId()));
+    }
+
+    void ParticleMeshShape::Build(const SR_HTYPES_NS::IRawMeshHolder& holder) {
+        SR_TRACY_ZONE;
+
+        Clear();
+
+        if (!holder.IsValidMeshId()) {
+            return;
+        }
+
+        static const auto layout = SR_UTILS_NS::VertexLayoutDescription()
+            .AddAttribute(SR_UTILS_NS::VertexAttribute::Position, SR_UTILS_NS::VertexAttributeFormat::Float32, 3)
+            .AddAttribute(SR_UTILS_NS::VertexAttribute::Normal, SR_UTILS_NS::VertexAttributeFormat::Float32, 3);
+
+        auto&& pPositionAttribute = layout.Find(SR_UTILS_NS::VertexAttribute::Position);
+        auto&& pNormalAttribute = layout.Find(SR_UTILS_NS::VertexAttribute::Normal);
+        const uint64_t stride = layout.GetStride();
+
+        auto&& vertexBuffer = holder.GetVertexBuffer(layout);
+        if (!pPositionAttribute || !pNormalAttribute || stride == 0 || vertexBuffer.GetDataSize() < stride) {
+            return;
+        }
+
+        const uint64_t verticesCount = vertexBuffer.GetDataSize() / stride;
+        auto&& pData = static_cast<const uint8_t*>(vertexBuffer.GetRawData());
+
+        const auto readVector = [pData, stride](uint64_t vertex, uint64_t offset) {
+            std::array<float_t, 3> values = { };
+            memcpy(values.data(), pData + vertex * stride + offset, sizeof(values));
+            return SR_MATH_NS::FVector3(values[0], values[1], values[2]);
+        };
+
+        m_positions.resize(verticesCount);
+        m_normals.resize(verticesCount);
+
+        for (uint64_t vertex = 0; vertex < verticesCount; ++vertex) {
+            m_positions[vertex] = readVector(vertex, pPositionAttribute->offset);
+
+            const SR_MATH_NS::FVector3 normal = readVector(vertex, pNormalAttribute->offset);
+            const float_t length = normal.Length();
+            m_normals[vertex] = length > 1e-6f ? normal / length : SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
+        }
+
+        auto&& pRawMesh = holder.GetRawMesh();
+        auto&& indices = pRawMesh->GetIndices(static_cast<uint32_t>(holder.GetMeshId()));
+        const uint64_t indicesCount = indices.size() - indices.size() % 3;
+
+        m_triangles.reserve(indicesCount);
+        m_cumulativeAreas.reserve(indicesCount / 3);
+
+        float_t totalArea = 0.f;
+
+        for (uint64_t i = 0; i < indicesCount; i += 3) {
+            const uint32_t a = indices.data()[i];
+            const uint32_t b = indices.data()[i + 1];
+            const uint32_t c = indices.data()[i + 2];
+
+            if (a >= verticesCount || b >= verticesCount || c >= verticesCount) {
+                continue;
+            }
+
+            const SR_MATH_NS::FVector3 edgeA = m_positions[b] - m_positions[a];
+            const SR_MATH_NS::FVector3 edgeB = m_positions[c] - m_positions[a];
+            const float_t area = edgeA.Cross(edgeB).Length() * 0.5f;
+
+            /// Вырожденные треугольники не участвуют в выборке поверхности
+            if (area <= 0.f) {
+                continue;
+            }
+
+            totalArea += area;
+
+            m_triangles.emplace_back(a);
+            m_triangles.emplace_back(b);
+            m_triangles.emplace_back(c);
+            m_cumulativeAreas.emplace_back(totalArea);
+        }
+
+        m_pSource = pRawMesh.Get();
+        m_sourceMeshId = holder.GetMeshId();
+        m_sourceVerticesCount = pRawMesh->GetVerticesCount(static_cast<uint32_t>(holder.GetMeshId()));
+    }
+
+    uint32_t ParticleMeshShape::PickTriangle(ParticleRng& rng) const {
+        const float_t target = rng.Float01() * m_cumulativeAreas.back();
+
+        const float_t* pBegin = m_cumulativeAreas.data();
+        const float_t* pEnd = pBegin + m_cumulativeAreas.size();
+        const float_t* pFound = std::upper_bound(pBegin, pEnd, target);
+
+        const auto triangle = static_cast<uint32_t>(pFound - pBegin);
+        return SR_MIN(triangle, static_cast<uint32_t>(m_cumulativeAreas.size() - 1));
+    }
+
+    void ParticleMeshShape::Sample(ParticleMeshShapeMode mode, ParticleRng& rng, SR_MATH_NS::FVector3& position, SR_MATH_NS::FVector3& normal) const {
+        if (m_positions.empty()) {
+            position = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
+            normal = SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
+            return;
+        }
+
+        if (mode == ParticleMeshShapeMode::Vertex || m_triangles.empty()) {
+            const uint32_t vertex = rng.Next() % static_cast<uint32_t>(m_positions.size());
+            position = m_positions[vertex];
+            normal = m_normals[vertex];
+            return;
+        }
+
+        const uint32_t first = PickTriangle(rng) * 3;
+
+        if (mode == ParticleMeshShapeMode::Edge) {
+            const uint32_t edge = rng.Next() % 3;
+            const uint32_t from = m_triangles[first + edge];
+            const uint32_t to = m_triangles[first + (edge + 1) % 3];
+            const float_t factor = rng.Float01();
+
+            position = m_positions[from] + (m_positions[to] - m_positions[from]) * factor;
+            normal = m_normals[from] + (m_normals[to] - m_normals[from]) * factor;
+        }
+        else {
+            /// Равномерная точка треугольника по барицентрическим координатам
+            const float_t root = std::sqrt(rng.Float01());
+            const float_t blend = rng.Float01();
+            const float_t weightA = 1.f - root;
+            const float_t weightB = root * (1.f - blend);
+            const float_t weightC = root * blend;
+
+            const uint32_t a = m_triangles[first];
+            const uint32_t b = m_triangles[first + 1];
+            const uint32_t c = m_triangles[first + 2];
+
+            position = m_positions[a] * weightA + m_positions[b] * weightB + m_positions[c] * weightC;
+            normal = m_normals[a] * weightA + m_normals[b] * weightB + m_normals[c] * weightC;
+        }
+
+        const float_t length = normal.Length();
+        normal = length > 1e-6f ? normal / length : SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
     }
 
     /// ----------------------------------------------------------------------------------------------------------------
@@ -144,6 +330,7 @@ namespace SR_GRAPH_NS {
     void ParticleSimulation::Clear() {
         m_particles.Clear();
         ClearEvents();
+        ClearManualEvents();
     }
 
     void ParticleSimulation::ClearEvents() noexcept {
@@ -212,6 +399,18 @@ namespace SR_GRAPH_NS {
         m_isPlaying = true;
     }
 
+    void ParticleSimulation::AddManualEvent(const ParticleEffect& effect, const ParticleSimulationContext& context, uint32_t index) {
+        auto&& buffer = m_particles;
+        if (index >= buffer.count) {
+            return;
+        }
+
+        const bool isWorldSpace = effect.main.simulationSpace == ParticleSimulationSpace::World;
+        const auto velocity = buffer.velocities[index] + buffer.animatedVelocities[index];
+
+        WriteEvent(m_manualEvents, context, buffer.positions[index], velocity, buffer.seeds[index], index, isWorldSpace);
+    }
+
     const ParticleEventBuffer& ParticleSimulation::GetEvents(ParticleSubEmitterEvent event) const noexcept {
         return const_cast<ParticleSimulation&>(*this).GetEventBuffer(event);
     }
@@ -226,6 +425,8 @@ namespace SR_GRAPH_NS {
                 return m_collisionEvents;
             case ParticleSubEmitterEvent::Trail:
                 return m_trailEvents;
+            case ParticleSubEmitterEvent::Manual:
+                return m_manualEvents;
             default:
                 return m_emptyEvents;
         }
@@ -237,21 +438,38 @@ namespace SR_GRAPH_NS {
         }
 
         const auto velocity = m_particles.velocities[index] + m_particles.animatedVelocities[index];
-        AddEventAt(context, event, m_particles.positions[index], velocity, m_particles.seeds[index], isWorldSpace);
+        AddEventAt(context, event, m_particles.positions[index], velocity, m_particles.seeds[index], index, isWorldSpace);
     }
 
-    void ParticleSimulation::AddEventAt(const ParticleSimulationContext& context, ParticleSubEmitterEvent event,
-        const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& velocity, uint32_t source, bool isWorldSpace
+    void ParticleSimulation::AddEventAt(const ParticleSimulationContext& context, ParticleSubEmitterEvent event, const SR_MATH_NS::FVector3& position,
+        const SR_MATH_NS::FVector3& velocity, uint32_t source, uint32_t index, bool isWorldSpace
     ) {
         if ((context.eventsMask & (1U << static_cast<uint32_t>(event))) == 0) {
             return;
         }
 
+        WriteEvent(GetEventBuffer(event), context, position, velocity, source, index, isWorldSpace);
+    }
+
+    void ParticleSimulation::WriteEvent(ParticleEventBuffer& events, const ParticleSimulationContext& context, const SR_MATH_NS::FVector3& position,
+        const SR_MATH_NS::FVector3& velocity, uint32_t source, uint32_t index, bool isWorldSpace
+    ) const {
+        auto&& buffer = m_particles;
+
+        /// Событие без частицы-источника (начало цепочки) передаёт нейтральные свойства
+        ParticleEventAttributes attributes;
+        if (index < buffer.count) {
+            attributes.color = buffer.colors[index];
+            attributes.size = buffer.sizes[index];
+            attributes.rotation = buffer.rotations[index];
+            attributes.lifetime01 = SR_CLAMP(1.f - buffer.ages[index] / buffer.lifetimes[index], 0.f, 1.f);
+        }
+
         if (isWorldSpace) {
-            GetEventBuffer(event).Add(position, velocity, source);
+            events.Add(position, velocity, source, attributes);
         }
         else {
-            GetEventBuffer(event).Add(TransformPosition(context.emitterMatrix, position), TransformDirection(context.emitterMatrix, velocity), source);
+            events.Add(TransformPosition(context.emitterMatrix, position), TransformDirection(context.emitterMatrix, velocity), source, attributes);
         }
     }
 
@@ -273,7 +491,7 @@ namespace SR_GRAPH_NS {
 
         float_t offset = SR_MAX(context.trailSpacing - travelled, 0.f);
         while (offset <= stepLength) {
-            AddEventAt(context, ParticleSubEmitterEvent::Trail, start + direction * offset, velocity, buffer.seeds[index], isWorldSpace);
+            AddEventAt(context, ParticleSubEmitterEvent::Trail, start + direction * offset, velocity, buffer.seeds[index], index, isWorldSpace);
             offset += context.trailSpacing;
         }
 
@@ -302,6 +520,8 @@ namespace SR_GRAPH_NS {
             maximum.z = SR_MAX(maximum.z, position.z);
 
             maxSize = SR_MAX(maxSize, buffer.sizes[i]);
+            maxSize = SR_MAX(maxSize, buffer.sizesYZ[i].x);
+            maxSize = SR_MAX(maxSize, buffer.sizesYZ[i].y);
         }
 
         /// Полный размер, а не половина: повёрнутый и вытянутый квад выходит за радиус
@@ -320,6 +540,11 @@ namespace SR_GRAPH_NS {
     SR_MATH_NS::FVector3 ParticleSimulation::TransformPosition(const SR_MATH_NS::Matrix4x4& matrix, const SR_MATH_NS::FVector3& position) {
         const auto point = matrix.TransformPoint(position);
         return SR_MATH_NS::FVector3(point.x, point.y, point.z);
+    }
+
+    float_t ParticleSimulation::GetRotationSign(const ParticleEffect& effect, uint32_t seed) {
+        const float_t flip = effect.main.flipRotation;
+        return flip > 0.f && ParticleRandomFloat01(seed, ParticleRandomStream::FlipRotation) < flip ? -1.f : 1.f;
     }
 
     SR_MATH_NS::FVector3 ParticleSimulation::SampleCurlNoise(const ParticleNoiseModule& noise, const SR_MATH_NS::FVector3& position, float_t time) {
@@ -475,6 +700,27 @@ namespace SR_GRAPH_NS {
         }
     }
 
+    uint32_t ParticleSimulation::AllocateParticle(const ParticleEffect& effect) {
+        auto&& buffer = m_particles;
+
+        if (buffer.count < buffer.GetCapacity()) {
+            return buffer.count++;
+        }
+
+        if (effect.main.ringBufferMode == ParticleRingBufferMode::Disabled || buffer.count == 0) {
+            return SR_UINT32_MAX;
+        }
+
+        uint32_t oldest = 0;
+        for (uint32_t i = 1; i < buffer.count; ++i) {
+            if (buffer.births[i] < buffer.births[oldest]) {
+                oldest = i;
+            }
+        }
+
+        return oldest;
+    }
+
     void ParticleSimulation::SpawnParticles(const ParticleEffect& effect, const ParticleSimulationContext& context, uint32_t count, float_t cycle01, const ParticleSpawnOrigin* pOrigin) {
         SR_TRACY_ZONE;
 
@@ -501,8 +747,16 @@ namespace SR_GRAPH_NS {
             }
         }
 
+        /// В локальном пространстве частицы и так движутся вместе с эмиттером
+        auto&& inheritVelocity = effect.inheritVelocity;
+        const bool isInheritInitial = inheritVelocity.enabled && isWorldSpace && inheritVelocity.mode == ParticleInheritVelocityMode::Initial;
+
         const auto toVector3 = [](const SR_MATH_NS::FVector4& vector) {
             return SR_MATH_NS::FVector3(vector.x, vector.y, vector.z);
+        };
+
+        const auto multiply = [](const SR_MATH_NS::FVector4& left, const SR_MATH_NS::FVector4& right) {
+            return SR_MATH_NS::FVector4(left.x * right.x, left.y * right.y, left.z * right.z, left.w * right.w);
         };
 
         auto&& chain = effect.chain;
@@ -511,19 +765,23 @@ namespace SR_GRAPH_NS {
         if (chain.enabled) {
             BuildCollisionPlanes(effect, context);
         }
-        else {
+        else if (main.ringBufferMode == ParticleRingBufferMode::Disabled) {
             const uint32_t available = buffer.GetCapacity() - buffer.count;
             count = SR_MIN(count, available);
         }
+        else {
+            count = SR_MIN(count, buffer.GetCapacity());
+        }
 
-        const uint32_t first = buffer.count;
+        /// В кольцевом буфере новые частицы занимают места старых, и первая изменённая может стоять раньше конца
+        uint32_t firstChanged = buffer.count;
 
         for (uint32_t i = 0; i < count; ++i) {
             SR_MATH_NS::FVector3 position(0.f, 0.f, 0.f);
             SR_MATH_NS::FVector3 direction(0.f, 1.f, 0.f);
 
             if (shape.enabled) {
-                GenerateShapePoint(shape, position, direction);
+                GenerateShapePoint(shape, context.pMeshShape, position, direction);
                 position = toVector3(shapeRotation.TransformPoint(position)) + shape.position;
                 direction = toVector3(shapeRotation.TransformPoint(direction));
             }
@@ -545,39 +803,92 @@ namespace SR_GRAPH_NS {
 
             if (chain.enabled) {
                 /// Одно событие рождения на цепочку, в её начале: по нему дочерний эмиттер даёт вспышку у источника
-                AddEventAt(context, ParticleSubEmitterEvent::Birth, position, SR_MATH_NS::FVector3(0.f, 0.f, 0.f), 0, isWorldSpace);
+                AddEventAt(context, ParticleSubEmitterEvent::Birth, position, SR_MATH_NS::FVector3(0.f, 0.f, 0.f), 0, SR_UINT32_MAX, isWorldSpace);
 
                 const float_t length = chain.length.Evaluate(cycle01, m_rng.Float01());
                 SpawnChain(effect, context, position, direction, inheritedVelocity, length, chain.subdivisions, 1.f, cycle01, m_rng.Next(), 0, 0, 0.f);
                 continue;
             }
 
-            if (buffer.count >= buffer.GetCapacity()) {
+            const uint32_t seed = m_rng.Next();
+            const uint32_t index = AllocateParticle(effect);
+
+            if (index == SR_UINT32_MAX) {
                 break;
             }
 
-            const uint32_t seed = m_rng.Next();
-            const uint32_t index = buffer.count++;
+            firstChanged = SR_MIN(firstChanged, index);
 
             const float_t startSpeed = main.startSpeed.Evaluate(cycle01, ParticleRandomFloat01(seed, ParticleRandomStream::StartSpeed));
-            const float_t lifetime = main.startLifetime.Evaluate(cycle01, ParticleRandomFloat01(seed, ParticleRandomStream::StartLifetime));
-            const float_t startSize = main.startSize.Evaluate(cycle01, ParticleRandomFloat01(seed, ParticleRandomStream::StartSize));
+            float_t lifetime = main.startLifetime.Evaluate(cycle01, ParticleRandomFloat01(seed, ParticleRandomStream::StartLifetime));
+            float_t startSize = main.startSize.Evaluate(cycle01, ParticleRandomFloat01(seed, ParticleRandomStream::StartSize));
+            SR_MATH_NS::FVector2 startSizeYZ(startSize, startSize);
+
+            if (main.startSize3D) {
+                startSizeYZ = SR_MATH_NS::FVector2(
+                    main.startSizeY.Evaluate(cycle01, ParticleRandomFloat01(seed, ParticleRandomStream::StartSizeY)),
+                    main.startSizeZ.Evaluate(cycle01, ParticleRandomFloat01(seed, ParticleRandomStream::StartSizeZ))
+                );
+            }
+
+            const float_t rotationSign = GetRotationSign(effect, seed);
+            float_t rotation = main.startRotation.Evaluate(cycle01, ParticleRandomFloat01(seed, ParticleRandomStream::StartRotation)) * rotationSign;
+            SR_MATH_NS::FVector2 rotationXZ(0.f, 0.f);
+
+            if (main.startRotation3D) {
+                rotationXZ = SR_MATH_NS::FVector2(
+                    main.startRotationX.Evaluate(cycle01, ParticleRandomFloat01(seed, ParticleRandomStream::StartRotationX)),
+                    main.startRotationZ.Evaluate(cycle01, ParticleRandomFloat01(seed, ParticleRandomStream::StartRotationZ))
+                ) * rotationSign;
+            }
+
+            SR_MATH_NS::FVector4 color = main.startColor.Evaluate(cycle01, ParticleRandomFloat01(seed, ParticleRandomStream::StartColor));
+            SR_MATH_NS::FVector3 velocity = direction * startSpeed + inheritedVelocity;
+
+            if (isInheritInitial) {
+                velocity += context.emitterVelocity * inheritVelocity.multiplier.Evaluate(0.f, ParticleRandomFloat01(seed, ParticleRandomStream::InheritVelocity));
+            }
+
+            if (pOrigin) {
+                auto&& attributes = pOrigin->attributes;
+
+                if (pOrigin->inheritColor) {
+                    color = multiply(color, attributes.color);
+                }
+
+                if (pOrigin->inheritSize) {
+                    startSize *= attributes.size;
+                    startSizeYZ *= attributes.size;
+                }
+
+                if (pOrigin->inheritRotation) {
+                    rotation += attributes.rotation;
+                }
+
+                if (pOrigin->inheritLifetime) {
+                    lifetime *= attributes.lifetime01;
+                }
+            }
 
             buffer.positions[index] = position;
-            buffer.velocities[index] = direction * startSpeed + inheritedVelocity;
+            buffer.velocities[index] = velocity;
             buffer.animatedVelocities[index] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
             buffer.displacements[index] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
             buffer.jitterKeys[index] = seed;
             buffer.jitterWeights[index] = 1.f;
             buffer.flags[index] = 0;
+            buffer.impactNormals[index] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
             buffer.trailDistances[index] = 0.f;
             buffer.ages[index] = 0.f;
             buffer.lifetimes[index] = SR_MAX(lifetime, 0.001f);
             buffer.startSizes[index] = SR_MAX(startSize, 0.f);
             buffer.sizes[index] = buffer.startSizes[index];
-            buffer.rotations[index] = main.startRotation.Evaluate(cycle01, ParticleRandomFloat01(seed, ParticleRandomStream::StartRotation));
-            buffer.startColors[index] = main.startColor.Evaluate(cycle01, ParticleRandomFloat01(seed, ParticleRandomStream::StartColor));
-            buffer.colors[index] = buffer.startColors[index];
+            buffer.startSizesYZ[index] = SR_MATH_NS::FVector2(SR_MAX(startSizeYZ.x, 0.f), SR_MAX(startSizeYZ.y, 0.f));
+            buffer.sizesYZ[index] = buffer.startSizesYZ[index];
+            buffer.rotations[index] = rotation;
+            buffer.rotationsXZ[index] = rotationXZ;
+            buffer.startColors[index] = color;
+            buffer.colors[index] = color;
             buffer.frames[index] = 0.f;
             buffer.seeds[index] = seed;
             buffer.births[index] = m_birthCounter++;
@@ -587,7 +898,7 @@ namespace SR_GRAPH_NS {
         }
 
         /// Иначе до следующего шага частица видна со стартовыми размером и цветом, без модулей по времени жизни
-        UpdateAppearance(effect, first);
+        UpdateAppearance(effect, firstChanged);
     }
 
     void ParticleSimulation::UpdateChainImpacts(const ParticleEffect& effect, const ParticleSimulationContext& context, float_t deltaTime) {
@@ -602,8 +913,6 @@ namespace SR_GRAPH_NS {
 
         SR_TRACY_ZONE;
 
-        BuildCollisionPlanes(effect, context);
-
         const bool isWorldSpace = effect.main.simulationSpace == ParticleSimulationSpace::World;
 
         for (uint32_t i = 0; i < buffer.count; ++i) {
@@ -611,21 +920,9 @@ namespace SR_GRAPH_NS {
                 continue;
             }
 
-            /// Событие уходит от ближайшей плоскости; смещение Jitter не учитывается, точка удара остаётся на поверхности
+            /// Смещение Jitter не учитывается: точка удара остаётся на поверхности
             const SR_MATH_NS::FVector3 position = buffer.positions[i] - buffer.displacements[i];
-            SR_MATH_NS::FVector3 normal(0.f, 1.f, 0.f);
-            float_t nearestDistance = SR_FLOAT_MAX;
-
-            for (auto&& plane : m_collisionPlanes) {
-                const SR_MATH_NS::FVector3 planeNormal(plane.x, plane.y, plane.z);
-                const float_t distance = std::abs(planeNormal.Dot(position) - plane.w);
-                if (distance < nearestDistance) {
-                    nearestDistance = distance;
-                    normal = planeNormal;
-                }
-            }
-
-            AddEventAt(context, ParticleSubEmitterEvent::Collision, position, normal * chain.impactSpeed, buffer.seeds[i], isWorldSpace);
+            AddEventAt(context, ParticleSubEmitterEvent::Collision, position, buffer.impactNormals[i] * chain.impactSpeed, buffer.seeds[i], i, isWorldSpace);
         }
     }
 
@@ -699,7 +996,7 @@ namespace SR_GRAPH_NS {
 
         m_collisionPlanes.clear();
 
-        if (!collision.enabled) {
+        if (!collision.enabled || collision.type != ParticleCollisionType::Planes) {
             return;
         }
 
@@ -724,6 +1021,41 @@ namespace SR_GRAPH_NS {
             normal = normal / length;
             m_collisionPlanes.emplace_back(normal.x, normal.y, normal.z, normal.Dot(point));
         }
+    }
+
+    bool ParticleSimulation::RaycastWorld(const ParticleEffect& effect, const ParticleSimulationContext& context, const SR_MATH_NS::FVector3& start,
+        const SR_MATH_NS::FVector3& direction, float_t length, float_t& hitDistance, SR_MATH_NS::FVector3& hitNormal
+    ) const {
+        auto&& pCollider = ParticleWorldCollider::GetInstance();
+        if (!pCollider || length <= 0.f) {
+            return false;
+        }
+
+        const bool isWorldSpace = effect.main.simulationSpace == ParticleSimulationSpace::World;
+
+        const SR_MATH_NS::FVector3 worldStart = isWorldSpace ? start : TransformPosition(context.emitterMatrix, start);
+        const SR_MATH_NS::FVector3 worldOffset = isWorldSpace ? direction * length : TransformDirection(context.emitterMatrix, direction * length);
+        const float_t worldLength = worldOffset.Length();
+
+        if (worldLength < 1e-6f) {
+            return false;
+        }
+
+        SR_MATH_NS::FVector3 hitPosition;
+        SR_MATH_NS::FVector3 worldNormal;
+
+        if (!pCollider->Raycast(worldStart, worldOffset / worldLength, worldLength, effect.collision.collidesWith, hitPosition, worldNormal)) {
+            return false;
+        }
+
+        /// Масштаб эмиттера может быть неравномерным: расстояние переводится долей пути, а не длиной
+        hitDistance = length * SR_CLAMP((hitPosition - worldStart).Length() / worldLength, 0.f, 1.f);
+
+        hitNormal = isWorldSpace ? worldNormal : TransformDirection(context.emitterInverseMatrix, worldNormal);
+        const float_t normalLength = hitNormal.Length();
+        hitNormal = normalLength > 1e-6f ? hitNormal / normalLength : -direction;
+
+        return true;
     }
 
     void ParticleSimulation::SpawnChain(const ParticleEffect& effect, const ParticleSimulationContext& context, const SR_MATH_NS::FVector3& start,
@@ -758,6 +1090,17 @@ namespace SR_GRAPH_NS {
             if (distance < hitDistance) {
                 hitDistance = distance;
                 hitNormal = normal;
+                isHit = true;
+            }
+        }
+
+        if (effect.collision.enabled && effect.collision.type == ParticleCollisionType::World) {
+            float_t worldHitDistance = 0.f;
+            SR_MATH_NS::FVector3 worldHitNormal;
+
+            if (RaycastWorld(effect, context, start, direction, hitDistance, worldHitDistance, worldHitNormal)) {
+                hitDistance = SR_MAX(worldHitDistance, 0.01f);
+                hitNormal = worldHitNormal;
                 isHit = true;
             }
         }
@@ -808,6 +1151,8 @@ namespace SR_GRAPH_NS {
 
             const uint32_t index = buffer.count++;
             const float_t t = static_cast<float_t>(point) / static_cast<float_t>(segmentsCount);
+            const bool isImpactPoint = isHit && point == segmentsCount;
+            const float_t pointWidth = width * (1.f - taper * t);
 
             buffer.positions[index] = points[point];
             buffer.velocities[index] = velocity;
@@ -815,13 +1160,17 @@ namespace SR_GRAPH_NS {
             buffer.displacements[index] = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
             buffer.jitterKeys[index] = isBranch && point == 0 ? anchorKey : GetChainPointKey(seed, branchId, point);
             buffer.jitterWeights[index] = getJitterWeight(t);
-            buffer.flags[index] = isHit && point == segmentsCount ? ParticleChainImpactFlag : 0;
+            buffer.flags[index] = isImpactPoint ? ParticleChainImpactFlag : 0;
+            buffer.impactNormals[index] = isImpactPoint ? hitNormal : SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
             buffer.trailDistances[index] = 0.f;
             buffer.ages[index] = 0.f;
             buffer.lifetimes[index] = lifetime;
-            buffer.startSizes[index] = width * (1.f - taper * t);
-            buffer.sizes[index] = buffer.startSizes[index];
+            buffer.startSizes[index] = pointWidth;
+            buffer.sizes[index] = pointWidth;
+            buffer.startSizesYZ[index] = SR_MATH_NS::FVector2(pointWidth, pointWidth);
+            buffer.sizesYZ[index] = buffer.startSizesYZ[index];
             buffer.rotations[index] = 0.f;
+            buffer.rotationsXZ[index] = SR_MATH_NS::FVector2(0.f, 0.f);
             buffer.startColors[index] = color;
             buffer.colors[index] = color;
             buffer.frames[index] = 0.f;
@@ -833,7 +1182,7 @@ namespace SR_GRAPH_NS {
 
         if (isHit) {
             const SR_MATH_NS::FVector3 impactVelocity = (direction - hitNormal * (2.f * direction.Dot(hitNormal))) * chain.impactSpeed;
-            AddEventAt(context, ParticleSubEmitterEvent::Collision, end, impactVelocity, seed, isWorldSpace);
+            AddEventAt(context, ParticleSubEmitterEvent::Collision, end, impactVelocity, seed, SR_UINT32_MAX, isWorldSpace);
         }
 
         if (isBranch) {
@@ -863,42 +1212,85 @@ namespace SR_GRAPH_NS {
     void ParticleSimulation::RemoveDead(const ParticleEffect& effect, const ParticleSimulationContext& context) {
         auto&& buffer = m_particles;
         const bool isWorldSpace = effect.main.simulationSpace == ParticleSimulationSpace::World;
+        const ParticleRingBufferMode ringBufferMode = effect.main.ringBufferMode;
 
         for (uint32_t i = 0; i < buffer.count;) {
-            if (buffer.ages[i] >= buffer.lifetimes[i]) {
-                AddEvent(context, ParticleSubEmitterEvent::Death, i, isWorldSpace);
-                buffer.Remove(i);
+            const bool isKilled = (buffer.flags[i] & ParticleDeadFlag) != 0;
+
+            if (buffer.ages[i] < buffer.lifetimes[i] && !isKilled) {
+                ++i;
                 continue;
             }
 
-            ++i;
+            /// Кольцевой буфер держит частицу до замены: время жизни замирает у конца или идёт по кругу
+            if (!isKilled && ringBufferMode != ParticleRingBufferMode::Disabled) {
+                if (ringBufferMode == ParticleRingBufferMode::PauseUntilReplaced) {
+                    buffer.ages[i] = buffer.lifetimes[i] * 0.9999f;
+                }
+                else {
+                    buffer.ages[i] = std::fmod(buffer.ages[i], buffer.lifetimes[i]);
+                }
+                ++i;
+                continue;
+            }
+
+            AddEvent(context, ParticleSubEmitterEvent::Death, i, isWorldSpace);
+            buffer.Remove(i);
         }
     }
 
-    bool ParticleSimulation::UpdateCollisions(const ParticleEffect& effect, const ParticleSimulationContext& context) {
-        SR_TRACY_ZONE;
-
+    bool ParticleSimulation::ApplyCollisionResponse(const ParticleEffect& effect, const ParticleSimulationContext& context, uint32_t index, const SR_MATH_NS::FVector3& normal) {
         auto&& collision = effect.collision;
         auto&& buffer = m_particles;
+        auto&& velocity = buffer.velocities[index];
 
-        if (!collision.enabled || collision.planes.empty() || buffer.count == 0) {
+        const float_t normalSpeed = normal.Dot(velocity);
+        if (normalSpeed >= 0.f) {
             return false;
         }
-
-        const bool isWorldSpace = effect.main.simulationSpace == ParticleSimulationSpace::World;
-
-        BuildCollisionPlanes(effect, context);
 
         const float_t dampen = SR_CLAMP(collision.dampen, 0.f, 1.f);
         const float_t bounce = SR_MAX(collision.bounce, 0.f);
         const float_t lifetimeLoss = SR_CLAMP(collision.lifetimeLoss, 0.f, 1.f);
+
+        const SR_MATH_NS::FVector3 normalVelocity = normal * normalSpeed;
+        const SR_MATH_NS::FVector3 tangentVelocity = velocity - normalVelocity;
+        velocity = tangentVelocity * (1.f - dampen) - normalVelocity * bounce;
+
+        buffer.ages[index] += buffer.lifetimes[index] * lifetimeLoss;
+
+        const bool isWorldSpace = effect.main.simulationSpace == ParticleSimulationSpace::World;
+        AddEvent(context, ParticleSubEmitterEvent::Collision, index, isWorldSpace);
+
+        const bool isTooSlow = collision.minKillSpeed > 0.f && velocity.Length() < collision.minKillSpeed;
+
+        /// Гибель от удара не задерживается кольцевым буфером
+        if (isTooSlow || buffer.ages[index] >= buffer.lifetimes[index]) {
+            buffer.flags[index] |= ParticleDeadFlag;
+            return true;
+        }
+
+        return false;
+    }
+
+    bool ParticleSimulation::UpdateCollisions(const ParticleEffect& effect, const ParticleSimulationContext& context) {
+        auto&& collision = effect.collision;
+        auto&& buffer = m_particles;
+
+        if (!collision.enabled || collision.type != ParticleCollisionType::Planes || collision.planes.empty() || buffer.count == 0) {
+            return false;
+        }
+
+        SR_TRACY_ZONE;
+
+        BuildCollisionPlanes(effect, context);
+
         const float_t radiusScale = SR_MAX(collision.radiusScale, 0.f);
 
         bool hasDead = false;
 
         for (uint32_t i = 0; i < buffer.count; ++i) {
             auto&& position = buffer.positions[i];
-            auto&& velocity = buffer.velocities[i];
             const float_t radius = buffer.sizes[i] * radiusScale;
 
             for (auto&& plane : m_collisionPlanes) {
@@ -911,28 +1303,120 @@ namespace SR_GRAPH_NS {
 
                 position = position - normal * distance;
 
-                const float_t normalSpeed = normal.Dot(velocity);
-                if (normalSpeed >= 0.f) {
-                    continue;
-                }
-
-                const SR_MATH_NS::FVector3 normalVelocity = normal * normalSpeed;
-                const SR_MATH_NS::FVector3 tangentVelocity = velocity - normalVelocity;
-                velocity = tangentVelocity * (1.f - dampen) - normalVelocity * bounce;
-
-                buffer.ages[i] += buffer.lifetimes[i] * lifetimeLoss;
-
-                AddEvent(context, ParticleSubEmitterEvent::Collision, i, isWorldSpace);
-
-                if (collision.minKillSpeed > 0.f && velocity.Length() < collision.minKillSpeed) {
-                    buffer.ages[i] = buffer.lifetimes[i];
-                }
-
-                hasDead |= buffer.ages[i] >= buffer.lifetimes[i];
+                hasDead |= ApplyCollisionResponse(effect, context, i, normal);
             }
         }
 
         return hasDead;
+    }
+
+    bool ParticleSimulation::UpdateWorldCollisions(const ParticleEffect& effect, const ParticleSimulationContext& context) {
+        auto&& collision = effect.collision;
+        auto&& buffer = m_particles;
+
+        if (!collision.enabled || collision.type != ParticleCollisionType::World || buffer.count == 0 || !ParticleWorldCollider::GetInstance()) {
+            return false;
+        }
+
+        SR_TRACY_ZONE;
+
+        const float_t radiusScale = SR_MAX(collision.radiusScale, 0.f);
+        const uint32_t count = buffer.count;
+        const uint32_t queries = collision.maxQueriesPerStep == 0 ? count : SR_MIN(count, collision.maxQueriesPerStep);
+
+        uint32_t index = m_worldCollisionCursor % count;
+        bool hasDead = false;
+
+        /// Луч по пути частицы за шаг: быстрая частица не проскакивает тонкую стену, как при проверке одной точки
+        for (uint32_t query = 0; query < queries; ++query, index = (index + 1) % count) {
+            auto&& start = m_stepStartPositions[index];
+            const SR_MATH_NS::FVector3 offset = buffer.positions[index] - start;
+            const float_t length = offset.Length();
+
+            if (length < 1e-6f) {
+                continue;
+            }
+
+            const SR_MATH_NS::FVector3 direction = offset / length;
+            const float_t radius = buffer.sizes[index] * radiusScale;
+
+            float_t hitDistance = 0.f;
+            SR_MATH_NS::FVector3 normal;
+
+            if (!RaycastWorld(effect, context, start, direction, length + radius, hitDistance, normal)) {
+                continue;
+            }
+
+            buffer.positions[index] = start + direction * hitDistance + normal * radius;
+
+            hasDead |= ApplyCollisionResponse(effect, context, index, normal);
+        }
+
+        m_worldCollisionCursor = index;
+
+        return hasDead;
+    }
+
+    SR_MATH_NS::FVector3 ParticleSimulation::GetExternalForce(const ParticleEffect& effect, const ParticleSimulationContext& context,
+        uint32_t index, float_t& drag
+    ) const {
+        auto&& externalForces = effect.externalForces;
+        auto&& buffer = m_particles;
+
+        const bool isWorldSpace = effect.main.simulationSpace == ParticleSimulationSpace::World;
+        const SR_MATH_NS::FVector3 position = isWorldSpace ? buffer.positions[index] : TransformPosition(context.emitterMatrix, buffer.positions[index]);
+        const SR_MATH_NS::FVector3 velocity = isWorldSpace ? buffer.velocities[index] : TransformDirection(context.emitterMatrix, buffer.velocities[index]);
+
+        SR_MATH_NS::FVector3 acceleration(0.f, 0.f, 0.f);
+        drag = 0.f;
+
+        for (auto&& field : *context.pForceFields) {
+            if (!SR_MATH_NS::IsMaskIncludedSubMask(externalForces.influenceMask.mask, field.tagMask)) {
+                continue;
+            }
+
+            const SR_MATH_NS::FVector3 local = TransformPosition(field.inverseMatrix, position);
+
+            const bool isInside = field.isBox
+                ? std::abs(local.x) <= field.extents.x && std::abs(local.y) <= field.extents.y && std::abs(local.z) <= field.extents.z
+                : local.Length() <= field.extents.x;
+
+            if (!isInside) {
+                continue;
+            }
+
+            acceleration += field.directional;
+
+            const SR_MATH_NS::FVector3 toCenter = field.center - position;
+            const float_t distance = toCenter.Length();
+
+            if (distance > 1e-4f) {
+                acceleration += toCenter * (field.gravity / distance);
+            }
+
+            /// Вихрь задаёт целевую скорость вращения, а не постоянное ускорение: иначе скорость растёт без предела
+            /// и частицы вылетают из поля. Подтягивается только движение поперёк оси, вдоль неё частица свободна
+            if (field.rotationAttraction > 0.f) {
+                SR_MATH_NS::FVector3 radial = position - field.center;
+                radial = radial - field.axis * field.axis.Dot(radial);
+
+                const SR_MATH_NS::FVector3 targetVelocity = field.axis.Cross(radial) * field.rotationSpeed;
+                const SR_MATH_NS::FVector3 crossVelocity = velocity - field.axis * field.axis.Dot(velocity);
+
+                acceleration += (targetVelocity - crossVelocity) * field.rotationAttraction;
+
+                /// Поворот скорости вместе с вихрем: на окружности это центростремительное ускорение. Без него
+                /// подтянутая к касательной частица уходит по инерции наружу и вылетает из поля
+                acceleration += field.axis.Cross(crossVelocity) * field.rotationSpeed;
+            }
+
+            drag += field.drag;
+        }
+
+        acceleration *= externalForces.multiplier;
+        drag *= externalForces.multiplier;
+
+        return isWorldSpace ? acceleration : TransformDirection(context.emitterInverseMatrix, acceleration);
     }
 
     void ParticleSimulation::UpdateParticles(const ParticleEffect& effect, const ParticleSimulationContext& context, float_t deltaTime) {
@@ -972,15 +1456,25 @@ namespace SR_GRAPH_NS {
         auto&& velocityOverLifetime = effect.velocityOverLifetime;
         auto&& limitVelocity = effect.limitVelocityOverLifetime;
         auto&& noise = effect.noise;
+        auto&& inheritVelocity = effect.inheritVelocity;
+        auto&& collision = effect.collision;
 
         const uint32_t trailBit = 1U << static_cast<uint32_t>(ParticleSubEmitterEvent::Trail);
         const bool isTrailRequested = (context.eventsMask & trailBit) != 0 && context.trailSpacing > 0.f;
+        const bool hasForceFields = effect.externalForces.enabled && context.pForceFields && !context.pForceFields->empty();
+        const bool isInheritCurrent = inheritVelocity.enabled && isWorldSpace && inheritVelocity.mode == ParticleInheritVelocityMode::Current;
+        const bool isWorldCollision = collision.enabled && collision.type == ParticleCollisionType::World && ParticleWorldCollider::GetInstance();
+
+        if (isWorldCollision && m_stepStartPositions.size() < buffer.count) {
+            m_stepStartPositions.resize(buffer.GetCapacity());
+        }
 
         for (uint32_t i = 0; i < buffer.count; ++i) {
             const float_t t = buffer.ages[i] / buffer.lifetimes[i];
             const uint32_t seed = buffer.seeds[i];
 
             SR_MATH_NS::FVector3 acceleration = gravity;
+            float_t fieldDrag = 0.f;
 
             if (force.enabled) {
                 const SR_MATH_NS::FVector3 localForce(
@@ -991,8 +1485,16 @@ namespace SR_GRAPH_NS {
                 acceleration += toSimulationSpace(localForce, force.space);
             }
 
+            if (hasForceFields) {
+                acceleration += GetExternalForce(effect, context, i, fieldDrag);
+            }
+
             auto&& velocity = buffer.velocities[i];
             velocity += acceleration * deltaTime;
+
+            if (fieldDrag > 0.f) {
+                velocity = velocity * SR_MAX(1.f - fieldDrag * deltaTime, 0.f);
+            }
 
             if (limitVelocity.enabled) {
                 const float_t limit = limitVelocity.speed.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::LimitVelocity));
@@ -1025,34 +1527,85 @@ namespace SR_GRAPH_NS {
             }
 
             if (noise.enabled) {
-                const float_t strength = noise.strength.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::Noise));
-                buffer.animatedVelocities[i] += SampleCurlNoise(noise, buffer.positions[i], m_noiseTime) * strength;
+                const float_t strengthX = noise.strength.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::Noise));
+                float_t strengthY = strengthX;
+                float_t strengthZ = strengthX;
+
+                if (noise.separateAxes) {
+                    strengthY = noise.strengthY.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::NoiseY));
+                    strengthZ = noise.strengthZ.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::NoiseZ));
+                }
+
+                const SR_MATH_NS::FVector3 curl = SampleCurlNoise(noise, buffer.positions[i], m_noiseTime);
+                buffer.animatedVelocities[i] += SR_MATH_NS::FVector3(curl.x * strengthX, curl.y * strengthY, curl.z * strengthZ);
+            }
+
+            if (isInheritCurrent) {
+                buffer.animatedVelocities[i] += context.emitterVelocity * inheritVelocity.multiplier.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::InheritVelocity));
             }
 
             const SR_MATH_NS::FVector3 start = buffer.positions[i];
             buffer.positions[i] += (velocity + buffer.animatedVelocities[i]) * deltaTime;
+
+            if (isWorldCollision) {
+                m_stepStartPositions[i] = start;
+            }
 
             if (isTrailRequested) {
                 AddTrailEvents(context, i, start, isWorldSpace);
             }
         }
 
-        if (UpdateCollisions(effect, context)) {
+        const bool hasPlaneDead = UpdateCollisions(effect, context);
+        const bool hasWorldDead = isWorldCollision && UpdateWorldCollisions(effect, context);
+
+        if (hasPlaneDead || hasWorldDead) {
             RemoveDead(effect, context);
         }
 
         ApplyJitter(effect);
         UpdateChainImpacts(effect, context, deltaTime);
+        UpdateRotations(effect, deltaTime);
+        UpdateAppearance(effect, 0);
+    }
 
-        if (effect.rotationOverLifetime.enabled) {
-            auto&& angularVelocity = effect.rotationOverLifetime.angularVelocity;
-            for (uint32_t i = 0; i < buffer.count; ++i) {
-                const float_t t = buffer.ages[i] / buffer.lifetimes[i];
-                buffer.rotations[i] += angularVelocity.Evaluate(t, ParticleRandomFloat01(buffer.seeds[i], ParticleRandomStream::RotationSpeed)) * deltaTime;
-            }
+    void ParticleSimulation::UpdateRotations(const ParticleEffect& effect, float_t deltaTime) {
+        auto&& rotationOverLifetime = effect.rotationOverLifetime;
+        auto&& rotationBySpeed = effect.rotationBySpeed;
+
+        if (!rotationOverLifetime.enabled && !rotationBySpeed.enabled) {
+            return;
         }
 
-        UpdateAppearance(effect, 0);
+        auto&& buffer = m_particles;
+
+        const float_t speedSpan = rotationBySpeed.speedRange.y - rotationBySpeed.speedRange.x;
+
+        for (uint32_t i = 0; i < buffer.count; ++i) {
+            const float_t t = buffer.ages[i] / buffer.lifetimes[i];
+            const uint32_t seed = buffer.seeds[i];
+            const float_t step = GetRotationSign(effect, seed) * deltaTime;
+
+            if (rotationOverLifetime.enabled) {
+                buffer.rotations[i] += rotationOverLifetime.angularVelocity.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::RotationSpeed)) * step;
+
+                if (rotationOverLifetime.separateAxes) {
+                    buffer.rotationsXZ[i] += SR_MATH_NS::FVector2(
+                        rotationOverLifetime.angularVelocityX.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::RotationSpeedX)),
+                        rotationOverLifetime.angularVelocityZ.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::RotationSpeedZ))
+                    ) * step;
+                }
+            }
+
+            if (rotationBySpeed.enabled) {
+                const float_t speed = (buffer.velocities[i] + buffer.animatedVelocities[i]).Length();
+                const float_t speed01 = std::abs(speedSpan) < 1e-6f
+                    ? (speed >= rotationBySpeed.speedRange.x ? 1.f : 0.f)
+                    : SR_CLAMP((speed - rotationBySpeed.speedRange.x) / speedSpan, 0.f, 1.f);
+
+                buffer.rotations[i] += rotationBySpeed.angularVelocity.Evaluate(speed01, ParticleRandomFloat01(seed, ParticleRandomStream::RotationBySpeed)) * step;
+            }
+        }
     }
 
     SR_MATH_NS::FVector3 ParticleSimulation::GetOrbitalVelocity(const ParticleEffect& effect, const ParticleSimulationContext& context,
@@ -1157,18 +1710,31 @@ namespace SR_GRAPH_NS {
         if (sizeOverLifetime.enabled || sizeBySpeed.enabled) {
             for (uint32_t i = first; i < buffer.count; ++i) {
                 const uint32_t seed = buffer.seeds[i];
-                float_t size = buffer.startSizes[i];
+                float_t scaleX = 1.f;
+                float_t scaleY = 1.f;
+                float_t scaleZ = 1.f;
 
                 if (sizeOverLifetime.enabled) {
                     const float_t t = buffer.ages[i] / buffer.lifetimes[i];
-                    size *= SR_MAX(sizeOverLifetime.size.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::Size)), 0.f);
+                    scaleX = SR_MAX(sizeOverLifetime.size.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::Size)), 0.f);
+                    scaleY = scaleX;
+                    scaleZ = scaleX;
+
+                    if (sizeOverLifetime.separateAxes) {
+                        scaleY = SR_MAX(sizeOverLifetime.sizeY.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::SizeY)), 0.f);
+                        scaleZ = SR_MAX(sizeOverLifetime.sizeZ.Evaluate(t, ParticleRandomFloat01(seed, ParticleRandomStream::SizeZ)), 0.f);
+                    }
                 }
 
                 if (sizeBySpeed.enabled) {
-                    size *= SR_MAX(sizeBySpeed.size.Evaluate(speed01(i, sizeBySpeed.speedRange), ParticleRandomFloat01(seed, ParticleRandomStream::SizeBySpeed)), 0.f);
+                    const float_t speedScale = SR_MAX(sizeBySpeed.size.Evaluate(speed01(i, sizeBySpeed.speedRange), ParticleRandomFloat01(seed, ParticleRandomStream::SizeBySpeed)), 0.f);
+                    scaleX *= speedScale;
+                    scaleY *= speedScale;
+                    scaleZ *= speedScale;
                 }
 
-                buffer.sizes[i] = size;
+                buffer.sizes[i] = buffer.startSizes[i] * scaleX;
+                buffer.sizesYZ[i] = SR_MATH_NS::FVector2(buffer.startSizesYZ[i].x * scaleY, buffer.startSizesYZ[i].y * scaleZ);
             }
         }
 
@@ -1199,7 +1765,7 @@ namespace SR_GRAPH_NS {
         return SR_MATH_NS::FVector3(radius * std::cos(angle), z, radius * std::sin(angle));
     }
 
-    void ParticleSimulation::GenerateShapePoint(const ParticleShapeModule& shape, SR_MATH_NS::FVector3& position, SR_MATH_NS::FVector3& direction) {
+    void ParticleSimulation::GenerateShapePoint(const ParticleShapeModule& shape, const ParticleMeshShape* pMeshShape, SR_MATH_NS::FVector3& position, SR_MATH_NS::FVector3& direction) {
         static constexpr float_t degreesToRadians = static_cast<float_t>(SR_PI / 180.0);
 
         const float_t thickness = SR_CLAMP(shape.radiusThickness, 0.f, 1.f);
@@ -1264,6 +1830,18 @@ namespace SR_GRAPH_NS {
                     m_rng.Range(-0.5f, 0.5f) * shape.boxSize.z
                 );
                 direction = SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
+                break;
+            }
+            case ParticleShapeType::Mesh: {
+                /// Частицы летят вдоль нормали поверхности
+                if (pMeshShape && !pMeshShape->IsEmpty()) {
+                    pMeshShape->Sample(shape.meshMode, m_rng, position, direction);
+                    position += direction * shape.meshNormalOffset;
+                }
+                else {
+                    position = SR_MATH_NS::FVector3(0.f, 0.f, 0.f);
+                    direction = SR_MATH_NS::FVector3(0.f, 1.f, 0.f);
+                }
                 break;
             }
             default:

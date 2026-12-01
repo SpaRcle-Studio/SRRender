@@ -5,12 +5,13 @@
 #ifndef SR_ENGINE_GRAPHICS_PARTICLE_UPDATER_H
 #define SR_ENGINE_GRAPHICS_PARTICLE_UPDATER_H
 
-#include <Graphics/stdInclude.h>
+#include <Graphics/Particles/ParticleSimulation.h>
 
 #include <Utils/Types/Thread.h>
 
 namespace SR_GRAPH_NS {
     class ParticleSystem;
+    class ParticleForceField;
 
     /// Симуляция идёт в обновлении рендер-сцены: инстанс-буферы заполняются в том же потоке, что и отрисовка.
     /// Симуляция и заполнение инстансов разных эмиттеров независимы и раздаются рабочим потокам,
@@ -24,6 +25,9 @@ namespace SR_GRAPH_NS {
         void Register(ParticleSystem* pSystem);
         void Unregister(ParticleSystem* pSystem);
 
+        void RegisterForceField(ParticleForceField* pField);
+        void UnregisterForceField(ParticleForceField* pField);
+
         void Update(float_t deltaTime);
 
     private:
@@ -36,6 +40,9 @@ namespace SR_GRAPH_NS {
 
     private:
         SR_UTILS_NS::Vector<ParticleSystem*> m_systems;
+        SR_UTILS_NS::Vector<ParticleForceField*> m_forceFields;
+        /// Поля текущего кадра: рабочие потоки читают их, не обращаясь к компонентам
+        SR_UTILS_NS::Vector<ParticleForceFieldData> m_forceFieldsData;
 
         SR_UTILS_NS::Vector<SR_HTYPES_NS::Thread::Ptr> m_workers;
         SR_UTILS_NS::Vector<uint64_t> m_workerGenerations;

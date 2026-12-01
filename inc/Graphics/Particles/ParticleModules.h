@@ -9,6 +9,8 @@
 
 #include <Utils/Math/Vector2.h>
 #include <Utils/Math/Vector3.h>
+#include <Utils/Types/IRawMeshHolder.h>
+#include <Utils/Common/RaycastHit.h>
 
 namespace SR_GRAPH_NS {
     SR_ENUM_NS_CLASS_T(ParticleSimulationSpace, uint8_t,
@@ -16,7 +18,32 @@ namespace SR_GRAPH_NS {
     )
 
     SR_ENUM_NS_CLASS_T(ParticleShapeType, uint8_t,
-        Point, Sphere, Hemisphere, Cone, Box, Circle, Edge, Rectangle
+        Point, Sphere, Hemisphere, Cone, Box, Circle, Edge, Rectangle, Mesh
+    )
+
+    SR_ENUM_NS_CLASS_T(ParticleMeshShapeMode, uint8_t,
+        Vertex, Edge, Triangle
+    )
+
+    /// Что делать с объектом, когда эмиттер закончил излучение и все его частицы погибли
+    SR_ENUM_NS_CLASS_T(ParticleStopAction, uint8_t,
+        None, Disable, Destroy
+    )
+
+    /// PauseUntilReplaced - частица в конце жизни замирает и исчезает только когда её место займёт новая,
+    /// LoopUntilReplaced - время жизни идёт по кругу до замены
+    SR_ENUM_NS_CLASS_T(ParticleRingBufferMode, uint8_t,
+        Disabled, PauseUntilReplaced, LoopUntilReplaced
+    )
+
+    /// World - столкновения с коллайдерами физики сцены
+    SR_ENUM_NS_CLASS_T(ParticleCollisionType, uint8_t,
+        Planes, World
+    )
+
+    /// Initial - скорость эмиттера добавляется при рождении, Current - всё время жизни, вслед за эмиттером
+    SR_ENUM_NS_CLASS_T(ParticleInheritVelocityMode, uint8_t,
+        Initial, Current
     )
 
     SR_ENUM_NS_CLASS_T(ParticleRenderMode, uint8_t,
@@ -31,9 +58,10 @@ namespace SR_GRAPH_NS {
         Automatic, AlwaysSimulate, Pause, PauseAndCatchup
     )
 
-    /// Trail - точки вдоль пути частицы через равные расстояния (шаг задаёт дочерний эмиттер)
+    /// Trail - точки вдоль пути частицы через равные расстояния (шаг задаёт дочерний эмиттер).
+    /// Manual - по вызову ParticleSystem::TriggerSubEmitter у родительского эмиттера.
     SR_ENUM_NS_CLASS_T(ParticleSubEmitterEvent, uint8_t,
-        None, Birth, Death, Collision, Trail
+        None, Birth, Death, Collision, Trail, Manual
     )
 
     /// @dontScript
@@ -54,10 +82,24 @@ namespace SR_GRAPH_NS {
         ParticleMinMaxCurve startLifetime;
         /// @property @tooltip(Начальная скорость вдоль направления формы)
         ParticleMinMaxCurve startSpeed;
-        /// @property
+        /// @property @tooltip(Размеры по осям задаются отдельно: X - startSize, Y и Z - свои кривые. Z действует только в режиме Mesh)
+        bool startSize3D = false;
+        /// @property @tooltip(Начальный размер, при startSize3D - по оси X)
         ParticleMinMaxCurve startSize;
-        /// @property @tooltip(Начальный поворот, градусы)
+        /// @property @condition(This.startSize3D)
+        ParticleMinMaxCurve startSizeY;
+        /// @property @condition(This.startSize3D)
+        ParticleMinMaxCurve startSizeZ;
+        /// @property @tooltip(Поворот меша по всем осям: X и Z - свои кривые, startRotation - вокруг Y. Только режим Mesh)
+        bool startRotation3D = false;
+        /// @property @tooltip(Начальный поворот, градусы: у билборда - в плоскости экрана, у меша - вокруг оси Y)
         ParticleMinMaxCurve startRotation;
+        /// @property @condition(This.startRotation3D)
+        ParticleMinMaxCurve startRotationX;
+        /// @property @condition(This.startRotation3D)
+        ParticleMinMaxCurve startRotationZ;
+        /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Доля частиц с поворотом и вращением в обратную сторону)
+        float_t flipRotation = 0.f;
         /// @property
         ParticleMinMaxGradient startColor;
         /// @property @drag(0.01f) @tooltip(Множитель ускорения свободного падения)
@@ -72,6 +114,10 @@ namespace SR_GRAPH_NS {
         uint32_t randomSeed = 0;
         /// @property @tooltip(Поведение вне поля зрения камеры. Automatic: повторяющийся эффект замирает, однократный симулируется)
         ParticleCullingMode cullingMode = ParticleCullingMode::Automatic;
+        /// @property @tooltip(Действие с объектом после окончания эффекта: излучение завершено и частиц не осталось)
+        ParticleStopAction stopAction = ParticleStopAction::None;
+        /// @property @tooltip(Частицы живут, пока их не заменят новые: при заполнении maxParticles новая частица занимает место самой старой)
+        ParticleRingBufferMode ringBufferMode = ParticleRingBufferMode::Disabled;
     };
 
     /// @dontScript
@@ -137,6 +183,12 @@ namespace SR_GRAPH_NS {
         float_t randomizeDirection = 0.f;
         /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Смешивание направления с направлением от центра формы)
         float_t sphericalizeDirection = 0.f;
+        /// @property @condition(This.shapeType == ParticleShapeType::Mesh) @tooltip(Меш, с поверхности которого излучаются частицы, в осях формы)
+        SR_HTYPES_NS::RawMeshHolder mesh;
+        /// @property @condition(This.shapeType == ParticleShapeType::Mesh) @tooltip(Точки рождения: вершины, рёбра или поверхность треугольников с учётом площади)
+        ParticleMeshShapeMode meshMode = ParticleMeshShapeMode::Triangle;
+        /// @property @drag(0.01f) @condition(This.shapeType == ParticleShapeType::Mesh) @tooltip(Сдвиг точки рождения вдоль нормали меша, м)
+        float_t meshNormalOffset = 0.f;
     };
 
     /// @dontScript
@@ -217,8 +269,14 @@ namespace SR_GRAPH_NS {
 
         /// @property
         bool enabled = false;
+        /// @property @tooltip(Свои кривые по осям: X - size, Y и Z - отдельные. Z действует только в режиме Mesh)
+        bool separateAxes = false;
         /// @property @tooltip(Умножается на начальный размер)
         ParticleMinMaxCurve size;
+        /// @property @condition(This.separateAxes)
+        ParticleMinMaxCurve sizeY;
+        /// @property @condition(This.separateAxes)
+        ParticleMinMaxCurve sizeZ;
     };
 
     /// @dontScript
@@ -229,8 +287,55 @@ namespace SR_GRAPH_NS {
 
         /// @property
         bool enabled = false;
-        /// @property @tooltip(Угловая скорость, градусы в секунду)
+        /// @property @tooltip(Вращение меша и по осям X, Z (angularVelocity - вокруг Y). Только режим Mesh)
+        bool separateAxes = false;
+        /// @property @tooltip(Угловая скорость, градусы в секунду: у билборда - в плоскости экрана, у меша - вокруг оси Y)
         ParticleMinMaxCurve angularVelocity;
+        /// @property @condition(This.separateAxes)
+        ParticleMinMaxCurve angularVelocityX;
+        /// @property @condition(This.separateAxes)
+        ParticleMinMaxCurve angularVelocityZ;
+    };
+
+    /// @dontScript
+    struct SR_GRAPHICS_DLL_API ParticleRotationBySpeedModule : public SR_UTILS_NS::Serializable {
+        SR_STRUCT()
+
+        ParticleRotationBySpeedModule();
+
+        /// @property
+        bool enabled = false;
+        /// @property @tooltip(Угловая скорость, градусы в секунду; время кривой - скорость в диапазоне speedRange)
+        ParticleMinMaxCurve angularVelocity;
+        /// @property @tooltip(Скорость, соответствующая началу и концу кривой)
+        SR_MATH_NS::FVector2 speedRange = SR_MATH_NS::FVector2(0.f, 1.f);
+    };
+
+    /// @dontScript
+    struct SR_GRAPHICS_DLL_API ParticleInheritVelocityModule : public SR_UTILS_NS::Serializable {
+        SR_STRUCT()
+
+        ParticleInheritVelocityModule();
+
+        /// @property
+        bool enabled = false;
+        /// @property
+        ParticleInheritVelocityMode mode = ParticleInheritVelocityMode::Initial;
+        /// @property @tooltip(Доля скорости эмиттера; время кривой - время жизни частицы)
+        ParticleMinMaxCurve multiplier;
+    };
+
+    /// Силы от компонентов ParticleForceField на сцене.
+    /// @dontScript
+    struct SR_GRAPHICS_DLL_API ParticleExternalForcesModule : public SR_UTILS_NS::Serializable {
+        SR_STRUCT()
+
+        /// @property
+        bool enabled = false;
+        /// @property @drag(0.01f) @tooltip(Множитель всех сил полей)
+        float_t multiplier = 1.f;
+        /// @property @tooltip(Поля, объекты которых имеют подходящий тег)
+        SR_UTILS_NS::LayerMask influenceMask;
     };
 
     /// @dontScript
@@ -270,8 +375,14 @@ namespace SR_GRAPH_NS {
 
         /// @property
         bool enabled = false;
+        /// @property @tooltip(Своя сила по осям: X - strength, Y и Z - отдельные)
+        bool separateAxes = false;
         /// @property @tooltip(Скорость, добавляемая шумом; время кривой - время жизни частицы)
         ParticleMinMaxCurve strength;
+        /// @property @condition(This.separateAxes)
+        ParticleMinMaxCurve strengthY;
+        /// @property @condition(This.separateAxes)
+        ParticleMinMaxCurve strengthZ;
         /// @property @drag(0.01f) @range(0.001f, 100.f) @tooltip(Частота шума в пространстве, 1/м)
         float_t frequency = 0.5f;
         /// @property @drag(0.01f) @range(0.f, 100.f) @tooltip(Скорость изменения поля во времени)
@@ -300,9 +411,16 @@ namespace SR_GRAPH_NS {
 
         /// @property
         bool enabled = false;
-        /// @property @tooltip(Пространство, в котором заданы плоскости)
+        /// @property @tooltip(Planes - заданные плоскости, World - коллайдеры физики сцены)
+        ParticleCollisionType type = ParticleCollisionType::Planes;
+        /// @property @condition(This.type == ParticleCollisionType::World) @tooltip(Коллайдеры, объекты которых имеют подходящий тег)
+        SR_UTILS_NS::LayerMask collidesWith;
+        /// @property @range(0, 100000) @condition(This.type == ParticleCollisionType::World)
+        /// @tooltip(Запросов к физике за шаг, 0 - без ограничения. Остальные частицы проверяются на следующих шагах по очереди)
+        uint32_t maxQueriesPerStep = 512;
+        /// @property @tooltip(Пространство, в котором заданы плоскости) @condition(This.type == ParticleCollisionType::Planes)
         ParticleSimulationSpace space = ParticleSimulationSpace::Local;
-        /// @property
+        /// @property @condition(This.type == ParticleCollisionType::Planes)
         SR_UTILS_NS::Vector<ParticleCollisionPlane> planes;
         /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Доля касательной скорости, теряемая при ударе)
         float_t dampen = 0.f;

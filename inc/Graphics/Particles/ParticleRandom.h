@@ -33,7 +33,9 @@ namespace SR_GRAPH_NS {
         StartLifetime = 1, StartSpeed, StartSize, StartRotation, StartColor,
         VelocityX, VelocityY, VelocityZ, ForceX, ForceY, ForceZ,
         LimitVelocity, Color, Size, RotationSpeed, Frame, StartFrame, Noise,
-        ColorBySpeed, SizeBySpeed, OrbitalX, OrbitalY, OrbitalZ, Radial, Jitter
+        ColorBySpeed, SizeBySpeed, OrbitalX, OrbitalY, OrbitalZ, Radial, Jitter,
+        FlipRotation, StartSizeY, StartSizeZ, StartRotationX, StartRotationZ, SizeY, SizeZ,
+        RotationSpeedX, RotationSpeedZ, RotationBySpeed, InheritVelocity, NoiseY, NoiseZ
     };
 
     SR_NODISCARD SR_FORCE_INLINE float_t ParticleRandomFloat01(uint32_t seed, ParticleRandomStream stream) noexcept {

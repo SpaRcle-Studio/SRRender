@@ -4,6 +4,7 @@
 
 #include <Graphics/Particles/ParticleUpdater.h>
 #include <Graphics/Particles/ParticleSystem.h>
+#include <Graphics/Particles/ParticleForceField.h>
 
 namespace SR_GRAPH_NS {
     /// Меньше эмиттеров быстрее обновить в одном потоке, чем раздавать
@@ -33,6 +34,25 @@ namespace SR_GRAPH_NS {
         }
     }
 
+    void ParticleUpdater::RegisterForceField(ParticleForceField* pField) {
+        for (auto&& pRegistered : m_forceFields) {
+            if (pRegistered == pField) {
+                return;
+            }
+        }
+        m_forceFields.emplace_back(pField);
+    }
+
+    void ParticleUpdater::UnregisterForceField(ParticleForceField* pField) {
+        for (uint64_t i = 0; i < m_forceFields.size(); ++i) {
+            if (m_forceFields[i] == pField) {
+                m_forceFields[i] = m_forceFields.back();
+                m_forceFields.pop_back();
+                return;
+            }
+        }
+    }
+
     void ParticleUpdater::Update(float_t deltaTime) {
         SR_TRACY_ZONE;
 
@@ -44,8 +64,13 @@ namespace SR_GRAPH_NS {
             StartWorkers();
         }
 
+        m_forceFieldsData.resize(m_forceFields.size());
+        for (uint64_t i = 0; i < m_forceFields.size(); ++i) {
+            m_forceFields[i]->FillData(m_forceFieldsData[i]);
+        }
+
         for (auto&& pSystem : m_systems) {
-            pSystem->PrepareUpdate(deltaTime);
+            pSystem->PrepareUpdate(deltaTime, &m_forceFieldsData);
         }
 
         RunPhase(&ParticleSystem::SimulateParticles);

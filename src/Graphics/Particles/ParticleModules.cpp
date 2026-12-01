@@ -12,7 +12,11 @@ namespace SR_GRAPH_NS {
         , startLifetime(5.f)
         , startSpeed(5.f)
         , startSize(1.f)
+        , startSizeY(1.f)
+        , startSizeZ(1.f)
         , startRotation(0.f)
+        , startRotationX(0.f)
+        , startRotationZ(0.f)
         , startColor(SR_MATH_NS::FColor(1.f, 1.f, 1.f, 1.f))
     { }
 
@@ -52,10 +56,22 @@ namespace SR_GRAPH_NS {
 
     ParticleSizeOverLifetimeModule::ParticleSizeOverLifetimeModule()
         : size(ParticleCurve::Linear(1.f, 0.f), 1.f)
+        , sizeY(ParticleCurve::Linear(1.f, 0.f), 1.f)
+        , sizeZ(ParticleCurve::Linear(1.f, 0.f), 1.f)
     { }
 
     ParticleRotationOverLifetimeModule::ParticleRotationOverLifetimeModule()
         : angularVelocity(45.f)
+        , angularVelocityX(0.f)
+        , angularVelocityZ(0.f)
+    { }
+
+    ParticleRotationBySpeedModule::ParticleRotationBySpeedModule()
+        : angularVelocity(ParticleCurve::Linear(0.f, 1.f), 180.f)
+    { }
+
+    ParticleInheritVelocityModule::ParticleInheritVelocityModule()
+        : multiplier(1.f)
     { }
 
     ParticleColorBySpeedModule::ParticleColorBySpeedModule() {
@@ -71,6 +87,8 @@ namespace SR_GRAPH_NS {
 
     ParticleNoiseModule::ParticleNoiseModule()
         : strength(1.f)
+        , strengthY(1.f)
+        , strengthZ(1.f)
     { }
 
     ParticleChainModule::ParticleChainModule()

@@ -37,6 +37,12 @@ namespace SR_GRAPH_NS {
         void Restart();
         /// @method
         void Emit(uint32_t count);
+        /// Частицы формы эмиттера, перенесённые в точку position (мировые координаты); velocity добавляется к их скорости
+        /// @method
+        void EmitAt(const SR_MATH_NS::FVector3& position, const SR_MATH_NS::FVector3& velocity, uint32_t count);
+        /// Событие Manual от частицы particleIndex для дочерних эмиттеров с этим событием
+        /// @method
+        void TriggerSubEmitter(uint32_t particleIndex);
 
         /// @method @evaluate
         SR_NODISCARD bool IsPlaying() const noexcept { return m_simulation.IsPlaying(); }
@@ -47,6 +53,36 @@ namespace SR_GRAPH_NS {
         /// @method @evaluate
         SR_NODISCARD uint32_t GetParticleCount() const noexcept { return m_simulation.GetParticles().count; }
 
+        /// Доступ к частицам по номеру 0..GetParticleCount()-1. Номера действительны до следующего обновления частиц:
+        /// погибшую частицу заменяет последняя. Координаты и скорости - мировые
+        /// @method @evaluate
+        SR_NODISCARD SR_MATH_NS::FVector3 GetParticlePosition(uint32_t index) const;
+        /// @method
+        void SetParticlePosition(uint32_t index, const SR_MATH_NS::FVector3& position);
+        /// @method @evaluate
+        SR_NODISCARD SR_MATH_NS::FVector3 GetParticleVelocity(uint32_t index) const;
+        /// @method
+        void SetParticleVelocity(uint32_t index, const SR_MATH_NS::FVector3& velocity);
+        /// Текущий цвет с модулями цвета
+        /// @method @evaluate
+        SR_NODISCARD SR_MATH_NS::FColor GetParticleColor(uint32_t index) const;
+        /// Начальный цвет: модули цвета дальше умножают его
+        /// @method
+        void SetParticleColor(uint32_t index, const SR_MATH_NS::FColor& color);
+        /// Текущий размер по оси X с модулями размера
+        /// @method @evaluate
+        SR_NODISCARD float_t GetParticleSize(uint32_t index) const;
+        /// Начальный размер по всем осям: модули размера дальше умножают его
+        /// @method
+        void SetParticleSize(uint32_t index, float_t size);
+        /// @method @evaluate
+        SR_NODISCARD float_t GetParticleRemainingLifetime(uint32_t index) const;
+        /// @method
+        void SetParticleRemainingLifetime(uint32_t index, float_t seconds);
+        /// Частица погибнет на следующем обновлении, с событием Death
+        /// @method
+        void KillParticle(uint32_t index);
+
         void SetSubEmitter(ParticleSubEmitterEvent event, uint32_t count, float_t inheritVelocity);
 
         SR_NODISCARD SR_UTILS_NS::AssetSlot& GetEffectSlot() noexcept { return m_effect; }
@@ -54,7 +90,7 @@ namespace SR_GRAPH_NS {
 
         /// Обновление разбито на фазы ParticleUpdater: Prepare, EmitSubEmitterParticles и Finish вызываются
         /// последовательно, SimulateParticles и PrepareInstances - параллельно для разных эмиттеров.
-        void PrepareUpdate(float_t deltaTime);
+        void PrepareUpdate(float_t deltaTime, const SR_UTILS_NS::Vector<ParticleForceFieldData>* pForceFields);
         void SimulateParticles();
         void EmitSubEmitterParticles();
         void PrepareInstances();
@@ -101,6 +137,17 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD const uint32_t* SortParticles(const ParticleEffect& effect);
         SR_NODISCARD ParticleSimulationContext MakeContext(float_t deltaTime) const;
         SR_NODISCARD uint64_t GetRenderParamsHash() const;
+        /// Частица index существует, а эффект задан
+        SR_NODISCARD bool IsValidParticle(uint32_t index) const;
+        SR_NODISCARD bool IsWorldSpace() const;
+        /// Перевод из мировых координат в пространство симуляции и обратно
+        SR_NODISCARD SR_MATH_NS::FVector3 ToSimulationPosition(const SR_MATH_NS::FVector3& position) const;
+        SR_NODISCARD SR_MATH_NS::FVector3 ToSimulationDirection(const SR_MATH_NS::FVector3& direction) const;
+        SR_NODISCARD SR_MATH_NS::FVector3 ToWorldPosition(const SR_MATH_NS::FVector3& position) const;
+        SR_NODISCARD SR_MATH_NS::FVector3 ToWorldDirection(const SR_MATH_NS::FVector3& direction) const;
+        void UpdateEmitterVelocity(float_t deltaTime);
+        void UpdateMeshShape(const ParticleEffect& effect);
+        void ApplyStopAction(const ParticleEffect& effect);
         SR_NODISCARD uint32_t GetFramesCount() const;
         SR_NODISCARD uint32_t GetCurrentFrameSlot() const;
 
@@ -136,8 +183,22 @@ namespace SR_GRAPH_NS {
         /// @property @drag(0.01f) @range(0.01f, 100.f) @condition(This.m_subEmitterEvent == ParticleSubEmitterEvent::Trail)
         /// @tooltip(Расстояние между точками шлейфа вдоль пути родительской частицы, м)
         float_t m_subEmitterTrailSpacing = 0.1f;
+        /// @property @condition(This.m_subEmitterEvent != ParticleSubEmitterEvent::None) @tooltip(Начальный цвет умножается на цвет родительской частицы)
+        bool m_subEmitterInheritColor = false;
+        /// @property @condition(This.m_subEmitterEvent != ParticleSubEmitterEvent::None) @tooltip(Начальный размер умножается на размер родительской частицы)
+        bool m_subEmitterInheritSize = false;
+        /// @property @condition(This.m_subEmitterEvent != ParticleSubEmitterEvent::None) @tooltip(К начальному повороту добавляется поворот родительской частицы)
+        bool m_subEmitterInheritRotation = false;
+        /// @property @condition(This.m_subEmitterEvent != ParticleSubEmitterEvent::None) @tooltip(Время жизни умножается на оставшуюся долю жизни родительской частицы)
+        bool m_subEmitterInheritLifetime = false;
 
         ParticleSimulation m_simulation;
+        ParticleMeshShape m_meshShape;
+        SR_MATH_NS::FVector3 m_lastEmitterPosition;
+        SR_MATH_NS::FVector3 m_emitterVelocity;
+        bool m_hasLastEmitterPosition = false;
+        /// Эффект был жив в прошлом обновлении: его окончание запускает stopAction
+        bool m_wasAlive = false;
         ParticleSimulationContext m_context;
         /// Эффект текущего обновления: параллельные фазы не обращаются к AssetSlot
         ParticleEffect* m_pUpdateEffect = nullptr;
