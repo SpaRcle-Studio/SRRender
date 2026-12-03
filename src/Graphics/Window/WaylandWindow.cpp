@@ -1056,13 +1056,6 @@ namespace SR_GRAPH_NS {
             m_compositeWidth = logicalWidth;
             m_compositeHeight = logicalHeight;
         }
-
-        SR_LOG(
-            "WaylandWindow::InternalSetWindowSize() : \n\tInternal size set to {}x{}\n\tComposite size set to {}x{}"
-            "\n\tBuffer scale: {}\n\tDecorations: {}",
-            m_internalWidth, m_internalHeight, m_compositeWidth, m_compositeHeight, m_bufferScale,
-            m_useClientDecorations ? "enabled" : "disabled"
-        );
     }
 
     bool WaylandWindow::ResizeSurfaceBuffer(SurfaceBuffer* pBuffer, wl_surface* pSurface) {
@@ -1954,11 +1947,6 @@ namespace SR_GRAPH_NS {
         }
 
         m_bufferScale = bufferScale;
-
-        SR_LOG(
-            "WaylandWindow::PollEvents() : applying window size {}x{} (logical), buffer scale {}...", m_lastSize.x,
-            m_lastSize.y, m_bufferScale
-        );
 
         InternalSetWindowSize(clientWidth * m_bufferScale, clientHeight * m_bufferScale);
 
