@@ -430,7 +430,7 @@ namespace SR_GRAPH_NS {
         return SR_MATH_NS::IVector2(width, height);
     }
 
-    void Win32Window::SetIcon(const std::string &path) {
+    void Win32Window::SetIcon(const SR_UTILS_NS::String& path) {
         SR_TRACY_ZONE;
         SR_LOG("Win32Window::SetIcon() : set icon... \n\tPath: " + path);
 
@@ -443,7 +443,7 @@ namespace SR_GRAPH_NS {
         SendMessage(m_hWnd, WM_SETICON, ICON_BIG, (LPARAM)hWindowIconBig);
     }
 
-    bool Win32Window::Initialize(const std::string &name,
+    bool Win32Window::Initialize(const SR_UTILS_NS::String& name,
             const SR_MATH_NS::IVector2& position,
             const SR_MATH_NS::UVector2& size,
             bool fullscreen, bool resizable
@@ -455,7 +455,7 @@ namespace SR_GRAPH_NS {
 
         m_size = size;
 
-        std::string className = "SREngineWinClass";
+        SR_UTILS_NS::String className = "SREngineWinClass";
 
         WNDCLASSEX wndClass;
 

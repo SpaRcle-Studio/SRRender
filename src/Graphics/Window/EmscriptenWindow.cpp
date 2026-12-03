@@ -21,7 +21,7 @@ namespace SR_GRAPH_NS {
         return EM_ASM_INT({ return document.fullscreenElement === document.querySelector('#srengine-canvas'); });
     }
     bool EmscriptenWindow::Initialize(
-            const std::string& name, const SR_MATH_NS::IVector2 &position,
+            const SR_UTILS_NS::String& name, const SR_MATH_NS::IVector2 &position,
             const SR_MATH_NS::UVector2 &size, bool fullScreen, bool resizable
     ) {
         SR_LOG("EmscriptenWindow::Initialize() : initializing emscripten window...");

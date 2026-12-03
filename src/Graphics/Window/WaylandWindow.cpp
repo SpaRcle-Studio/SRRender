@@ -20,8 +20,24 @@
     #define DECORATIONS_BUTTON_SIZE 32
 
 namespace SR_GRAPH_NS {
+    struct ClipboardOffer {
+        wl_data_offer* pOffer = nullptr;
+        SR_UTILS_NS::Vector<SR_UTILS_NS::String> mimeTypes;
+    };
+
+    struct WaylandClipboardState {
+        wl_data_device_manager* pManager = nullptr;
+        wl_data_device* pDevice = nullptr;
+        wl_data_source* pSource = nullptr;
+        SR_UTILS_NS::RawPointerHolder<ClipboardOffer> pPendingOffer;
+        SR_UTILS_NS::RawPointerHolder<ClipboardOffer> pSelectionOffer;
+        SR_UTILS_NS::String text;
+        SR_UTILS_NS::String uriList;
+        bool ownsSelection = false;
+    };
+
     namespace Details {
-        std::string_view GetErrnoDescription(int error) {
+        SR_UTILS_NS::StringView GetErrnoDescription(int error) {
             switch (error) {
                 case EACCES:       return "EACCES: Permission denied";
                 case EEXIST:       return "EEXIST: File exists";
@@ -96,6 +112,230 @@ namespace SR_GRAPH_NS {
             return result;
         }
 
+        void DestroyOffer(SR_UTILS_NS::RawPointerHolder<ClipboardOffer>& offer) {
+            if (offer && offer->pOffer) {
+                wl_data_offer_destroy(offer->pOffer);
+            }
+            offer.Reset();
+        }
+
+        bool OfferSupports(const ClipboardOffer* pOffer, SR_UTILS_NS::StringView mimeType) {
+            if (!pOffer) {
+                return false;
+            }
+            for (auto&& candidate : pOffer->mimeTypes) {
+                if (candidate == mimeType) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        void DataSourceSend(void* pData, wl_data_source*, const char* pMimeType, int32_t fd) {
+            auto&& pState = static_cast<WaylandClipboardState*>(pData);
+            const bool isUriList = SR_UTILS_NS::StringView(pMimeType) == "text/uri-list";
+            auto&& data = isUriList ? pState->uriList : pState->text;
+
+            const int32_t flags = fcntl(fd, F_GETFL, 0);
+            if (flags >= 0) {
+                fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+            }
+
+            size_t offset = 0;
+            while (offset < data.size()) {
+                const ssize_t written = write(fd, data.data() + offset, data.size() - offset);
+                if (written > 0) {
+                    offset += static_cast<size_t>(written);
+                    continue;
+                }
+                if (written < 0 && errno == EINTR) {
+                    continue;
+                }
+                if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                    pollfd descriptor = {.fd = fd, .events = POLLOUT, .revents = 0};
+                    if (poll(&descriptor, 1, 100) > 0 && (descriptor.revents & POLLOUT)) {
+                        continue;
+                    }
+                }
+                if (written <= 0) {
+                    SR_WARN("WaylandWindow::DataSourceSend() : clipboard transfer interrupted. Error: {}", GetErrnoDescription(errno));
+                    break;
+                }
+            }
+            close(fd);
+        }
+
+        void DataSourceCancelled(void* pData, wl_data_source* pSource) {
+            auto&& pState = static_cast<WaylandClipboardState*>(pData);
+            if (pState->pSource == pSource) {
+                wl_data_source_destroy(pSource);
+                pState->pSource = nullptr;
+                pState->ownsSelection = false;
+            }
+        }
+
+        void DataSourceTarget(void*, wl_data_source*, const char*) { }
+        void DataSourceDropPerformed(void*, wl_data_source*) { }
+        void DataSourceFinished(void*, wl_data_source*) { }
+        void DataSourceAction(void*, wl_data_source*, uint32_t) { }
+
+        static const wl_data_source_listener dataSourceListener = {
+            .target = DataSourceTarget,
+            .send = DataSourceSend,
+            .cancelled = DataSourceCancelled,
+            .dnd_drop_performed = DataSourceDropPerformed,
+            .dnd_finished = DataSourceFinished,
+            .action = DataSourceAction
+        };
+
+        void DataOfferOffer(void* pData, wl_data_offer*, const char* pMimeType) {
+            if (pMimeType) {
+                static_cast<ClipboardOffer*>(pData)->mimeTypes.emplace_back(pMimeType);
+            }
+        }
+
+        static const wl_data_offer_listener dataOfferListener = {.offer = DataOfferOffer};
+
+        void DataDeviceDataOffer(void* pData, wl_data_device*, wl_data_offer* pOffer) {
+            auto&& pState = static_cast<WaylandClipboardState*>(pData);
+            DestroyOffer(pState->pPendingOffer);
+            pState->pPendingOffer = new ClipboardOffer();
+            pState->pPendingOffer->pOffer = pOffer;
+            wl_data_offer_add_listener(pOffer, &dataOfferListener, pState->pPendingOffer.Get());
+        }
+
+        void DataDeviceSelection(void* pData, wl_data_device*, wl_data_offer* pOffer) {
+            auto&& pState = static_cast<WaylandClipboardState*>(pData);
+            DestroyOffer(pState->pSelectionOffer);
+
+            if (pOffer && pState->pPendingOffer && pState->pPendingOffer->pOffer == pOffer) {
+                pState->pSelectionOffer = std::move(pState->pPendingOffer);
+            }
+            else {
+                DestroyOffer(pState->pPendingOffer);
+            }
+        }
+
+        void DataDeviceEnter(void*, wl_data_device*, uint32_t, wl_surface*, wl_fixed_t, wl_fixed_t, wl_data_offer*) { }
+        void DataDeviceMotion(void*, wl_data_device*, uint32_t, wl_fixed_t, wl_fixed_t) { }
+        void DataDeviceDrop(void*, wl_data_device*) { }
+
+        void DataDeviceLeave(void* pData, wl_data_device*) {
+            auto&& pState = static_cast<WaylandClipboardState*>(pData);
+            DestroyOffer(pState->pPendingOffer);
+        }
+
+        static const wl_data_device_listener dataDeviceListener = {
+            .data_offer = DataDeviceDataOffer,
+            .enter = DataDeviceEnter,
+            .leave = DataDeviceLeave,
+            .motion = DataDeviceMotion,
+            .drop = DataDeviceDrop,
+            .selection = DataDeviceSelection
+        };
+
+        int32_t HexDigit(char symbol) {
+            if (symbol >= '0' && symbol <= '9') {
+                return symbol - '0';
+            }
+            if (symbol >= 'a' && symbol <= 'f') {
+                return symbol - 'a' + 10;
+            }
+            if (symbol >= 'A' && symbol <= 'F') {
+                return symbol - 'A' + 10;
+            }
+            return -1;
+        }
+
+        SR_UTILS_NS::String EncodeFileUri(const SR_UTILS_NS::Path& path) {
+            char* pAbsolute = realpath(path.c_str(), nullptr);
+            if (!pAbsolute) {
+                SR_ERROR("WaylandWindow::EncodeFileUri() : failed to resolve path: {}", path);
+                return {};
+            }
+
+            const SR_UTILS_NS::String absolute(pAbsolute);
+            free(pAbsolute);
+
+            SR_UTILS_NS::String result("file://");
+            constexpr char hex[] = "0123456789ABCDEF";
+            for (const unsigned char symbol : absolute) {
+                const bool alphaNumeric = (symbol >= 'a' && symbol <= 'z') || (symbol >= 'A' && symbol <= 'Z') ||
+                    (symbol >= '0' && symbol <= '9');
+                if (alphaNumeric || symbol == '/' || symbol == '-' || symbol == '_' || symbol == '.' || symbol == '~') {
+                    result += static_cast<char>(symbol);
+                }
+                else {
+                    result += '%';
+                    result += hex[symbol >> 4];
+                    result += hex[symbol & 15];
+                }
+            }
+            return result;
+        }
+
+        SR_UTILS_NS::Vector<SR_UTILS_NS::Path> DecodeUriList(const SR_UTILS_NS::String& data) {
+            SR_UTILS_NS::Vector<SR_UTILS_NS::Path> paths;
+            size_t lineStart = 0;
+            while (lineStart < data.size()) {
+                size_t lineEnd = lineStart;
+                while (lineEnd < data.size() && data[lineEnd] != '\n') {
+                    ++lineEnd;
+                }
+
+                size_t length = lineEnd - lineStart;
+                if (length > 0 && data[lineStart + length - 1] == '\r') {
+                    --length;
+                }
+
+                SR_UTILS_NS::StringView uri(data.data() + lineStart, length);
+                lineStart = lineEnd + 1;
+                if (uri.empty() || uri[0] == '#' || !uri.starts_with("file://")) {
+                    continue;
+                }
+
+                uri = SR_UTILS_NS::StringView(uri.data() + 7, uri.size() - 7);
+                if (uri.starts_with("localhost/")) {
+                    uri = SR_UTILS_NS::StringView(uri.data() + 9, uri.size() - 9);
+                }
+                if (uri.empty() || uri[0] != '/') {
+                    continue;
+                }
+
+                SR_UTILS_NS::String decoded;
+                bool valid = true;
+                for (size_t i = 0; i < uri.size(); ++i) {
+                    if (uri[i] == '%') {
+                        if (i + 2 >= uri.size()) {
+                            valid = false;
+                            break;
+                        }
+                        const int32_t high = HexDigit(uri[i + 1]);
+                        const int32_t low = HexDigit(uri[i + 2]);
+                        if (high < 0 || low < 0) {
+                            valid = false;
+                            break;
+                        }
+                        const char symbol = static_cast<char>((high << 4) | low);
+                        if (symbol == '\0') {
+                            valid = false;
+                            break;
+                        }
+                        decoded += symbol;
+                        i += 2;
+                    }
+                    else {
+                        decoded += uri[i];
+                    }
+                }
+
+                if (valid && !decoded.empty()) {
+                    paths.emplace_back(decoded);
+                }
+            }
+            return paths;
+        }
+
         void
         registry_add_object(void* data, wl_registry* registry, uint32_t name, const char* interface, uint32_t version);
         void registry_remove_object(void* data, wl_registry* registry, uint32_t name);
@@ -141,11 +381,16 @@ namespace SR_GRAPH_NS {
         }
 
         static void output_geometry(
-            void*, wl_output*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*, const char*, int32_t
-        ) {}
+            void* pData, wl_output* pOutput, int32_t, int32_t, int32_t physicalWidth, int32_t physicalHeight, int32_t,
+            const char*, const char*, int32_t
+        ) {
+            auto&& output = static_cast<WaylandWindow*>(pData)->FindOutput(pOutput);
+            output.physicalWidth = physicalWidth;
+            output.physicalHeight = physicalHeight;
+        }
         static void output_mode(void* pData, wl_output* pOutput, uint32_t flags, int32_t width, int32_t height, int32_t) {
             if (flags & WL_OUTPUT_MODE_CURRENT) {
-                auto& out = static_cast<WaylandWindow*>(pData)->FindOutput(pOutput);
+                auto&& out = static_cast<WaylandWindow*>(pData)->FindOutput(pOutput);
                 out.width = width;
                 out.height = height;
                 SR_LOG("output_mode() : output {} mode set to {}x{}", static_cast<void*>(pOutput), width, height);
@@ -233,15 +478,28 @@ namespace SR_GRAPH_NS {
         }
 
         void keyboard_enter(void* pData, wl_keyboard*, uint32_t serial, wl_surface*, wl_array* keys) {
-            // do nothing...
+            auto&& pWindow = static_cast<WaylandWindow*>(pData);
+            pWindow->SetInputSerial(serial);
+            pWindow->SetFocused(true);
+
+            auto keyboardState = SR_PLATFORM_NS::KeyboardState();
+            for (auto pKey = static_cast<uint32_t*>(keys->data); pKey && (const char*)pKey < (const char*)keys->data + keys->size; ++pKey) {
+                if (auto keyCode = SR_UTILS_NS::KeyCodeFromEvdev(*pKey); keyCode != SR_UTILS_NS::KeyCode::None) {
+                    keyboardState.Set(keyCode, true);
+                }
+            }
+            SR_PLATFORM_NS::SetOverriddenKeyboardState(keyboardState);
         }
 
         void keyboard_leave(void* pData, wl_keyboard*, uint32_t serial, wl_surface*) {
-            // do nothing...
+            auto&& pWindow = static_cast<WaylandWindow*>(pData);
+            pWindow->SetInputSerial(serial);
+            pWindow->SetFocused(false);
         }
 
         void keyboard_key(void* pData, wl_keyboard*, uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
             auto&& pWindow = static_cast<WaylandWindow*>(pData);
+            pWindow->SetInputSerial(serial);
 
             auto&& keyboardState = SR_PLATFORM_NS::GetOverriddenKeyboardState();
             if (!keyboardState) {
@@ -276,7 +534,7 @@ namespace SR_GRAPH_NS {
                 char utf8[64] = {};
                 if (const int n = xkb_state_key_get_utf8(pWindow->GetXkbState(), xkbKey, utf8, sizeof(utf8)); n > 0) {
                     SR_UTILS_NS::InputTextEvent event;
-                    event.SetText(std::string_view(utf8, static_cast<size_t>(n)));
+                    event.SetText(SR_UTILS_NS::StringView(utf8, static_cast<size_t>(n)));
                     event.pSource = pWindow;
                     SR_UTILS_NS::Input::Instance().AddTextEvent(std::move(event));
                 }
@@ -309,6 +567,10 @@ namespace SR_GRAPH_NS {
                 wl_output* pOutput = static_cast<wl_output*>(wl_registry_bind(registry, name, &wl_output_interface, 2));
                 wl_output_add_listener(pOutput, &output_listener, pData);
                 pWindow->AddOutput(WaylandWindow::Output{.name = name, .output = pOutput, .scale = 1});
+            } else if (strcmp(interface, wl_data_device_manager_interface.name) == 0) {
+                pWindow->SetDataDeviceManager(
+                    static_cast<wl_data_device_manager*>(wl_registry_bind(registry, name, &wl_data_device_manager_interface, 1))
+                );
             } else if (strcmp(interface, wp_fractional_scale_manager_v1_interface.name) == 0) {
                 pWindow->SetFractionalScaleManager(
                     static_cast<wp_fractional_scale_manager_v1*>(
@@ -368,22 +630,38 @@ namespace SR_GRAPH_NS {
             }
         }
 
-        void registry_remove_object(void* data, wl_registry* registry, uint32_t name) {
-            // do nothing...
+        void registry_remove_object(void* data, wl_registry*, uint32_t name) {
+            static_cast<WaylandWindow*>(data)->RemoveOutput(name);
         }
 
         void seat_capabilities(void* pData, wl_seat* pSeat, uint32_t capabilities) {
             auto&& pWindow = static_cast<WaylandWindow*>(pData);
-            if (capabilities & WL_SEAT_CAPABILITY_POINTER) {
+            if ((capabilities & WL_SEAT_CAPABILITY_POINTER) && !pWindow->GetPointer()) {
                 wl_pointer* pointer = wl_seat_get_pointer(pSeat);
                 wl_pointer_add_listener(pointer, &pointer_listener, pData);
-                pWindow->SetCursorSurface(wl_compositor_create_surface(pWindow->GetCompositor()));
+                if (!pWindow->GetCursorSurface()) {
+                    pWindow->SetCursorSurface(wl_compositor_create_surface(pWindow->GetCompositor()));
+                }
                 pWindow->SetCursorPointer(pointer);
             }
-            if (capabilities & WL_SEAT_CAPABILITY_KEYBOARD) {
+            else if (!(capabilities & WL_SEAT_CAPABILITY_POINTER) && pWindow->GetPointer()) {
+                if (pWindow->IsCursorLocked()) {
+                    pWindow->UnlockPointer();
+                }
+                wl_pointer_destroy(pWindow->GetPointer());
+                pWindow->SetCursorPointer(nullptr);
+                pWindow->SetPointerSurface(nullptr);
+            }
+
+            if ((capabilities & WL_SEAT_CAPABILITY_KEYBOARD) && !pWindow->GetKeyboard()) {
                 auto&& pKeyboard = wl_seat_get_keyboard(pSeat);
                 pWindow->SetKeyboard(pKeyboard);
                 wl_keyboard_add_listener(pKeyboard, &keyboard_listener, pData);
+            }
+            else if (!(capabilities & WL_SEAT_CAPABILITY_KEYBOARD) && pWindow->GetKeyboard()) {
+                wl_keyboard_destroy(pWindow->GetKeyboard());
+                pWindow->SetKeyboard(nullptr);
+                SR_PLATFORM_NS::SetOverriddenKeyboardState(SR_PLATFORM_NS::KeyboardState());
             }
         }
 
@@ -397,34 +675,7 @@ namespace SR_GRAPH_NS {
             pWindow->SetPointerEnterSerial(serial);
             pWindow->SetPointerSurface(surface);
             pWindow->SetPointerPosition(wl_fixed_to_double(x), wl_fixed_to_double(y));
-
-            /// If cursor is locked, keep it hidden on re-enter
-            if (pWindow->IsCursorLocked()) {
-                wl_pointer_set_cursor(pointer, serial, NULL, 0, 0);
-                return;
-            }
-
-            if (!pWindow->GetCursorTheme()) {
-                pWindow->SetCursorTheme(wl_cursor_theme_load(NULL, 24, pWindow->GetShm()));
-            }
-
-            if (!pWindow->GetCursorTheme()) {
-                return;
-            }
-
-            wl_cursor* cursor = wl_cursor_theme_get_cursor(pWindow->GetCursorTheme(), "left_ptr");
-            if (!cursor || cursor->image_count == 0) {
-                return;
-            }
-
-            wl_cursor_image* image = cursor->images[0];
-            wl_buffer* buffer = wl_cursor_image_get_buffer(image);
-
-            wl_surface_attach(pWindow->GetCursorSurface(), buffer, 0, 0);
-            wl_surface_damage(pWindow->GetCursorSurface(), 0, 0, image->width, image->height);
-            wl_surface_commit(pWindow->GetCursorSurface());
-
-            wl_pointer_set_cursor(pointer, serial, pWindow->GetCursorSurface(), image->hotspot_x, image->hotspot_y);
+            pWindow->UpdateCursor();
         }
 
         void pointer_leave(void* data, wl_pointer* pointer, uint32_t serial, wl_surface* surface) {
@@ -442,7 +693,7 @@ namespace SR_GRAPH_NS {
 
             auto&& mouseState = SR_PLATFORM_NS::GetOverriddenMouseState();
             if (!mouseState) {
-                mouseState = SR_PLATFORM_NS::GetMouseState();
+                mouseState = SR_PLATFORM_NS::MouseState();
             }
             /// Движок работает в пикселях буфера (как Win32/X11), Wayland присылает логические координаты
             mouseState->position = pWindow->PointerToClientPosition(SR_MATH_NS::FVector2(x, y));
@@ -454,14 +705,17 @@ namespace SR_GRAPH_NS {
         ) {
             SR_TRACY_ZONE;
 
+            auto&& pWindow = static_cast<WaylandWindow*>(data);
+            pWindow->SetInputSerial(serial);
+
             if (button == BTN_LEFT && state == WL_POINTER_BUTTON_STATE_PRESSED &&
-                static_cast<WaylandWindow*>(data)->HandleDecorationButton(serial)) {
+                pWindow->HandleDecorationButton(serial)) {
                 return;
             }
 
             auto&& mouseState = SR_PLATFORM_NS::GetOverriddenMouseState();
             if (!mouseState) {
-                mouseState = SR_PLATFORM_NS::GetMouseState();
+                mouseState = SR_PLATFORM_NS::MouseState();
             }
 
             bool pressed = (state == WL_POINTER_BUTTON_STATE_PRESSED);
@@ -576,6 +830,7 @@ namespace SR_GRAPH_NS {
                 SR_LOG("xdg_toplevel_handle_configure() : fullscreen {}", fullscreen ? "enabled" : "disabled");
             }
 
+            pWindow->SetFocused(activated != 0);
             pWindow->SetPendingSize({width, height});
 
             // resize window
@@ -624,8 +879,7 @@ namespace SR_GRAPH_NS {
 
         void xdg_toplevel_handle_close(void* pData, xdg_toplevel*) {
             SR_LOG("xdg_toplevel_handle_close() : window close requested by compositor");
-            static_cast<WaylandWindow*>(pData)->SetValid(false);
-            static_cast<WaylandWindow*>(pData)->SetClosed(true);
+            static_cast<WaylandWindow*>(pData)->RequestClose();
         }
 
         void xdg_wm_base_ping(void*, xdg_wm_base* base, uint32_t serial) { xdg_wm_base_pong(base, serial); }
@@ -873,20 +1127,6 @@ namespace SR_GRAPH_NS {
         return true;
     }
 
-    auto wait_for_data_on_fd(int filde, int waitms) -> bool {
-        struct pollfd fds;
-        fds.fd = filde;
-        fds.events = POLLIN;
-
-        poll(&fds, 1, waitms);
-
-        if ((fds.revents & (POLLERR | POLLNVAL | POLLHUP)) != 0) {
-            throw std::system_error(EIO, std::generic_category());
-        }
-
-        return (fds.revents & POLLIN) != 0;
-    }
-
     void WaylandWindow::RecalculateScale() {
         SR_TRACY_ZONE;
 
@@ -904,7 +1144,7 @@ namespace SR_GRAPH_NS {
     SR_MATH_NS::IVector2 WaylandWindow::GetMaxOutputResolution() const {
         int maxArea = 0;
         SR_MATH_NS::IVector2 best(1920, 1080);
-        for (const auto& out : m_outputs) {
+        for (auto&& out : m_outputs) {
             if (out.width > 0 && out.height > 0) {
                 int area = out.width * out.height;
                 if (area > maxArea) {
@@ -917,13 +1157,76 @@ namespace SR_GRAPH_NS {
         return best;
     }
 
+    SR_UTILS_NS::Vector<SR_MATH_NS::UVector2> WaylandWindow::GetScreenResolutionsNative() const {
+        SR_UTILS_NS::Vector<SR_MATH_NS::UVector2> resolutions;
+        for (auto&& output : m_outputs) {
+            if (output.width > 0 && output.height > 0) {
+                resolutions.emplace_back(static_cast<uint32_t>(output.width), static_cast<uint32_t>(output.height));
+            }
+        }
+        return resolutions;
+    }
+
+    float_t WaylandWindow::GetScreenDPI() const {
+        for (auto&& output : m_outputs) {
+            if (output.width <= 0 || output.height <= 0 || output.physicalWidth <= 0 || output.physicalHeight <= 0) {
+                continue;
+            }
+            const double_t dpiX = output.width * 25.4 / output.physicalWidth;
+            const double_t dpiY = output.height * 25.4 / output.physicalHeight;
+            return static_cast<float_t>((dpiX + dpiY) / 2.0);
+        }
+        return 96.f;
+    }
+
     bool WaylandWindow::DoWaylandPollEvents() {
         SR_TRACY_ZONE;
 
+        if (wl_display_dispatch_pending(m_display) < 0) {
+            m_isClosed = true;
+            m_isValid = false;
+            return false;
+        }
+
         while (wl_display_prepare_read(m_display) != 0) {
             if (wl_display_dispatch_pending(m_display) < 0) {
+                m_isClosed = true;
+                m_isValid = false;
+                return false;
+            }
+        }
+
+        if (wl_display_flush(m_display) < 0 && errno != EAGAIN) {
+            wl_display_cancel_read(m_display);
+            SR_ERROR("WaylandWindow::DoWaylandPollEvents() : failed to flush events. Error: {}", Details::GetErrnoDescription(errno));
+            m_isClosed = true;
+            m_isValid = false;
+            return false;
+        }
+
+        pollfd descriptor = {
+            .fd = wl_display_get_fd(m_display),
+            .events = POLLIN,
+            .revents = 0
+        };
+
+        int32_t pollResult = 0;
+        do {
+            pollResult = poll(&descriptor, 1, 0);
+        } while (pollResult < 0 && errno == EINTR);
+
+        if (pollResult < 0 || (descriptor.revents & (POLLERR | POLLNVAL | POLLHUP))) {
+            wl_display_cancel_read(m_display);
+            SR_ERROR("WaylandWindow::DoWaylandPollEvents() : failed to poll display. Error: {}", Details::GetErrnoDescription(errno));
+            m_isClosed = true;
+            m_isValid = false;
+            return false;
+        }
+
+        if (pollResult > 0 && (descriptor.revents & POLLIN)) {
+            if (wl_display_read_events(m_display) < 0) {
                 SR_ERROR(
-                    "WaylandWindow::DoWaylandPollEvents() : failed to dispatch events, display error: {}",
+                    "WaylandWindow::DoWaylandPollEvents() : failed to read events. Error: {}",
                     Details::GetErrnoDescription(wl_display_get_error(m_display))
                 );
                 m_isClosed = true;
@@ -931,66 +1234,15 @@ namespace SR_GRAPH_NS {
                 return false;
             }
         }
+        else {
+            wl_display_cancel_read(m_display);
+        }
 
-        wl_display_flush(m_display);
-
-        if (wl_display_read_events(m_display) < 0 || wl_display_dispatch_pending(m_display) < 0) {
-            SR_ERROR(
-                "WaylandWindow::DoWaylandPollEvents() : failed to read events, display error: {}",
-                Details::GetErrnoDescription(wl_display_get_error(m_display))
-            );
+        if (wl_display_dispatch_pending(m_display) < 0) {
             m_isClosed = true;
             m_isValid = false;
             return false;
         }
-
-        /*bool isEagain = false;
-        if (const int ret = wl_display_prepare_read(m_display); ret != 0) {
-            const int err = errno;
-            if (err == EAGAIN) {
-                isEagain = true;
-            }
-            else {
-                SR_ERROR("WaylandWindow::DoWaylandPollEvents() : wl_display_prepare_read failed with error \"{}\"!",
-        Details::GetErrnoDescription(err)); return false;
-            }
-        }
-
-        if (!isEagain) {
-            wl_display_flush(m_display);
-            wl_display_read_events(m_display);
-        }
-
-        if (const int ret = wl_display_dispatch_pending(m_display); ret < 0) {
-            SR_ERROR("WaylandWindow::DoWaylandPollEvents() : wl_display_dispatch_pending failed with error \"{}\"!",
-        Details::GetErrnoDescription(errno)); m_isClosed = true; m_isValid = false; return false;
-        }*/
-
-        /*const auto wl_fd = wl_display_get_fd(m_display);
-        bool in_event = false;
-
-        // prepare to read wayland events
-        while (wl_display_prepare_read(m_display) != 0) {
-            wl_display_dispatch_pending(m_display);
-        }
-        wl_display_flush(m_display);
-
-        try {
-            constexpr int waitms = 100;
-            in_event = wait_for_data_on_fd(wl_fd, waitms);
-        }
-        catch (const std::system_error &err) {
-            SR_ERROR("WaylandWindow::DoWaylandPollEvents() : wait_for_data_on_fd failed with error \"{}\"!",
-        err.what()); m_isClosed = true; m_isValid = false; return false;
-        }
-
-        if (in_event) {
-            wl_display_read_events(m_display);
-            wl_display_dispatch_pending(m_display);
-        }
-        else {
-            wl_display_cancel_read(m_display);
-        }*/
 
         return true;
     }
@@ -1006,7 +1258,7 @@ namespace SR_GRAPH_NS {
     }
 
     bool WaylandWindow::Initialize(
-        const std::string& name, const SR_MATH_NS::IVector2& position, const SR_MATH_NS::UVector2& size,
+        const SR_UTILS_NS::String& name, const SR_MATH_NS::IVector2& position, const SR_MATH_NS::UVector2& size,
         bool fullScreen, bool resizable
     ) {
         SR_TRACY_ZONE;
@@ -1019,10 +1271,11 @@ namespace SR_GRAPH_NS {
 
         /// keymap может прийти уже во время roundtrip-ов реестра
         m_xkbContext = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+        m_clipboard = new WaylandClipboardState();
 
         /// que registry
-        wl_registry* pRegistry = wl_display_get_registry(m_display);
-        wl_registry_add_listener(pRegistry, &Details::registry_listener, this);
+        m_registry = wl_display_get_registry(m_display);
+        wl_registry_add_listener(m_registry, &Details::registry_listener, this);
         wl_display_roundtrip(m_display);
         wl_display_roundtrip(m_display); // second roundtrip: output mode events arrive after bind is processed
         m_useClientDecorations = (m_decorationManager == nullptr) ? 1 : 0;
@@ -1040,6 +1293,11 @@ namespace SR_GRAPH_NS {
         if (m_useClientDecorations && !m_subCompositor) {
             SR_ERROR("WaylandWindow::Initialize() : client-side decorations require wl_subcompositor!");
             return false;
+        }
+
+        if (m_clipboard && m_clipboard->pManager && m_seat) {
+            m_clipboard->pDevice = wl_data_device_manager_get_data_device(m_clipboard->pManager, m_seat);
+            wl_data_device_add_listener(m_clipboard->pDevice, &Details::dataDeviceListener, m_clipboard.Get());
         }
 
         /// create window
@@ -1116,21 +1374,22 @@ namespace SR_GRAPH_NS {
         wl_display_flush(m_display);
 
         m_isValid = true;
-        m_isFocused = true;
+        m_isInitialized = true;
 
-        // If Wayland is used, it is better to override the keyboard state right away to avoid quering XWayland each
-        // frame for keyboard events.
         auto&& keyboardState = SR_PLATFORM_NS::GetOverriddenKeyboardState();
         if (!keyboardState) {
-            keyboardState = SR_PLATFORM_NS::KeyboardState();
-            SR_PLATFORM_NS::SetOverriddenKeyboardState(keyboardState);
+            SR_PLATFORM_NS::SetOverriddenKeyboardState(SR_PLATFORM_NS::KeyboardState());
+        }
+        if (!SR_PLATFORM_NS::GetOverriddenMouseState()) {
+            SR_PLATFORM_NS::SetOverriddenMouseState(SR_PLATFORM_NS::MouseState());
         }
 
+        RegisterPlatformCallbacks();
         return true;
     }
 
     WaylandWindow::Output& WaylandWindow::FindOutput(wl_output* pOutput) {
-        for (auto& output : m_outputs) {
+        for (auto&& output : m_outputs) {
             if (output.output == pOutput) {
                 return output;
             }
@@ -1138,6 +1397,22 @@ namespace SR_GRAPH_NS {
         SRHalt("WaylandWindow::FindOutput() : failed to find output for wl_output {}!", static_cast<void*>(pOutput));
         static Output dummy;
         return dummy;
+    }
+
+    void WaylandWindow::RemoveOutput(uint32_t name) {
+        for (uint32_t i = 0; i < m_outputs.size(); ++i) {
+            if (m_outputs[i].name != name) {
+                continue;
+            }
+
+            m_enteredOutputs.erase(m_outputs[i].output);
+            if (m_outputs[i].output) {
+                wl_output_destroy(m_outputs[i].output);
+            }
+            m_outputs.erase(m_outputs.begin() + i);
+            RecalculateScale();
+            return;
+        }
     }
 
     bool WaylandWindow::HandleDecorationButton(uint32_t serial) {
@@ -1179,6 +1454,358 @@ namespace SR_GRAPH_NS {
         return true;
     }
 
+    void WaylandWindow::SetDataDeviceManager(wl_data_device_manager* pManager) {
+        if (m_clipboard) {
+            m_clipboard->pManager = pManager;
+        }
+    }
+
+    void WaylandWindow::RegisterPlatformCallbacks() {
+        SR_PLATFORM_NS::WaylandPlatformCallbacks callbacks;
+        callbacks.pUserData = this;
+        callbacks.SetCursorVisible = [](void* pUserData, bool isVisible) {
+            static_cast<WaylandWindow*>(pUserData)->SetCursorVisibleNative(isVisible);
+        };
+        callbacks.ShowWindow = [](void* pUserData, void* pHandle, SR_PLATFORM_NS::ShowWindowActionType action) {
+            static_cast<WaylandWindow*>(pUserData)->ShowWindowNative(pHandle, action);
+        };
+        callbacks.TextToClipboard = [](void* pUserData, const SR_UTILS_NS::String& text) {
+            static_cast<WaylandWindow*>(pUserData)->TextToClipboardNative(text);
+        };
+        callbacks.GetClipboardText = [](void* pUserData) {
+            return static_cast<WaylandWindow*>(pUserData)->GetClipboardTextNative();
+        };
+        callbacks.ClearClipboard = [](void* pUserData) {
+            static_cast<WaylandWindow*>(pUserData)->ClearClipboardNative();
+        };
+        callbacks.CopyFilesToClipboard = [](void* pUserData, const SR_UTILS_NS::Vector<SR_UTILS_NS::Path>& paths) {
+            static_cast<WaylandWindow*>(pUserData)->CopyFilesToClipboardNative(paths);
+        };
+        callbacks.PasteFilesFromClipboard = [](void* pUserData, const SR_UTILS_NS::Path& destination) {
+            static_cast<WaylandWindow*>(pUserData)->PasteFilesFromClipboardNative(destination);
+        };
+        callbacks.GetScreenResolution = [](void* pUserData) {
+            return static_cast<WaylandWindow*>(pUserData)->GetMaxOutputResolution().Cast<uint32_t>();
+        };
+        callbacks.GetScreenResolutions = [](void* pUserData) {
+            return static_cast<WaylandWindow*>(pUserData)->GetScreenResolutionsNative();
+        };
+        callbacks.GetScreenDPI = [](void* pUserData) {
+            return static_cast<double_t>(static_cast<WaylandWindow*>(pUserData)->GetScreenDPI());
+        };
+        SR_PLATFORM_NS::SetWaylandPlatformCallbacks(callbacks);
+    }
+
+    void WaylandWindow::UpdateCursor() {
+        if (!m_pointer || m_pointerEnterSerial == 0) {
+            return;
+        }
+
+        if (m_cursorLocked || !m_cursorVisible) {
+            wl_pointer_set_cursor(m_pointer, m_pointerEnterSerial, nullptr, 0, 0);
+            return;
+        }
+
+        if (!m_cursorTheme && m_shm) {
+            m_cursorTheme = wl_cursor_theme_load(nullptr, 24 * m_bufferScale, m_shm);
+        }
+        if (!m_cursorTheme || !m_cursorSurface) {
+            return;
+        }
+
+        wl_cursor* pCursor = wl_cursor_theme_get_cursor(m_cursorTheme, "left_ptr");
+        if (!pCursor || pCursor->image_count == 0) {
+            return;
+        }
+
+        wl_cursor_image* pImage = pCursor->images[0];
+        wl_buffer* pBuffer = wl_cursor_image_get_buffer(pImage);
+        wl_surface_set_buffer_scale(m_cursorSurface, m_bufferScale);
+        wl_surface_attach(m_cursorSurface, pBuffer, 0, 0);
+        wl_surface_damage(m_cursorSurface, 0, 0, pImage->width, pImage->height);
+        wl_surface_commit(m_cursorSurface);
+        wl_pointer_set_cursor(m_pointer, m_pointerEnterSerial, m_cursorSurface, pImage->hotspot_x, pImage->hotspot_y);
+    }
+
+    void WaylandWindow::SetCursorVisibleNative(bool isVisible) {
+        m_cursorVisible = isVisible;
+        UpdateCursor();
+    }
+
+    void WaylandWindow::SetFocused(bool focused) {
+        if (m_isFocused == focused) {
+            return;
+        }
+
+        m_isFocused = focused;
+        if (focused) {
+            RegisterPlatformCallbacks();
+        }
+        else {
+            SR_PLATFORM_NS::SetOverriddenKeyboardState(SR_PLATFORM_NS::KeyboardState());
+            if (auto&& mouseState = SR_PLATFORM_NS::GetOverriddenMouseState()) {
+                for (uint32_t i = 0; i < SR_PLATFORM_NS::MouseState::COUNT; ++i) {
+                    mouseState->buttonStates[i] = false;
+                }
+                SR_PLATFORM_NS::SetOverriddenMouseState(mouseState);
+            }
+            if (m_cursorLocked) {
+                UnlockPointer();
+            }
+        }
+
+        if (m_focusCallback) {
+            m_focusCallback(this, focused);
+        }
+    }
+
+    void WaylandWindow::RequestClose() {
+        if (m_isClosed) {
+            return;
+        }
+
+        m_isClosed = true;
+        m_isValid = false;
+        if (m_closeCallback) {
+            m_closeCallback(this);
+        }
+    }
+
+    void WaylandWindow::ShowWindowNative(void* pHandle, SR_PLATFORM_NS::ShowWindowActionType action) {
+        if (pHandle != m_surface) {
+            return;
+        }
+
+        switch (action) {
+            case SR_PLATFORM_NS::ShowWindowActionType::Show:
+                break;
+            case SR_PLATFORM_NS::ShowWindowActionType::Hide:
+                SR_WARN("WaylandWindow::ShowWindowNative() : hiding a mapped xdg-toplevel is not supported!");
+                break;
+            case SR_PLATFORM_NS::ShowWindowActionType::Minimize:
+                Collapse();
+                break;
+            case SR_PLATFORM_NS::ShowWindowActionType::Maximize:
+                Maximize();
+                break;
+            case SR_PLATFORM_NS::ShowWindowActionType::Restore:
+                Restore();
+                break;
+            default:
+                SR_WARN("WaylandWindow::ShowWindowNative() : unknown action!");
+                break;
+        }
+    }
+
+    void WaylandWindow::DestroyClipboardSource() {
+        if (m_clipboard && m_clipboard->pSource) {
+            wl_data_source_destroy(m_clipboard->pSource);
+            m_clipboard->pSource = nullptr;
+        }
+        if (m_clipboard) {
+            m_clipboard->ownsSelection = false;
+        }
+    }
+
+    void WaylandWindow::SetClipboardData(const SR_UTILS_NS::String& text, const SR_UTILS_NS::String& uriList) {
+        if (!m_clipboard || !m_clipboard->pManager || !m_clipboard->pDevice) {
+            SR_WARN("WaylandWindow::SetClipboardData() : clipboard is unavailable!");
+            return;
+        }
+
+        DestroyClipboardSource();
+        m_clipboard->text = text;
+        m_clipboard->uriList = uriList;
+
+        if (text.empty() && uriList.empty()) {
+            ClearClipboardNative();
+            return;
+        }
+
+        m_clipboard->pSource = wl_data_device_manager_create_data_source(m_clipboard->pManager);
+        if (!m_clipboard->pSource) {
+            SR_ERROR("WaylandWindow::SetClipboardData() : failed to create data source!");
+            return;
+        }
+
+        wl_data_source_add_listener(m_clipboard->pSource, &Details::dataSourceListener, m_clipboard.Get());
+        if (!text.empty()) {
+            wl_data_source_offer(m_clipboard->pSource, "text/plain;charset=utf-8");
+            wl_data_source_offer(m_clipboard->pSource, "text/plain");
+            wl_data_source_offer(m_clipboard->pSource, "UTF8_STRING");
+        }
+        if (!uriList.empty()) {
+            wl_data_source_offer(m_clipboard->pSource, "text/uri-list");
+        }
+
+        const uint32_t serial = m_inputSerial != 0 ? m_inputSerial : m_pointerEnterSerial;
+        wl_data_device_set_selection(m_clipboard->pDevice, m_clipboard->pSource, serial);
+        m_clipboard->ownsSelection = true;
+        wl_display_flush(m_display);
+    }
+
+    void WaylandWindow::TextToClipboardNative(const SR_UTILS_NS::String& text) {
+        SetClipboardData(text, {});
+    }
+
+    SR_UTILS_NS::String WaylandWindow::GetClipboardTextNative() {
+        if (m_clipboard && m_clipboard->ownsSelection) {
+            return m_clipboard->text;
+        }
+
+        if (Details::OfferSupports(m_clipboard ? m_clipboard->pSelectionOffer.Get() : nullptr, "text/plain;charset=utf-8")) {
+            return ReadClipboardData("text/plain;charset=utf-8");
+        }
+        if (Details::OfferSupports(m_clipboard ? m_clipboard->pSelectionOffer.Get() : nullptr, "text/plain")) {
+            return ReadClipboardData("text/plain");
+        }
+        if (Details::OfferSupports(m_clipboard ? m_clipboard->pSelectionOffer.Get() : nullptr, "UTF8_STRING")) {
+            return ReadClipboardData("UTF8_STRING");
+        }
+        return {};
+    }
+
+    void WaylandWindow::ClearClipboardNative() {
+        if (m_clipboard && m_clipboard->pDevice) {
+            const uint32_t serial = m_inputSerial != 0 ? m_inputSerial : m_pointerEnterSerial;
+            wl_data_device_set_selection(m_clipboard->pDevice, nullptr, serial);
+        }
+        DestroyClipboardSource();
+        if (m_clipboard) {
+            m_clipboard->text.clear();
+            m_clipboard->uriList.clear();
+            Details::DestroyOffer(m_clipboard->pSelectionOffer);
+        }
+        if (m_display) {
+            wl_display_flush(m_display);
+        }
+    }
+
+    void WaylandWindow::CopyFilesToClipboardNative(const SR_UTILS_NS::Vector<SR_UTILS_NS::Path>& paths) {
+        SR_UTILS_NS::String uriList;
+        for (auto&& path : paths) {
+            auto&& uri = Details::EncodeFileUri(path);
+            if (!uri.empty()) {
+                uriList += uri;
+                uriList += "\r\n";
+            }
+        }
+        SetClipboardData(uriList, uriList);
+    }
+
+    SR_UTILS_NS::String WaylandWindow::ReadClipboardData(SR_UTILS_NS::StringView mimeType) {
+        if (!m_clipboard || !m_clipboard->pSelectionOffer || !m_display) {
+            return {};
+        }
+        if (m_clipboard->ownsSelection) {
+            return mimeType == "text/uri-list" ? m_clipboard->uriList : m_clipboard->text;
+        }
+        if (!Details::OfferSupports(m_clipboard->pSelectionOffer.Get(), mimeType)) {
+            return {};
+        }
+
+        int32_t descriptors[2] = {-1, -1};
+        if (pipe(descriptors) != 0) {
+            SR_ERROR("WaylandWindow::ReadClipboardData() : failed to create pipe. Error: {}", Details::GetErrnoDescription(errno));
+            return {};
+        }
+
+        fcntl(descriptors[0], F_SETFD, FD_CLOEXEC);
+        fcntl(descriptors[1], F_SETFD, FD_CLOEXEC);
+        const int32_t readFlags = fcntl(descriptors[0], F_GETFL, 0);
+        if (readFlags >= 0) {
+            fcntl(descriptors[0], F_SETFL, readFlags | O_NONBLOCK);
+        }
+
+        const SR_UTILS_NS::String mimeString(mimeType);
+        wl_data_offer_receive(m_clipboard->pSelectionOffer->pOffer, mimeString.c_str(), descriptors[1]);
+        wl_display_flush(m_display);
+        close(descriptors[1]);
+        descriptors[1] = -1;
+
+        SR_UTILS_NS::String result;
+        bool complete = false;
+        bool failed = false;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        const int32_t displayFd = wl_display_get_fd(m_display);
+
+        while (!complete && !failed && std::chrono::steady_clock::now() < deadline) {
+            char buffer[4096];
+            while (true) {
+                const ssize_t count = read(descriptors[0], buffer, sizeof(buffer));
+                if (count > 0) {
+                    result.append(buffer, count);
+                    continue;
+                }
+                if (count == 0) {
+                    complete = true;
+                    break;
+                }
+                if (errno == EINTR) {
+                    continue;
+                }
+                if (errno != EAGAIN && errno != EWOULDBLOCK) {
+                    failed = true;
+                    break;
+                }
+                break;
+            }
+
+            if (complete || failed) {
+                break;
+            }
+
+            pollfd pollDescriptors[2] = {
+                {.fd = descriptors[0], .events = POLLIN, .revents = 0},
+                {.fd = displayFd, .events = POLLIN, .revents = 0}
+            };
+            const int32_t pollResult = poll(pollDescriptors, 2, 100);
+            if (pollResult < 0 && errno != EINTR) {
+                failed = true;
+                break;
+            }
+            if (pollResult <= 0 || !(pollDescriptors[1].revents & POLLIN)) {
+                continue;
+            }
+
+            if (wl_display_prepare_read(m_display) == 0) {
+                if (wl_display_read_events(m_display) < 0) {
+                    failed = true;
+                    break;
+                }
+            }
+        }
+
+        close(descriptors[0]);
+        if (!complete || failed) {
+            SR_WARN("WaylandWindow::ReadClipboardData() : clipboard transfer did not complete!");
+            result.clear();
+        }
+
+        /// Selection events queued during the transfer are safe to dispatch after the offer is no longer used.
+        wl_display_dispatch_pending(m_display);
+        return result;
+    }
+
+    void WaylandWindow::PasteFilesFromClipboardNative(const SR_UTILS_NS::Path& destination) {
+        auto&& data = m_clipboard && m_clipboard->ownsSelection ? m_clipboard->uriList : ReadClipboardData("text/uri-list");
+        auto&& paths = Details::DecodeUriList(data);
+        for (auto&& source : paths) {
+            const auto target = destination.Concat(source.GetBaseNameAndExt());
+            const auto sourceView = source.ToStringView();
+            const auto targetView = target.ToStringView();
+            const bool nested = source.IsDir() && targetView.starts_with(sourceView) && targetView.size() > sourceView.size() &&
+                targetView[sourceView.size()] == '/';
+            if (target == source || nested) {
+                SR_ERROR("WaylandWindow::PasteFilesFromClipboardNative() : cannot paste a file into itself: {}", source);
+                continue;
+            }
+            if (!source.Copy(target)) {
+                SR_ERROR("WaylandWindow::PasteFilesFromClipboardNative() : failed to paste {} to {}", source, target);
+            }
+        }
+    }
+
     void WaylandWindow::LockPointer() {
         SR_TRACY_ZONE;
 
@@ -1195,11 +1822,9 @@ namespace SR_GRAPH_NS {
         );
         zwp_locked_pointer_v1_add_listener(m_lockedPointer, &Details::locked_pointer_listener, this);
 
-        /// Hide cursor
-        wl_pointer_set_cursor(m_pointer, m_pointerEnterSerial, NULL, 0, 0);
-
         m_cursorLocked = true;
         SR_PLATFORM_NS::SetCursorLockActive(true);
+        UpdateCursor();
 
         SR_LOG("WaylandWindow::LockPointer() : pointer locked");
     }
@@ -1217,29 +1842,10 @@ namespace SR_GRAPH_NS {
             m_lockedPointer = nullptr;
         }
 
-        /// Restore cursor
-        if (m_pointer && m_cursorSurface) {
-            if (!m_cursorTheme && m_shm) {
-                m_cursorTheme = wl_cursor_theme_load(NULL, 24, m_shm);
-            }
-            if (m_cursorTheme) {
-                wl_cursor* cursor = wl_cursor_theme_get_cursor(m_cursorTheme, "left_ptr");
-                if (cursor && cursor->image_count > 0) {
-                    wl_cursor_image* image = cursor->images[0];
-                    wl_buffer* buffer = wl_cursor_image_get_buffer(image);
-                    wl_surface_attach(m_cursorSurface, buffer, 0, 0);
-                    wl_surface_damage(m_cursorSurface, 0, 0, image->width, image->height);
-                    wl_surface_commit(m_cursorSurface);
-                    wl_pointer_set_cursor(
-                        m_pointer, m_pointerEnterSerial, m_cursorSurface, image->hotspot_x, image->hotspot_y
-                    );
-                }
-            }
-        }
-
         m_cursorLocked = false;
         SR_PLATFORM_NS::SetCursorLockActive(false);
         SR_PLATFORM_NS::ConsumeAccumulatedMouseDelta(); /// discard stale deltas
+        UpdateCursor();
 
         SR_LOG("WaylandWindow::UnlockPointer() : pointer unlocked");
     }
@@ -1310,10 +1916,12 @@ namespace SR_GRAPH_NS {
 
         Super::PollEvents();
 
-        DoWaylandPollEvents();
+        if (!DoWaylandPollEvents()) {
+            return;
+        }
 
         /// Synchronize cursor lock state with InputSystem
-        const bool shouldLock = SR_UTILS_NS::Input::Instance().IsCursorLocked();
+        const bool shouldLock = m_isFocused && SR_UTILS_NS::Input::Instance().IsCursorLocked();
         if (shouldLock && !m_cursorLocked) {
             LockPointer();
         } else if (!shouldLock && m_cursorLocked) {
@@ -1370,12 +1978,67 @@ namespace SR_GRAPH_NS {
         }
     }
 
-    void WaylandWindow::Close() {
-        SR_LOG("WaylandWindow::Close() : closing window...");
+    /// Vulkan swapchains may outlive Close(), so native surfaces are released with the window object.
+    WaylandWindow::~WaylandWindow() {
+        Close();
+        DestroyNativeResources();
+    }
 
-        /// Release pointer lock before destroying surfaces
+    void WaylandWindow::Close() {
+        if (!m_isClosed) {
+            SR_LOG("WaylandWindow::Close() : closing window...");
+        }
+
+        SR_PLATFORM_NS::ResetWaylandPlatformCallbacks(this);
         if (m_cursorLocked) {
             UnlockPointer();
+        }
+        Super::Close();
+
+        if (m_thread && m_thread->Joinable()) {
+            m_thread->Join();
+            m_thread->Free();
+        }
+    }
+
+    void WaylandWindow::DestroyNativeResources() {
+        if (!m_display) {
+            return;
+        }
+
+        SR_LOG("WaylandWindow::DestroyNativeResources() : destroying Wayland resources...");
+
+        DestroyClipboardSource();
+        if (m_clipboard) {
+            Details::DestroyOffer(m_clipboard->pPendingOffer);
+            Details::DestroyOffer(m_clipboard->pSelectionOffer);
+            if (m_clipboard->pDevice) {
+                wl_data_device_destroy(m_clipboard->pDevice);
+                m_clipboard->pDevice = nullptr;
+            }
+            if (m_clipboard->pManager) {
+                wl_data_device_manager_destroy(m_clipboard->pManager);
+                m_clipboard->pManager = nullptr;
+            }
+            m_clipboard.Reset();
+        }
+
+        if (m_keyboard) {
+            wl_keyboard_destroy(m_keyboard);
+            m_keyboard = nullptr;
+        }
+        if (m_pointer) {
+            wl_pointer_destroy(m_pointer);
+            m_pointer = nullptr;
+        }
+        if (m_seat) {
+            wl_seat_destroy(m_seat);
+            m_seat = nullptr;
+        }
+
+        if (m_fractionalScale) {
+            wp_fractional_scale_v1_destroy(m_fractionalScale);
+            m_fractionalScale = nullptr;
         }
 
         if (m_pointerConstraints) {
@@ -1387,15 +2050,6 @@ namespace SR_GRAPH_NS {
             zwp_relative_pointer_manager_v1_destroy(m_relativePointerManager);
             m_relativePointerManager = nullptr;
         }
-
-        Super::Close();
-
-        if (m_thread && m_thread->Joinable()) {
-            m_thread->Join();
-            m_thread->Free();
-        }
-
-        SR_LOG("WaylandWindow::Close() : destroying Wayland resources...");
 
         if (m_pXkbState) {
             xkb_state_unref(m_pXkbState);
@@ -1412,7 +2066,7 @@ namespace SR_GRAPH_NS {
             m_xkbContext = nullptr;
         }
 
-        for (auto* pBuffer : { &m_clientSurfaceBuffer, &m_surfaceBuffer }) {
+        for (auto&& pBuffer : { &m_clientSurfaceBuffer, &m_surfaceBuffer }) {
             if (pBuffer->buffer) {
                 wl_buffer_destroy(pBuffer->buffer);
                 pBuffer->buffer = nullptr;
@@ -1457,12 +2111,56 @@ namespace SR_GRAPH_NS {
             wl_surface_destroy(m_surface);
             m_surface = nullptr;
         }
+        if (m_cursorSurface) {
+            wl_surface_destroy(m_cursorSurface);
+            m_cursorSurface = nullptr;
+        }
+        if (m_cursorTheme) {
+            wl_cursor_theme_destroy(m_cursorTheme);
+            m_cursorTheme = nullptr;
+        }
+        for (auto&& output : m_outputs) {
+            if (output.output) {
+                wl_output_destroy(output.output);
+            }
+        }
+        m_outputs.clear();
+        m_enteredOutputs.clear();
+
+        if (m_decorationManager) {
+            zxdg_decoration_manager_v1_destroy(m_decorationManager);
+            m_decorationManager = nullptr;
+        }
+        if (m_fractionalScaleManager) {
+            wp_fractional_scale_manager_v1_destroy(m_fractionalScaleManager);
+            m_fractionalScaleManager = nullptr;
+        }
+        if (m_xdgWMBase) {
+            xdg_wm_base_destroy(m_xdgWMBase);
+            m_xdgWMBase = nullptr;
+        }
+        if (m_registry) {
+            wl_registry_destroy(m_registry);
+            m_registry = nullptr;
+        }
+        if (m_subCompositor) {
+            wl_subcompositor_destroy(m_subCompositor);
+            m_subCompositor = nullptr;
+        }
+        if (m_compositor) {
+            wl_compositor_destroy(m_compositor);
+            m_compositor = nullptr;
+        }
+        if (m_shm) {
+            wl_shm_destroy(m_shm);
+            m_shm = nullptr;
+        }
         if (m_display) {
             wl_display_disconnect(m_display);
             m_display = nullptr;
         }
 
-        SR_LOG("WaylandWindow::Close() : window closed.");
+        SR_LOG("WaylandWindow::DestroyNativeResources() : window resources released.");
     }
 } // namespace SR_GRAPH_NS
 

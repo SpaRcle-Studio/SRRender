@@ -13,6 +13,7 @@
 #include <Utils/Math/Vector2.h>
 #include <Utils/Math/Rect.h>
 #include <Utils/Types/RefObject.h>
+#include <Utils/Types/String.h>
 
 namespace SR_GRAPH_NS {
     namespace GUI {
@@ -39,7 +40,7 @@ namespace SR_GRAPH_NS {
         ~Window();
 
     public:
-        bool Initialize(const std::string& name, const SR_MATH_NS::UVector2& size);
+        bool Initialize(const SR_UTILS_NS::String& name, const SR_MATH_NS::UVector2& size);
 
         bool Open();
         void Close();
@@ -79,7 +80,7 @@ namespace SR_GRAPH_NS {
 
     private:
         SR_MATH_NS::UVector2 m_initialSize;
-        std::string m_name;
+        SR_UTILS_NS::String m_name;
 
         CloseCallback m_closeCallback;
         DrawCallback m_drawCallback;

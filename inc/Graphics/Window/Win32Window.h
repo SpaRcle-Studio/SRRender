@@ -27,7 +27,7 @@ namespace SR_GRAPH_NS {
         { }
 
     public:
-        bool Initialize(const std::string& name,
+        bool Initialize(const SR_UTILS_NS::String& name,
                         const SR_MATH_NS::IVector2& position,
                         const SR_MATH_NS::UVector2& size,
                         bool fullScreen, bool resizable) override;
@@ -56,7 +56,7 @@ namespace SR_GRAPH_NS {
         void Centralize() override;
 
         void SetHeaderEnabled(bool enable) override;
-        void SetIcon(const std::string& path) override;
+        void SetIcon(const SR_UTILS_NS::String& path) override;
         void Move(int32_t x, int32_t y) override;
         void Resize(uint32_t w, uint32_t h) override;
         bool IsFullScreen() override { return m_fullscreen.load(); }

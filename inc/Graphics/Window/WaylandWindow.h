@@ -9,7 +9,10 @@
     #include <Graphics/Window/BasicWindowImpl.h>
 
     #include <Utils/Math/Rect.h>
+    #include <Utils/Platform/Platform.h>
     #include <Utils/Types/Optional.h>
+    #include <Utils/Types/RawPointerHolder.h>
+    #include <Utils/Types/String.h>
     #include <Utils/Types/Thread.h>
 
     #include <linux/input.h>
@@ -29,6 +32,8 @@ extern "C" {
 }
 
 namespace SR_GRAPH_NS {
+    struct WaylandClipboardState;
+
     class WaylandWindow : public BasicWindowImpl {
         using Super = BasicWindowImpl;
 
@@ -50,15 +55,18 @@ namespace SR_GRAPH_NS {
             int scale = 0.f;             // текущий scale (wl_output.scale)
             int width = -1;              // физическая ширина монитора
             int height = -1;             // физическая высота
+            int physicalWidth = 0;
+            int physicalHeight = 0;
         };
 
     public:
         explicit WaylandWindow()
             : Super() {}
+        ~WaylandWindow() override;
 
     public:
         bool Initialize(
-            const std::string& name, const SR_MATH_NS::IVector2& position, const SR_MATH_NS::UVector2& size,
+            const SR_UTILS_NS::String& name, const SR_MATH_NS::IVector2& position, const SR_MATH_NS::UVector2& size,
             bool fullScreen, bool resizable
         ) override;
 
@@ -69,6 +77,8 @@ namespace SR_GRAPH_NS {
         uint32_t GetSurfaceHeight() const override { return static_cast<uint32_t>(m_internalHeight); }
         uint32_t GetWidth() const override { return static_cast<uint32_t>(m_internalWidth); }
         uint32_t GetHeight() const override { return static_cast<uint32_t>(m_internalHeight); }
+        SR_NODISCARD float_t GetScreenDPI() const override;
+        SR_NODISCARD SR_MATH_NS::IVector2 GetScreenResolution() const override { return GetMaxOutputResolution(); }
         /// Целочисленный масштаб буфера (wl_surface.set_buffer_scale): размер поверхности в пикселях = логический размер * масштаб
         float GetScale() const { return static_cast<float>(m_bufferScale); }
 
@@ -98,6 +108,7 @@ namespace SR_GRAPH_NS {
         void SetDisplay(wl_display* pDisplay) { m_display = pDisplay; }
         void SetSeat(wl_seat* pSeat) { m_seat = pSeat; }
         void SetShm(wl_shm* pShm) { m_shm = pShm; }
+        void SetDataDeviceManager(wl_data_device_manager* pManager);
         void SetCursorSurface(wl_surface* pCursorSurface) { m_cursorSurface = pCursorSurface; }
         void SetCursorTheme(wl_cursor_theme* pCursorTheme) { m_cursorTheme = pCursorTheme; }
         void SetXdgWMBase(xdg_wm_base* pXdgWMBase) { m_xdgWMBase = pXdgWMBase; }
@@ -115,7 +126,16 @@ namespace SR_GRAPH_NS {
         void SetRelativePointerManager(zwp_relative_pointer_manager_v1* pManager) {
             m_relativePointerManager = pManager;
         }
-        void SetPointerEnterSerial(uint32_t serial) { m_pointerEnterSerial = serial; }
+        void SetPointerEnterSerial(uint32_t serial) {
+            m_pointerEnterSerial = serial;
+            m_inputSerial = serial;
+        }
+        void SetInputSerial(uint32_t serial) { m_inputSerial = serial; }
+        void UpdateCursor();
+        void SetFocused(bool focused);
+        void RequestClose();
+        void LockPointer();
+        void UnlockPointer();
         void SetPointerSurface(wl_surface* pSurface) { m_pointerSurface = pSurface; }
         void SetPointerPosition(float_t x, float_t y) { m_pointerPosition = {x, y}; }
         bool HandleDecorationButton(uint32_t serial);
@@ -145,6 +165,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD xkb_keymap* GetXkbKeymap() const { return m_pXkbKeymap; }
         SR_NODISCARD xkb_state* GetXkbState() const { return m_pXkbState; }
         SR_NODISCARD wl_pointer* GetPointer() const { return m_pointer; }
+        SR_NODISCARD wl_keyboard* GetKeyboard() const { return m_keyboard; }
         SR_NODISCARD zwp_pointer_constraints_v1* GetPointerConstraints() const { return m_pointerConstraints; }
         SR_NODISCARD zwp_relative_pointer_manager_v1* GetRelativePointerManager() const {
             return m_relativePointerManager;
@@ -160,6 +181,7 @@ namespace SR_GRAPH_NS {
         void SetFractionalScale(const float scale) { m_fractionalScaleValue = scale; }
         bool ResizeSurfaceBuffer(SurfaceBuffer* pBuffer, wl_surface* pSurface);
         void AddOutput(Output output) { m_outputs.emplace_back(output); }
+        void RemoveOutput(uint32_t name);
         void AddEnteredOutput(wl_output* pOutput) { m_enteredOutputs.insert(pOutput); }
         void RemoveEnteredOutput(wl_output* pOutput) { m_enteredOutputs.erase(pOutput); }
         void RecalculateScale();
@@ -167,8 +189,19 @@ namespace SR_GRAPH_NS {
     private:
         bool DoWaylandPollEvents();
         void ThreadFunction();
-        void LockPointer();
-        void UnlockPointer();
+        void RegisterPlatformCallbacks();
+        void SetCursorVisibleNative(bool isVisible);
+        void ShowWindowNative(void* pHandle, SR_PLATFORM_NS::ShowWindowActionType action);
+        void TextToClipboardNative(const SR_UTILS_NS::String& text);
+        SR_UTILS_NS::String GetClipboardTextNative();
+        void ClearClipboardNative();
+        void CopyFilesToClipboardNative(const SR_UTILS_NS::Vector<SR_UTILS_NS::Path>& paths);
+        void PasteFilesFromClipboardNative(const SR_UTILS_NS::Path& destination);
+        SR_UTILS_NS::String ReadClipboardData(SR_UTILS_NS::StringView mimeType);
+        void SetClipboardData(const SR_UTILS_NS::String& text, const SR_UTILS_NS::String& uriList);
+        void DestroyClipboardSource();
+        void DestroyNativeResources();
+        SR_UTILS_NS::Vector<SR_MATH_NS::UVector2> GetScreenResolutionsNative() const;
 
     private:
         SR_UTILS_NS::Optional<SR_MATH_NS::IVector2> m_pendingSize;
@@ -205,6 +238,7 @@ namespace SR_GRAPH_NS {
 
         SurfaceBuffer m_surfaceBuffer;
         SurfaceBuffer m_clientSurfaceBuffer;
+        SR_UTILS_NS::RawPointerHolder<WaylandClipboardState> m_clipboard;
         zxdg_toplevel_decoration_v1_mode m_currentDecorationMode = ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE;
 
         wl_keyboard* m_keyboard = nullptr;
@@ -221,6 +255,7 @@ namespace SR_GRAPH_NS {
         wl_shm* m_shm = nullptr;
         wl_surface* m_cursorSurface = nullptr;
         wl_cursor_theme* m_cursorTheme = nullptr;
+        wl_registry* m_registry = nullptr;
         wp_fractional_scale_manager_v1* m_fractionalScaleManager = nullptr;
         wp_fractional_scale_v1* m_fractionalScale = nullptr;
 
@@ -245,7 +280,9 @@ namespace SR_GRAPH_NS {
         zwp_locked_pointer_v1* m_lockedPointer = nullptr;
         zwp_relative_pointer_v1* m_relativePointer = nullptr;
         uint32_t m_pointerEnterSerial = 0;
+        uint32_t m_inputSerial = 0;
         bool m_cursorLocked = false;
+        bool m_cursorVisible = true;
     };
 } // namespace SR_GRAPH_NS
 

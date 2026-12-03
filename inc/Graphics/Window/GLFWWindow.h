@@ -19,7 +19,7 @@ namespace SR_GRAPH_NS {
         { }
 
     public:
-        bool Initialize(const std::string& name,
+        bool Initialize(const SR_UTILS_NS::String& name,
                         const SR_MATH_NS::IVector2& position,
                         const SR_MATH_NS::UVector2& size,
                         bool fullScreen, bool resizable) override;
@@ -38,7 +38,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD void* GetHandle() const override { return static_cast<void*>(m_window); };
         SR_NODISCARD GLFWwindow* GetWindow() const { return m_window; }
 
-        void SetIcon(const std::string& path) override;
+        void SetIcon(const SR_UTILS_NS::String& path) override;
 
     private:
         GLFWwindow* m_window = nullptr;

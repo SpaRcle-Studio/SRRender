@@ -9,6 +9,7 @@
 
 #include <Utils/Math/Vector3.h>
 #include <Utils/Types/Function.h>
+#include <Utils/Types/String.h>
 
 #include <Graphics/Pipeline/PipelineType.h>
 
@@ -83,7 +84,7 @@ namespace SR_GRAPH_NS {
         virtual void Restore() { }
         virtual void PollEvents() { };
         virtual void SwapBuffers() const { };
-        virtual void SetIcon(const std::string& path) { }
+        virtual void SetIcon(const SR_UTILS_NS::String& path) { }
         virtual void SetHeaderEnabled(bool enable) { }
         virtual bool IsFullScreen() { return false; }
         virtual void SetFullScreen(bool value) { }
@@ -91,7 +92,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD virtual void* GetHandle() const;
 
         /// Вызывать только в том потоке, в котором будет использоваться окно
-        virtual bool Initialize(const std::string& name,
+        virtual bool Initialize(const SR_UTILS_NS::String& name,
                 const SR_MATH_NS::IVector2& position,
                 const SR_MATH_NS::UVector2& size,
                 bool fullScreen, bool resizable) = 0;
