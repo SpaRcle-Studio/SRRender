@@ -117,9 +117,6 @@ namespace SR_GRAPH_NS {
     { }
 
     bool VulkanKernel::OnResize()  {
-        vkQueueWaitIdle(m_device->GetQueues()->GetGraphicsQueue());
-        vkDeviceWaitIdle(*m_device);
-
         if (m_pipeline) {
             m_pipeline->SetDirty(true);
             if (m_GUIEnabled) {
