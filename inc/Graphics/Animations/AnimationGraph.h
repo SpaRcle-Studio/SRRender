@@ -6,16 +6,18 @@
 #define SR_ENGINE_ANIMATIONGRAPH_H
 
 #include <Graphics/Animations/AnimationGraphNode.h>
+#include <Graphics/Animations/AnimationParameters.h>
 
 #include <Utils/Resources/DataAsset.h>
 
 namespace SR_ANIMATIONS_NS {
     /// Определение графа. Общее для всех Animator, которые его используют: состояние проигрывания
     /// хранится в AnimationGraphInstance
-    class SR_GRAPHICS_DLL_API AnimationGraph : public IAnimationDataSet {
+    /// @noCopyable @noMovable @dontScript
+    class SR_GRAPHICS_DLL_API AnimationGraph : public SR_UTILS_NS::AssetData, public SR_UTILS_NS::NonCopyable {
         SR_CLASS()
         using Hash = uint64_t;
-        using Super = IAnimationDataSet;
+        using Super = SR_UTILS_NS::AssetData;
     public:
         using Ptr = SR_HTYPES_NS::Ref<AnimationGraph>;
 
@@ -38,6 +40,11 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD uint64_t GetRevision() const noexcept { return m_revision; }
         void IncrementRevision() noexcept { ++m_revision; }
 
+        SR_NODISCARD const SR_UTILS_NS::Vector<AnimationParameter>& GetParameters() const noexcept { return m_parameters; }
+        /// Растёт при изменении списка параметров: экземпляры пересобирают значения, не перезапуская стейты
+        SR_NODISCARD uint64_t GetParametersRevision() const noexcept { return m_parametersRevision; }
+        void AddParameter(const AnimationParameter& parameter);
+
         void ForEachNode(const SR_HTYPES_NS::Function<void(AnimationGraphNode&)>& callback);
         void ForEachNode(const SR_HTYPES_NS::Function<void(const AnimationGraphNode&)>& callback) const;
 
@@ -58,10 +65,16 @@ namespace SR_ANIMATIONS_NS {
         bool RemoveNodes(SR_UTILS_NS::StringAtom name);
 
     private:
-        uint64_t m_revision = 0;
+        void MarkParametersDirty() noexcept { ++m_parametersRevision; }
 
     private:
-        /// @property
+        uint64_t m_revision = 0;
+        uint64_t m_parametersRevision = 0;
+
+    private:
+        /// @property @onChanged(MarkParametersDirty)
+        SR_UTILS_NS::Vector<AnimationParameter> m_parameters;
+        /// @property @hidden
         SR_UTILS_NS::Vector<AnimationGraphNode::Ptr> m_nodes;
 
     };

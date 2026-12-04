@@ -85,7 +85,7 @@ namespace SR_ANIMATIONS_NS {
 
     };
 
-    class IAnimationDataSet;
+    class AnimationParameterValues;
     class AnimationGraphNode;
     class AnimationState;
     class AnimationStateRuntime;
@@ -94,58 +94,9 @@ namespace SR_ANIMATIONS_NS {
 
     struct StateConditionContext {
         float_t dt = 0.f;
-        const IAnimationDataSet* pParameters = nullptr;
+        const AnimationParameterValues* pParameters = nullptr;
         /// рантайм исходного стейта перехода
         const AnimationStateRuntime* pStateRuntime = nullptr;
-    };
-
-    /// @noCopyable @noMovable @dontScript
-    class SR_GRAPHICS_DLL_API IAnimationDataSet : public SR_UTILS_NS::AssetData, public SR_UTILS_NS::NonCopyable {
-        SR_CLASS()
-        using Super = SR_UTILS_NS::AssetData;
-    public:
-        IAnimationDataSet();
-        ~IAnimationDataSet() override = default;
-
-    public:
-        void SetBool(const SR_UTILS_NS::StringAtom& name, const bool value) {
-            m_boolTable[name] = value;
-        }
-        void SetInt(const SR_UTILS_NS::StringAtom& name, const int32_t value) {
-            m_intTable[name] = value;
-        }
-        void SetFloat(const SR_UTILS_NS::StringAtom& name, const float_t value) {
-            m_floatTable[name] = value;
-        }
-        void SetString(const SR_UTILS_NS::StringAtom& name, SR_UTILS_NS::StringView value) {
-            m_stringTable[name] = value;
-        }
-
-        SR_NODISCARD SR_UTILS_NS::Optional<bool> GetBool(const SR_UTILS_NS::StringAtom& name) const;
-        SR_NODISCARD SR_UTILS_NS::Optional<int32_t> GetInt(const SR_UTILS_NS::StringAtom& name) const;
-        SR_NODISCARD SR_UTILS_NS::Optional<float_t> GetFloat(const SR_UTILS_NS::StringAtom& name) const;
-        SR_NODISCARD SR_UTILS_NS::Optional<SR_UTILS_NS::String> GetString(const SR_UTILS_NS::StringAtom& name) const;
-
-        void SetAnimationDataSetParent(IAnimationDataSet* pParent) {
-            m_parent = pParent;
-        }
-
-        void CopyParametersFrom(const IAnimationDataSet& other);
-        /// Добавляет параметры, которых ещё нет, не трогая значения существующих
-        void AddMissingParametersFrom(const IAnimationDataSet& other);
-
-    protected:
-        /// @property
-        SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, bool> m_boolTable;
-        /// @property
-        SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, int32_t> m_intTable;
-        /// @property
-        SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, float_t> m_floatTable;
-        /// @property
-        SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, SR_UTILS_NS::String> m_stringTable;
-
-        IAnimationDataSet* m_parent = nullptr;
-
     };
 }
 

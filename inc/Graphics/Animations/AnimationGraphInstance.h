@@ -23,11 +23,22 @@ namespace SR_ANIMATIONS_NS {
     public:
         void Update(UpdateContext& context);
 
-        void FastForwardState(SR_UTILS_NS::StringAtom stateName);
+        /// Стейт ищется по всем стейт-машинам графа, включая вложенные; срабатывает в первой, где найден
+        bool Play(SR_UTILS_NS::StringAtom stateName, float_t normalizedTime);
+        bool CrossFade(SR_UTILS_NS::StringAtom stateName, float_t duration, bool fixedDuration);
         SR_NODISCARD bool IsStateActive(SR_UTILS_NS::StringAtom stateName) const;
+        SR_NODISCARD bool IsInTransition() const;
+        /// Текущий стейт первой стейт-машины графа
+        SR_NODISCARD const AnimationState* GetCurrentState() const;
+        SR_NODISCARD const AnimationStateRuntime* GetCurrentStateRuntime() const;
 
-        SR_NODISCARD IAnimationDataSet& GetParameters() noexcept { return *m_parameters; }
-        SR_NODISCARD const IAnimationDataSet& GetParameters() const noexcept { return *m_parameters; }
+        /// События входа и выхода стейтов последнего обновления и вызовов Play/CrossFade после него
+        SR_NODISCARD const SR_UTILS_NS::Vector<AnimationStateEvent>& GetStateEvents() const noexcept { return m_stateEvents; }
+        void ClearStateEvents() { m_stateEvents.clear(); }
+
+        /// Пересобирает значения, если список параметров графа изменился
+        SR_NODISCARD AnimationParameterValues& GetParameters();
+        SR_NODISCARD const AnimationParameterValues& GetParameters() const noexcept { return m_parameters; }
 
         SR_NODISCARD const AnimationGraph::Ptr& GetGraph() const noexcept { return m_graph; }
         /// Стейты начинают с точки входа, значения параметров сохраняются
@@ -39,17 +50,21 @@ namespace SR_ANIMATIONS_NS {
 
     private:
         void Rebuild();
+        void SyncParameters();
         /// Стейты запускают фоновую подготовку (ретаргет) до того, как их начнут проигрывать
         void PrepareStates(const UpdateContext& context) const;
         SR_NODISCARD bool IsActual() const noexcept;
+        SR_NODISCARD const AnimationStateMachine* GetMachine(uint32_t nodeIndex) const;
 
     private:
+        SR_UTILS_NS::Vector<AnimationStateEvent> m_stateEvents;
+
         AnimationGraph::Ptr m_graph;
         uint64_t m_revision = SR_UINT64_MAX;
-        bool m_isBuilt = false;
+        uint64_t m_parametersRevision = SR_UINT64_MAX;
         bool m_isPrepared = false;
 
-        SR_HTYPES_NS::Ref<IAnimationDataSet> m_parameters;
+        AnimationParameterValues m_parameters;
         /// выровнен по нодам графа, nullptr у нод без стейт-машины
         SR_UTILS_NS::Vector<AnimationStateMachineRuntime::Ptr> m_stateMachines;
 

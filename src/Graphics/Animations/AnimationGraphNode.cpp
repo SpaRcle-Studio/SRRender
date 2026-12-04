@@ -118,6 +118,9 @@ namespace SR_ANIMATIONS_NS {
 
     void AnimationGraphNodeFinal::OnPostLoad() {
         Super::OnPostLoad();
+        if (m_inputPins.empty()) {
+            m_inputPins.emplace_back(AnimationLink());
+        }
         m_inputPins[0].name = "Pose";
     }
 

@@ -26,10 +26,15 @@ namespace SR_ANIMATIONS_NS {
 
     public:
         virtual void Reset() { }
+        /// Переставляет проигрывание на нормализованное время; до готовности данных применяется отложенно
+        virtual void SetNormalizedTime(float_t normalizedTime) { }
 
+        /// Нормализованное время внутри цикла (0..1)
         SR_NODISCARD virtual float_t GetProgress() const noexcept { return 1.f; }
         SR_NODISCARD virtual float_t GetDuration() const noexcept { return 0.f; }
         SR_NODISCARD virtual float_t GetTime() const noexcept { return 0.f; }
+        /// false, пока данные стейта грузятся: он стоит в начале, и exit time его переходов не наступает
+        SR_NODISCARD virtual bool IsReady() const noexcept { return true; }
 
     };
 
@@ -58,6 +63,7 @@ namespace SR_ANIMATIONS_NS {
 
         void SetMachine(AnimationStateMachine* pMachine) { m_machine = pMachine; }
         void SetResetOnPlay(bool reset) { m_resetOnPlay = reset; }
+        void SetStateName(SR_UTILS_NS::StringAtom name) { m_stateName = name; }
 
         void OnStateRemoved(uint32_t stateIndex);
 
@@ -69,6 +75,12 @@ namespace SR_ANIMATIONS_NS {
         virtual void Update(UpdateContext& context, AnimationStateRuntime& runtime) const { }
         /// Запускает подготовку данных под скелет экземпляра (фоновый ретаргет) до первого проигрывания
         virtual void Prepare(const UpdateContext& context) const { }
+        /// Собственные переходы стейта проверяются только когда он разрешает выход (вложенная машина - по достижении Exit)
+        SR_NODISCARD virtual bool CanExit(const AnimationStateRuntime& runtime) const noexcept { return true; }
+        /// Стейт не проигрывает позу и не участвует в событиях входа и выхода (Entry, Any State, Exit)
+        SR_NODISCARD virtual bool IsService() const noexcept { return false; }
+
+        SR_NODISCARD SR_UTILS_NS::StringAtom GetTag() const noexcept { return m_tag; }
 
         void SetUserData(void* pUserData) { m_userData = pUserData; }
         SR_NODISCARD void* GetUserData() const noexcept { return m_userData; }
@@ -80,6 +92,8 @@ namespace SR_ANIMATIONS_NS {
     protected:
         /// @property @getter(GetStateName)
         SR_UTILS_NS::StringAtom m_stateName;
+        /// @property @tooltip(Метка для проверки из скриптов, например все стейты атаки)
+        SR_UTILS_NS::StringAtom m_tag;
         /// @property @group(Editor) @hidden
         SR_MATH_NS::FVector2 m_editorPosition = SR_MATH_NS::FVector2(0.f, 0.f);
         /// @property
@@ -103,13 +117,21 @@ namespace SR_ANIMATIONS_NS {
 
     /// ----------------------------------------------------------------------------------------------------------------
 
+    SR_ENUM_NS_CLASS_T(AnimationStateLoopMode, uint8_t,
+        FromClip,
+        Loop,
+        Once
+    );
+
     class SR_GRAPHICS_DLL_API AnimationClipStateRuntime final : public AnimationStateRuntime {
     public:
         void Reset() override;
+        void SetNormalizedTime(float_t normalizedTime) override;
 
         SR_NODISCARD float_t GetProgress() const noexcept override;
         SR_NODISCARD float_t GetDuration() const noexcept override { return duration; }
         SR_NODISCARD float_t GetTime() const noexcept override { return time; }
+        SR_NODISCARD bool IsReady() const noexcept override { return !isWaiting; }
 
     public:
         /// индекс кости в позе для каждого канала клипа, SR_UINT16_MAX - кость не найдена
@@ -118,10 +140,15 @@ namespace SR_ANIMATIONS_NS {
         float_t duration = 0.f;
         float_t time = 0.f;
         float_t sampleTime = 0.f;
+        /// нормализованное время, которое применится после компиляции; < 0 - нет
+        float_t pendingNormalizedTime = -1.f;
+        float_t cycleOffset = 0.f;
         uint64_t lastFrame = SR_UINT64_MAX;
         uint64_t compiledSlotRevision = SR_UINT64_MAX;
         uint64_t compiledClipRevision = SR_UINT64_MAX;
         bool compiled = false;
+        /// до первого обновления неизвестно, готовы ли данные: переходы проверяются раньше, чем стейт обновится
+        bool isWaiting = true;
 
     };
 
@@ -141,17 +168,27 @@ namespace SR_ANIMATIONS_NS {
 
         /// Файловый клип ссылается на тот же файл, встроенный - на те же данные без копии
         void SetClip(const SR_UTILS_NS::AssetSlot& source);
+        void SetSpeed(float_t speed) noexcept { m_speed = speed; }
+        void SetLoopMode(AnimationStateLoopMode loopMode) noexcept { m_loopMode = loopMode; }
 
         SR_NODISCARD const SR_UTILS_NS::AssetSlot& GetClipSlot() const noexcept { return m_clip; }
         SR_NODISCARD SR_UTILS_NS::StringAtom GetDefaultStateName() const noexcept override;
 
     private:
         bool Compile(UpdateContext& context, AnimationClipStateRuntime& runtime, const SR_UTILS_NS::Vector<AnimationChannel>& channels) const;
-        void AdvanceTime(AnimationClipStateRuntime& runtime, const AnimationClipData& clip, float_t dt) const;
+        void AdvanceTime(const UpdateContext& context, AnimationClipStateRuntime& runtime, const AnimationClipData& clip) const;
 
     protected:
         /// @property
         SR_UTILS_NS::AssetSlot m_clip;
+        /// @property @drag(0.01f) @tooltip(Множитель скорости клипа)
+        float_t m_speed = 1.f;
+        /// @property @tooltip(Float-параметр, на который дополнительно умножается скорость; пусто - не используется)
+        SR_UTILS_NS::StringAtom m_speedParameter;
+        /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Нормализованное время, с которого стейт начинает после сброса)
+        float_t m_cycleOffset = 0.f;
+        /// @property @tooltip(Зацикливание: как в клипе или переопределено стейтом)
+        AnimationStateLoopMode m_loopMode = AnimationStateLoopMode::FromClip;
 
     };
 
@@ -162,6 +199,30 @@ namespace SR_ANIMATIONS_NS {
         SR_CLASS()
         using Super = AnimationState;
     public:
+        SR_NODISCARD bool IsService() const noexcept override { return true; }
+
+    };
+
+    /// Его переходы проверяются из любого стейта машины, раньше переходов текущего стейта
+    /// @hidden
+    class SR_GRAPHICS_DLL_API AnimationAnyState : public AnimationState {
+        SR_CLASS()
+        using Super = AnimationState;
+    public:
+        SR_NODISCARD bool IsService() const noexcept override { return true; }
+        SR_NODISCARD SR_UTILS_NS::StringAtom GetDefaultStateName() const noexcept override;
+
+    };
+
+    /// Переход в Exit завершает вложенную машину (срабатывают переходы её стейта в родительской машине),
+    /// корневая машина начинает заново с Entry
+    /// @hidden
+    class SR_GRAPHICS_DLL_API AnimationExitState : public AnimationState {
+        SR_CLASS()
+        using Super = AnimationState;
+    public:
+        SR_NODISCARD bool IsService() const noexcept override { return true; }
+        SR_NODISCARD SR_UTILS_NS::StringAtom GetDefaultStateName() const noexcept override;
 
     };
 }

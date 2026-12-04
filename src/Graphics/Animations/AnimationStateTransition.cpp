@@ -12,6 +12,12 @@ namespace SR_ANIMATIONS_NS {
 
     AnimationStateTransition::~AnimationStateTransition() = default;
 
+    void AnimationStateTransition::ConsumeTriggers(AnimationParameterValues& parameters) const {
+        if (m_condition) {
+            m_condition->ConsumeTriggers(parameters);
+        }
+    }
+
     bool AnimationStateTransition::IsSuitable(const StateConditionContext& context, const AnimationTransitionRuntime& runtime) const noexcept {
         if (m_condition && !m_condition->IsSuitable(context)) {
             return false;
@@ -20,19 +26,11 @@ namespace SR_ANIMATIONS_NS {
         return m_exitTime.IsSuitable(runtime);
     }
 
-    bool AnimationStateTransition::IsFinished(const AnimationTransitionRuntime& runtime) const noexcept {
-        return m_exitTime.IsFinished(runtime);
-    }
-
     float_t AnimationStateTransition::GetProgress(const AnimationTransitionRuntime& runtime) const noexcept {
         return m_exitTime.GetProgress(runtime);
     }
 
     void AnimationStateTransition::Evaluate(const StateConditionContext& context, AnimationTransitionRuntime& runtime) const {
         m_exitTime.Evaluate(context, runtime);
-    }
-
-    void AnimationStateTransition::Update(const StateConditionContext& context, AnimationTransitionRuntime& runtime) const {
-        m_exitTime.Update(context, runtime);
     }
 }

@@ -68,6 +68,12 @@ namespace SR_ANIMATIONS_NS {
         }
 
         IncrementRevision();
+        MarkParametersDirty();
+    }
+
+    void AnimationGraph::AddParameter(const AnimationParameter& parameter) {
+        m_parameters.emplace_back(parameter);
+        MarkParametersDirty();
     }
 
     void AnimationGraph::ForEachNode(const SR_HTYPES_NS::Function<void(AnimationGraphNode&)>& callback) {
@@ -129,6 +135,7 @@ namespace SR_ANIMATIONS_NS {
             pNode->SetGraph(&cloneGraph);
         }
         cloneGraph.IncrementRevision();
+        cloneGraph.MarkParametersDirty();
     }
 
     bool AnimationGraph::RemoveNode(uint64_t index) {

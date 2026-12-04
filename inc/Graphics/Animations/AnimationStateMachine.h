@@ -6,9 +6,22 @@
 #define SR_ENGINE_ANIMATIONSTATEMACHINE_H
 
 #include <Graphics/Animations/AnimationState.h>
+#include <Graphics/Animations/AnimationParameters.h>
+#include <Graphics/Animations/AnimationPose.h>
 
 namespace SR_ANIMATIONS_NS {
     class AnimationGraph;
+
+    SR_ENUM_NS_CLASS_T(AnimationStateEventType, uint8_t,
+        Enter,
+        Exit
+    );
+
+    /// Вход в стейт - в момент начала перехода в него, выход - по завершении перехода из него
+    struct AnimationStateEvent {
+        AnimationStateEventType type = AnimationStateEventType::Enter;
+        SR_UTILS_NS::StringAtom stateName;
+    };
 
     /// Состояние стейт-машины в экземпляре графа. Массивы states и transitions выровнены по индексам
     /// стейтов и переходов определения и пересоздаются при изменении его структуры
@@ -17,21 +30,44 @@ namespace SR_ANIMATIONS_NS {
 
         ~AnimationStateMachineRuntime() override = default;
 
-        SR_NODISCARD bool HasActiveTransition() const noexcept { return activeTransitionState != SR_ID_INVALID; }
-        void ResetActiveTransition();
+        SR_NODISCARD bool HasTransition() const noexcept { return transitionDestination != SR_ID_INVALID; }
+        /// Следующее обновление начнёт машину с Entry
+        void Restart();
 
-        SR_HTYPES_NS::Ref<IAnimationDataSet> pParameters;
         SR_UTILS_NS::Vector<AnimationStateRuntime::Ptr> states;
         SR_UTILS_NS::Vector<SR_UTILS_NS::Vector<AnimationTransitionRuntime>> transitions;
-        SR_UTILS_NS::Vector<uint32_t> activeStates;
-        uint32_t activeTransitionState = SR_ID_INVALID;
-        uint32_t activeTransitionIndex = SR_ID_INVALID;
+
+        /// во время перехода - исходный стейт; SR_ID_INVALID, если исходник перехода - снимок позы прерванного перехода
+        uint32_t currentState = SR_ID_INVALID;
+
+        uint32_t transitionDestination = SR_ID_INVALID;
+        /// стейт, которому принадлежит активный переход (исходный или Any State); SR_ID_INVALID - CrossFade из скрипта
+        uint32_t transitionOwner = SR_ID_INVALID;
+        uint32_t transitionIndex = SR_ID_INVALID;
+        float_t transitionTime = 0.f;
+        float_t transitionDuration = 0.f;
+        AnimationInterruptionSource interruptionSource = AnimationInterruptionSource::None;
+        bool orderedInterruption = true;
+
+        /// поза перехода прошлого обновления: при прерывании становится исходником нового перехода
+        AnimationPose blendedPose;
+        bool isSourceSnapshot = false;
+
+        uint32_t anyStateIndex = SR_ID_INVALID;
+        uint32_t exitStateIndex = SR_ID_INVALID;
+        /// корневая машина по достижении Exit начинает с Entry, вложенная - сообщает родителю
+        bool isRoot = true;
         bool started = false;
+        bool exitReached = false;
     };
 
-    class SR_GRAPHICS_DLL_API AnimationStateMachine : public IAnimationDataSet {
+    /// @noCopyable @noMovable @dontScript
+    class SR_GRAPHICS_DLL_API AnimationStateMachine : public SR_UTILS_NS::AssetData, public SR_UTILS_NS::NonCopyable {
         SR_CLASS()
-        using Super = IAnimationDataSet;
+        using Super = SR_UTILS_NS::AssetData;
+    public:
+        using Ptr = SR_HTYPES_NS::Ref<AnimationStateMachine>;
+
     public:
         AnimationStateMachine();
         ~AnimationStateMachine() override;
@@ -41,6 +77,8 @@ namespace SR_ANIMATIONS_NS {
         void CloneTo(SR_UTILS_NS::SRClass& clone) const override;
 
         SR_NODISCARD AnimationEntryPointState* GetEntryPoint() const;
+        SR_NODISCARD AnimationState* GetAnyState() const;
+        SR_NODISCARD AnimationState* GetExitState() const;
         SR_NODISCARD AnimationState* FindState(SR_UTILS_NS::StringAtom name) const;
         SR_NODISCARD uint32_t FindStateIndex(SR_UTILS_NS::StringAtom name) const;
         SR_NODISCARD AnimationState* GetState(uint32_t index) const;
@@ -50,11 +88,24 @@ namespace SR_ANIMATIONS_NS {
 
         void ForEachState(const SR_HTYPES_NS::Function<void(AnimationState&)>& callback);
 
-        SR_NODISCARD AnimationStateMachineRuntime::Ptr CreateRuntime(IAnimationDataSet* pParentParameters) const;
+        SR_NODISCARD AnimationStateMachineRuntime::Ptr CreateRuntime(bool isRoot = true) const;
+        /// Параметры и сбор событий берутся из context.pParameters и context.pStateEvents
         void Update(UpdateContext& context, AnimationStateMachineRuntime& runtime) const;
         void Prepare(const UpdateContext& context) const;
+
+        /// Мгновенно переводит машину в стейт (ищется и во вложенных машинах) с нормализованного времени
+        bool Play(SR_UTILS_NS::StringAtom name, float_t normalizedTime, AnimationStateMachineRuntime& runtime, SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents) const;
+        /// Плавный переход в стейт: duration в секундах при fixedDuration, иначе в долях длительности текущего стейта
+        bool CrossFade(SR_UTILS_NS::StringAtom name, float_t duration, bool fixedDuration, AnimationStateMachineRuntime& runtime, SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents) const;
         void FastForwardState(uint32_t stateIndex, AnimationStateMachineRuntime& runtime) const;
+
+        /// Стейт текущий или целевой для активного перехода, в том числе во вложенных машинах
         SR_NODISCARD bool IsStateActive(SR_UTILS_NS::StringAtom name, const AnimationStateMachineRuntime& runtime) const;
+        SR_NODISCARD bool HasState(SR_UTILS_NS::StringAtom name) const;
+        /// Самый вложенный текущий стейт; во время перехода - исходный, если он не снимок позы
+        SR_NODISCARD const AnimationState* GetCurrentState(const AnimationStateMachineRuntime& runtime) const;
+        SR_NODISCARD const AnimationStateRuntime* GetCurrentStateRuntime(const AnimationStateMachineRuntime& runtime) const;
+        SR_NODISCARD bool IsInTransition(const AnimationStateMachineRuntime& runtime) const;
 
         void SetSimpleClip(const SR_UTILS_NS::AssetSlot& clip);
 
@@ -76,17 +127,86 @@ namespace SR_ANIMATIONS_NS {
         }
 
         void SetNode(AnimationGraphNode* pNode) { m_node = pNode; }
+        /// Стейт родительской машины, внутри которого эта машина вложена
+        void SetOwnerState(AnimationState* pState) { m_ownerState = pState; }
         /// Структура машины изменилась: экземпляры графа пересоздадут её рантайм
         void MarkDirty();
 
     private:
-        bool UpdateTransition(UpdateContext& context, AnimationStateMachineRuntime& runtime, uint32_t stateIndex, uint32_t transitionIndex, bool& hasActiveTransitions) const;
+        struct Candidate {
+            uint32_t owner = SR_ID_INVALID;
+            uint32_t index = SR_ID_INVALID;
+            /// стейт, относительно которого считаются exit time и длительность перехода
+            uint32_t source = SR_ID_INVALID;
+        };
+
+        enum class StepResult : uint8_t {
+            None, Started, Restarted
+        };
+
+        void EnsureServiceStates();
+        void Start(AnimationStateMachineRuntime& runtime) const;
+        SR_NODISCARD StepResult Step(UpdateContext& context, AnimationStateMachineRuntime& runtime) const;
+        SR_NODISCARD bool FindTransition(UpdateContext& context, AnimationStateMachineRuntime& runtime, uint32_t owner, uint32_t source, uint32_t limit, Candidate& candidate) const;
+        SR_NODISCARD bool FindInterruption(UpdateContext& context, AnimationStateMachineRuntime& runtime, Candidate& candidate) const;
+        SR_NODISCARD StepResult StartTransition(UpdateContext& context, AnimationStateMachineRuntime& runtime, const Candidate& candidate) const;
+        void BeginTransition(AnimationStateMachineRuntime& runtime, uint32_t destination, float_t duration, float_t offset, SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents) const;
+        void CompleteTransition(AnimationStateMachineRuntime& runtime, SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents) const;
+        void PlayIndex(uint32_t stateIndex, float_t normalizedTime, bool resetState, AnimationStateMachineRuntime& runtime, SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents) const;
+        void ResetStateTransitions(AnimationStateMachineRuntime& runtime, uint32_t stateIndex) const;
+        void EvaluatePose(UpdateContext& context, AnimationStateMachineRuntime& runtime) const;
+        void UpdateState(UpdateContext& context, AnimationStateMachineRuntime& runtime, uint32_t stateIndex) const;
+        void PushEvent(SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents, AnimationStateEventType type, uint32_t stateIndex) const;
 
     private:
         AnimationGraphNode* m_node = nullptr;
+        AnimationState* m_ownerState = nullptr;
 
         /// @property @hidden
         SR_UTILS_NS::Vector<AnimationState::Ptr> m_states;
+
+    };
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    class SR_GRAPHICS_DLL_API AnimationSubStateMachineRuntime final : public AnimationStateRuntime {
+    public:
+        void Reset() override;
+
+        SR_NODISCARD float_t GetProgress() const noexcept override;
+        SR_NODISCARD float_t GetDuration() const noexcept override;
+        SR_NODISCARD float_t GetTime() const noexcept override;
+        SR_NODISCARD bool IsReady() const noexcept override;
+
+    public:
+        const AnimationStateMachine* pMachine = nullptr;
+        AnimationStateMachineRuntime::Ptr machine;
+
+    };
+
+    /// Стейт с вложенной машиной. Его собственные переходы срабатывают, когда вложенная машина дошла до Exit
+    class SR_GRAPHICS_DLL_API AnimationSubStateMachineState : public AnimationState {
+        SR_CLASS()
+        using Super = AnimationState;
+    public:
+        AnimationSubStateMachineState();
+        ~AnimationSubStateMachineState() override;
+
+    public:
+        void OnPostLoad() override;
+        void CloneTo(SR_UTILS_NS::SRClass& clone) const override;
+
+        SR_NODISCARD AnimationStateRuntime::Ptr CreateRuntime() const override;
+        void Update(UpdateContext& context, AnimationStateRuntime& runtime) const override;
+        void Prepare(const UpdateContext& context) const override;
+        SR_NODISCARD bool CanExit(const AnimationStateRuntime& runtime) const noexcept override;
+
+        SR_NODISCARD const AnimationStateMachine::Ptr& GetSubMachine() const noexcept { return m_subMachine; }
+        SR_NODISCARD AnimationStateMachine* GetSubMachineMutable() noexcept { return m_subMachine.Get(); }
+
+    private:
+        /// @property @notNull @dontInitNull @hidden
+        AnimationStateMachine::Ptr m_subMachine;
 
     };
 }

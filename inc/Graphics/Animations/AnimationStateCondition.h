@@ -6,6 +6,7 @@
 #define SR_ENGINE_ANIMATIONSTATECONDITION_H
 
 #include <Graphics/Animations/AnimationContext.h>
+#include <Graphics/Animations/AnimationParameters.h>
 
 namespace SR_ANIMATIONS_NS {
     SR_ENUM_NS_CLASS_T(CompareType, uint8_t,
@@ -32,6 +33,8 @@ namespace SR_ANIMATIONS_NS {
 
     public:
         SR_NODISCARD virtual bool IsSuitable(const StateConditionContext& context) const noexcept { return false; }
+        /// Сбрасывает триггеры, которые проверяет условие: вызывается при начале перехода
+        virtual void ConsumeTriggers(AnimationParameterValues& parameters) const { }
 
     };
 
@@ -57,6 +60,7 @@ namespace SR_ANIMATIONS_NS {
         void AddCondition(const AnimationStateCondition::Ptr& pCondition) { m_conditions.emplace_back(pCondition); }
 
         SR_NODISCARD bool IsSuitable(const StateConditionContext& context) const noexcept override;
+        void ConsumeTriggers(AnimationParameterValues& parameters) const override;
 
     protected:
         /// @property @notNull
@@ -76,6 +80,8 @@ namespace SR_ANIMATIONS_NS {
         void AddCondition(const AnimationStateCondition::Ptr& pCondition) { m_conditions.emplace_back(pCondition); }
 
         SR_NODISCARD bool IsSuitable(const StateConditionContext& context) const noexcept override;
+        /// Сбрасывает триггеры только выполненных веток
+        void ConsumeTriggers(AnimationParameterValues& parameters) const override;
 
     protected:
         /// @property @notNull
@@ -108,6 +114,7 @@ namespace SR_ANIMATIONS_NS {
     struct SR_GRAPHICS_DLL_API AnimationTransitionRuntime {
         void Reset();
 
+        /// переход сейчас выполняется; время и длительность ведёт машина, они здесь для отображения
         bool isActive = false;
         /// накопленное время блендинга в секундах
         float_t dtCapacity = 0.f;
@@ -127,31 +134,29 @@ namespace SR_ANIMATIONS_NS {
         не проиграется до exitTime. Если hasExitTime = false, то переход начнется сразу же,
         как только выполнятся условия.
 
-        duration - длительность блендинга, задается в долях от длительности исходного стейта.
-        Отсчитывается с момента фактического начала перехода. Если duration = 0, то переход
-        происходит мгновенно, без блендинга.
+        duration - длительность блендинга: в секундах при fixedDuration, иначе в долях от длительности
+        исходного стейта. Если duration = 0, то переход происходит мгновенно, без блендинга.
     */
     class SR_GRAPHICS_DLL_API AnimationTransitionExitTime : public SR_UTILS_NS::Serializable {
         SR_CLASS()
     public:
         /// Достигнуто ли время выхода, то есть можно ли начинать переход.
         SR_NODISCARD bool IsSuitable(const AnimationTransitionRuntime& runtime) const noexcept;
-        /// Отработал ли блендинг уже начатого перехода.
-        SR_NODISCARD bool IsFinished(const AnimationTransitionRuntime& runtime) const noexcept;
 
         /// Прогресс блендинга (0 - полностью исходный стейт, 1 - полностью целевой).
         SR_NODISCARD float_t GetProgress(const AnimationTransitionRuntime& runtime) const noexcept;
+        /// Длительность блендинга в секундах для исходного стейта с длительностью sourceDuration
+        SR_NODISCARD float_t GetBlendDuration(float_t sourceDuration) const noexcept;
 
         SR_NODISCARD bool HasExitTime() const noexcept { return m_hasExitTime; }
 
         void SetExitTime(float_t exitTime) noexcept { m_exitTime = exitTime; }
         void SetHasExitTime(bool hasExitTime) noexcept { m_hasExitTime = hasExitTime; }
         void SetDuration(float_t duration) noexcept { m_duration = duration; }
+        void SetFixedDuration(bool fixedDuration) noexcept { m_fixedDuration = fixedDuration; }
 
         /// Вызывается каждый кадр, пока переход еще не начался. Следит за проигрыванием исходного стейта.
         void Evaluate(const StateConditionContext& context, AnimationTransitionRuntime& runtime) const;
-        /// Вызывается каждый кадр, пока переход активен. Накапливает время блендинга.
-        void Update(const StateConditionContext& context, AnimationTransitionRuntime& runtime) const;
 
     private:
         SR_NODISCARD static float_t GetSourceProgress(const StateConditionContext& context) noexcept;
@@ -159,6 +164,8 @@ namespace SR_ANIMATIONS_NS {
     protected:
         /// @property
         float_t m_duration = 0.25f;
+        /// @property @tooltip(Длительность в секундах, а не в долях длительности исходного стейта)
+        bool m_fixedDuration = false;
         /// @property
         float_t m_exitTime = 0.75f;
         /// @property
@@ -206,6 +213,44 @@ namespace SR_ANIMATIONS_NS {
         float_t m_value = 0.f;
         /// @property
         CompareType m_comparison = CompareType::Equal;
+
+    };
+
+    class SR_GRAPHICS_DLL_API AnimationStateConditionInt : public AnimationStateCondition {
+        SR_CLASS()
+        using Super = AnimationStateCondition;
+    public:
+        void SetVariable(SR_UTILS_NS::StringAtom name, int32_t value, CompareType comparison) {
+            m_variableName = name;
+            m_value = value;
+            m_comparison = comparison;
+        }
+
+        SR_NODISCARD bool IsSuitable(const StateConditionContext& context) const noexcept override;
+
+    private:
+        /// @property
+        SR_UTILS_NS::StringAtom m_variableName;
+        /// @property
+        int32_t m_value = 0;
+        /// @property
+        CompareType m_comparison = CompareType::Equal;
+
+    };
+
+    /// Выполнено, пока триггер взведён; начатый переход его сбрасывает
+    class SR_GRAPHICS_DLL_API AnimationStateConditionTrigger : public AnimationStateCondition {
+        SR_CLASS()
+        using Super = AnimationStateCondition;
+    public:
+        void SetVariable(SR_UTILS_NS::StringAtom name) { m_variableName = name; }
+
+        SR_NODISCARD bool IsSuitable(const StateConditionContext& context) const noexcept override;
+        void ConsumeTriggers(AnimationParameterValues& parameters) const override;
+
+    private:
+        /// @property
+        SR_UTILS_NS::StringAtom m_variableName;
 
     };
 }

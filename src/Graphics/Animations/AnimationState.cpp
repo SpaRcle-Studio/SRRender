@@ -70,9 +70,29 @@ namespace SR_ANIMATIONS_NS {
         time = 0.f;
         sampleTime = 0.f;
         lastFrame = SR_UINT64_MAX;
+        pendingNormalizedTime = -1.f;
+        if (cycleOffset > 0.f) {
+            SetNormalizedTime(cycleOffset);
+        }
+    }
+
+    void AnimationClipStateRuntime::SetNormalizedTime(float_t normalizedTime) {
+        lastFrame = SR_UINT64_MAX;
+
+        if (!compiled || duration <= 0.f) {
+            pendingNormalizedTime = SR_MAX(normalizedTime, 0.f);
+            return;
+        }
+
+        pendingNormalizedTime = -1.f;
+        time = SR_CLAMP(normalizedTime, 0.f, 1.f) * duration;
+        sampleTime = time;
     }
 
     float_t AnimationClipStateRuntime::GetProgress() const noexcept {
+        if (isWaiting) {
+            return 0.f;
+        }
         if (duration <= 0.f) {
             return 1.f;
         }
@@ -90,9 +110,8 @@ namespace SR_ANIMATIONS_NS {
 
     AnimationStateRuntime::Ptr AnimationClipState::CreateRuntime() const {
         auto&& pRuntime = new AnimationClipStateRuntime();
-        if (auto&& pClip = m_clip.GetData<AnimationClipData>()) {
-            pRuntime->duration = pClip->GetDuration();
-        }
+        pRuntime->cycleOffset = m_cycleOffset;
+        pRuntime->Reset();
         return AnimationStateRuntime::Ptr(pRuntime);
     }
 
@@ -103,10 +122,12 @@ namespace SR_ANIMATIONS_NS {
 
         auto&& pClip = m_clip.GetData<AnimationClipData>();
         if (!pClip) {
+            clipRuntime.isWaiting = false;
             return;
         }
 
         auto&& pChannels = pClip->GetChannels(context.pRig);
+        clipRuntime.isWaiting = !pChannels;
         if (!pChannels) {
             return;
         }
@@ -131,10 +152,14 @@ namespace SR_ANIMATIONS_NS {
             return;
         }
 
+        if (clipRuntime.pendingNormalizedTime >= 0.f) {
+            clipRuntime.SetNormalizedTime(clipRuntime.pendingNormalizedTime);
+        }
+
         if (clipRuntime.lastFrame != context.frame) {
             clipRuntime.lastFrame = context.frame;
             clipRuntime.sampleTime = clipRuntime.time;
-            AdvanceTime(clipRuntime, *pClip, context.dt);
+            AdvanceTime(context, clipRuntime, *pClip);
         }
 
         auto&& pose = *context.pPose;
@@ -149,15 +174,21 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    void AnimationClipState::AdvanceTime(AnimationClipStateRuntime& runtime, const AnimationClipData& clip, float_t dt) const {
-        const float_t time = runtime.time + dt * clip.GetSpeed();
+    void AnimationClipState::AdvanceTime(const UpdateContext& context, AnimationClipStateRuntime& runtime, const AnimationClipData& clip) const {
+        float_t speed = clip.GetSpeed() * m_speed;
+        if (!m_speedParameter.empty() && context.pParameters) {
+            speed *= context.pParameters->GetFloat(m_speedParameter).value_or(1.f);
+        }
+
+        const float_t time = runtime.time + context.dt * speed;
 
         if (runtime.duration <= 0.f) {
             runtime.time = 0.f;
             return;
         }
 
-        if (clip.GetLoopMode() == AnimationLoopMode::Once) {
+        const bool isOnce = m_loopMode == AnimationStateLoopMode::FromClip ? clip.GetLoopMode() == AnimationLoopMode::Once : m_loopMode == AnimationStateLoopMode::Once;
+        if (isOnce) {
             runtime.time = SR_CLAMP(time, 0.f, runtime.duration);
             return;
         }
@@ -258,5 +289,17 @@ namespace SR_ANIMATIONS_NS {
             return pClip->GetClipName();
         }
         return Super::GetDefaultStateName();
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    SR_UTILS_NS::StringAtom AnimationAnyState::GetDefaultStateName() const noexcept {
+        static const SR_UTILS_NS::StringAtom name = "Any State";
+        return name;
+    }
+
+    SR_UTILS_NS::StringAtom AnimationExitState::GetDefaultStateName() const noexcept {
+        static const SR_UTILS_NS::StringAtom name = "Exit";
+        return name;
     }
 }

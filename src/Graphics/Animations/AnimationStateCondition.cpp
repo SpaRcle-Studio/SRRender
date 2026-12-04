@@ -24,9 +24,28 @@ namespace SR_ANIMATIONS_NS {
         return true;
     }
 
+    void AnimationStateConditionAnd::ConsumeTriggers(AnimationParameterValues& parameters) const {
+        for (auto&& pCondition : m_conditions) {
+            if (pCondition) {
+                pCondition->ConsumeTriggers(parameters);
+            }
+        }
+    }
+
     /// ----------------------------------------------------------------------------------------------------------------
 
     AnimationStateConditionOr::~AnimationStateConditionOr() = default;
+
+    void AnimationStateConditionOr::ConsumeTriggers(AnimationParameterValues& parameters) const {
+        StateConditionContext context;
+        context.pParameters = &parameters;
+
+        for (auto&& pCondition : m_conditions) {
+            if (pCondition && pCondition->IsSuitable(context)) {
+                pCondition->ConsumeTriggers(parameters);
+            }
+        }
+    }
 
     bool AnimationStateConditionOr::IsSuitable(const StateConditionContext& context) const noexcept {
         for (auto&& pCondition : m_conditions) {
@@ -61,7 +80,7 @@ namespace SR_ANIMATIONS_NS {
     }
 
     float_t AnimationTransitionExitTime::GetSourceProgress(const StateConditionContext& context) noexcept {
-        if (!context.pStateRuntime) {
+        if (!context.pStateRuntime || !context.pStateRuntime->IsReady()) {
             return 0.f;
         }
         /// стейты без длительности (например, точка входа) считаются проигранными сразу же
@@ -75,12 +94,8 @@ namespace SR_ANIMATIONS_NS {
         return !m_hasExitTime || runtime.exitTimeReached;
     }
 
-    bool AnimationTransitionExitTime::IsFinished(const AnimationTransitionRuntime& runtime) const noexcept {
-        /// переход еще не начинался
-        if (runtime.dtDuration < 0.f) {
-            return false;
-        }
-        return runtime.dtCapacity >= runtime.dtDuration;
+    float_t AnimationTransitionExitTime::GetBlendDuration(float_t sourceDuration) const noexcept {
+        return SR_MAX(m_fixedDuration ? m_duration : m_duration * sourceDuration, 0.f);
     }
 
     float_t AnimationTransitionExitTime::GetProgress(const AnimationTransitionRuntime& runtime) const noexcept {
@@ -99,6 +114,11 @@ namespace SR_ANIMATIONS_NS {
 
     void AnimationTransitionExitTime::Evaluate(const StateConditionContext& context, AnimationTransitionRuntime& runtime) const {
         if (!m_hasExitTime || runtime.exitTimeReached) {
+            return;
+        }
+
+        /// данные стейта ещё грузятся: он не начал проигрываться
+        if (context.pStateRuntime && !context.pStateRuntime->IsReady()) {
             return;
         }
 
@@ -140,16 +160,6 @@ namespace SR_ANIMATIONS_NS {
         runtime.lastSourceProgress = progress;
     }
 
-    void AnimationTransitionExitTime::Update(const StateConditionContext& context, AnimationTransitionRuntime& runtime) const {
-        /// длительность блендинга фиксируется в момент начала перехода
-        if (runtime.dtDuration < 0.f) SR_UNLIKELY_ATTRIBUTE {
-            const float_t stateDuration = context.pStateRuntime ? context.pStateRuntime->GetDuration() : 0.f;
-            runtime.dtDuration = SR_MAX(stateDuration * m_duration, 0.f);
-        }
-
-        runtime.dtCapacity += context.dt;
-    }
-
     /// ----------------------------------------------------------------------------------------------------------------
 
     bool AnimationStateConditionBool::IsSuitable(const StateConditionContext& context) const noexcept {
@@ -187,5 +197,47 @@ namespace SR_ANIMATIONS_NS {
                 SRHaltOnce("AnimationStateConditionFloat::IsSuitable() : unknown comparison type!");
                 return false;
         }
+    }
+
+    bool AnimationStateConditionInt::IsSuitable(const StateConditionContext& context) const noexcept {
+        if (!context.pParameters) {
+            return false;
+        }
+
+        auto&& value = context.pParameters->GetInt(m_variableName);
+        if (!value) {
+            return false;
+        }
+
+        switch (m_comparison) {
+            case CompareType::Equal:
+                return value.value() == m_value;
+            case CompareType::NotEqual:
+                return value.value() != m_value;
+            case CompareType::Less:
+                return value.value() < m_value;
+            case CompareType::LessOrEqual:
+                return value.value() <= m_value;
+            case CompareType::Greater:
+                return value.value() > m_value;
+            case CompareType::GreaterOrEqual:
+                return value.value() >= m_value;
+            default:
+                SRHaltOnce("AnimationStateConditionInt::IsSuitable() : unknown comparison type!");
+                return false;
+        }
+    }
+
+    bool AnimationStateConditionTrigger::IsSuitable(const StateConditionContext& context) const noexcept {
+        if (!context.pParameters) {
+            return false;
+        }
+
+        auto&& value = context.pParameters->GetBool(m_variableName);
+        return value.has_value() && value.value();
+    }
+
+    void AnimationStateConditionTrigger::ConsumeTriggers(AnimationParameterValues& parameters) const {
+        parameters.ResetTrigger(m_variableName);
     }
 }

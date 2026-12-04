@@ -14,6 +14,7 @@ namespace SR_ANIMATIONS_NS {
     class AnimationGraphInstance;
     class Skeleton;
     class SkeletonRig;
+    struct AnimationStateEvent;
 
     struct SR_GRAPHICS_DLL_API UpdateContext : public SR_UTILS_NS::SRClass {
         SR_STRUCT()
@@ -32,6 +33,10 @@ namespace SR_ANIMATIONS_NS {
 
         AnimationGraph* pGraph = nullptr;
         AnimationGraphInstance* pInstance = nullptr;
+        /// значения параметров экземпляра графа; переходы гасят в них триггеры
+        AnimationParameterValues* pParameters = nullptr;
+        /// события входа и выхода стейтов за обновление, nullptr - не собираются
+        SR_UTILS_NS::Vector<AnimationStateEvent>* pStateEvents = nullptr;
         const SkeletonRig* pRig = nullptr;
         Skeleton* pSkeleton = nullptr;
     };

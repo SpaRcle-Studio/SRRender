@@ -50,9 +50,47 @@ namespace SR_ANIMATIONS_NS {
         /// @method
         void SetFloat(SR_UTILS_NS::StringAtom name, float_t value);
         /// @method
-        void SetString(SR_UTILS_NS::StringAtom name, SR_UTILS_NS::StringView value);
+        void SetTrigger(SR_UTILS_NS::StringAtom name);
+        /// @method
+        void ResetTrigger(SR_UTILS_NS::StringAtom name);
+        /// Алиас Play(name, 0)
         /// @method
         void FastForwardState(SR_UTILS_NS::StringAtom name);
+        /// Мгновенно переводит в стейт (ищется и во вложенных машинах), normalizedTime - время, с которого он начнёт
+        /// @method
+        bool Play(SR_UTILS_NS::StringAtom name, float_t normalizedTime);
+        /// Плавный переход в стейт: duration в секундах при fixedDuration, иначе в долях длительности текущего стейта
+        /// @method
+        bool CrossFade(SR_UTILS_NS::StringAtom name, float_t duration, bool fixedDuration);
+        /// @method
+        void SetSpeed(float_t speed) { m_speed = speed; }
+
+        /// @method @evaluate
+        SR_NODISCARD float_t GetSpeed() const noexcept { return m_speed; }
+        /// Текущий стейт первой стейт-машины графа, самый вложенный
+        /// @method @evaluate
+        SR_NODISCARD SR_UTILS_NS::StringAtom GetCurrentStateName() const;
+        /// @method @evaluate
+        SR_NODISCARD SR_UTILS_NS::StringAtom GetCurrentStateTag() const;
+        /// Нормализованное время текущего стейта внутри цикла (0..1)
+        /// @method @evaluate
+        SR_NODISCARD float_t GetCurrentStateNormalizedTime() const;
+        /// @method @evaluate
+        SR_NODISCARD bool IsInTransition() const;
+        /// Стейт текущий или целевой для идущего перехода
+        /// @method @evaluate
+        SR_NODISCARD bool IsStateActive(SR_UTILS_NS::StringAtom name) const;
+
+        /// Индекс параметра для SetBoolById/SetIntById/SetFloatById, -1 - параметр не объявлен.
+        /// Действителен до изменения списка параметров графа или смены графа
+        /// @method @evaluate
+        SR_NODISCARD int32_t GetParameterId(SR_UTILS_NS::StringAtom name);
+        /// @method
+        void SetBoolById(int32_t id, bool value);
+        /// @method
+        void SetIntById(int32_t id, int32_t value);
+        /// @method
+        void SetFloatById(int32_t id, float_t value);
 
         /// @method @evaluate
         SR_NODISCARD SR_UTILS_NS::Optional<bool> GetBool(const SR_UTILS_NS::StringAtom& name) const;
@@ -60,8 +98,6 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD SR_UTILS_NS::Optional<int32_t> GetInt(const SR_UTILS_NS::StringAtom& name) const;
         /// @method @evaluate
         SR_NODISCARD SR_UTILS_NS::Optional<float_t> GetFloat(const SR_UTILS_NS::StringAtom& name) const;
-        /// @method @evaluate
-        SR_NODISCARD SR_UTILS_NS::Optional<SR_UTILS_NS::String> GetString(const SR_UTILS_NS::StringAtom& name) const;
 
         SR_NODISCARD SR_UTILS_NS::Path GetGraphPath() const noexcept;
         SR_NODISCARD AnimationGraph* GetGraph() const noexcept;
@@ -79,10 +115,13 @@ namespace SR_ANIMATIONS_NS {
     private:
         void UpdateInternal(float_t dt);
         void SetGraphInternal(const AnimationGraph::Ptr& pGraph);
+        void DispatchStateEvents();
 
     private:
         /// @property
         SR_UTILS_NS::EntityRef<Skeleton> m_skeleton;
+        /// @property @drag(0.01f) @tooltip(Множитель скорости всех стейтов и переходов)
+        float_t m_speed = 1.f;
 
         /// @property @group(Advanced) @drag(0.01f)
         float_t m_tolerance = 1.0f;

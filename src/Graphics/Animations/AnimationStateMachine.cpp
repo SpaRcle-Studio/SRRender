@@ -9,12 +9,25 @@
 #include <Codegen/AnimationStateMachine.generated.hpp>
 
 namespace SR_ANIMATIONS_NS {
-    void AnimationStateMachineRuntime::ResetActiveTransition() {
-        if (HasActiveTransition() && activeTransitionState < transitions.size() && activeTransitionIndex < transitions[activeTransitionState].size()) {
-            transitions[activeTransitionState][activeTransitionIndex].Reset();
+    /// мгновенные переходы через служебные стейты (Entry, Exit) выполняются цепочкой в одном обновлении
+    static constexpr uint32_t SR_ANIMATION_MAX_INSTANT_TRANSITIONS = 8;
+
+    void AnimationStateMachineRuntime::Restart() {
+        for (auto&& stateTransitions : transitions) {
+            for (auto&& transition : stateTransitions) {
+                transition.Reset();
+            }
         }
-        activeTransitionState = SR_ID_INVALID;
-        activeTransitionIndex = SR_ID_INVALID;
+
+        currentState = SR_ID_INVALID;
+        transitionDestination = SR_ID_INVALID;
+        transitionOwner = SR_ID_INVALID;
+        transitionIndex = SR_ID_INVALID;
+        transitionTime = 0.f;
+        transitionDuration = 0.f;
+        isSourceSnapshot = false;
+        started = false;
+        exitReached = false;
     }
 
     /// ----------------------------------------------------------------------------------------------------------------
@@ -24,6 +37,7 @@ namespace SR_ANIMATIONS_NS {
     {
         m_states.emplace_back(SRNew<AnimationEntryPointState>());
         m_states.back()->SetMachine(this);
+        EnsureServiceStates();
     }
 
     AnimationStateMachine::~AnimationStateMachine() {
@@ -33,16 +47,33 @@ namespace SR_ANIMATIONS_NS {
     void AnimationStateMachine::OnPostLoad() {
         Super::OnPostLoad();
 
-        if (m_states.empty()) {
+        if (m_states.empty() || !dynamic_cast<AnimationEntryPointState*>(m_states.front().Get())) {
             SR_ERROR("AnimationStateMachine::OnPostLoad() : no entry point state found! Trying to fix...");
-            m_states.emplace_back(SRNew<AnimationEntryPointState>());
+            m_states.insert(m_states.begin(), SRNew<AnimationEntryPointState>());
         }
+
+        EnsureServiceStates();
 
         for (auto&& pState : m_states) {
             pState->SetMachine(this);
         }
 
         MarkDirty();
+    }
+
+    void AnimationStateMachine::EnsureServiceStates() {
+        /// новые служебные стейты добавляются в конец: индексы стейтов, на которые ссылаются переходы, не меняются
+        if (!GetAnyState()) {
+            m_states.emplace_back(SRNew<AnimationAnyState>());
+            m_states.back()->SetMachine(this);
+            m_states.back()->SetEditorPosition(SR_MATH_NS::FVector2(-200.f, 0.f));
+        }
+
+        if (!GetExitState()) {
+            m_states.emplace_back(SRNew<AnimationExitState>());
+            m_states.back()->SetMachine(this);
+            m_states.back()->SetEditorPosition(SR_MATH_NS::FVector2(400.f, 0.f));
+        }
     }
 
     void AnimationStateMachine::CloneTo(SR_UTILS_NS::SRClass& clone) const {
@@ -56,16 +87,18 @@ namespace SR_ANIMATIONS_NS {
         if (m_node) {
             m_node->MarkGraphDirty();
         }
+        else if (m_ownerState) {
+            if (auto&& pParent = m_ownerState->GetMachine()) {
+                pParent->MarkDirty();
+            }
+        }
     }
 
-    AnimationStateMachineRuntime::Ptr AnimationStateMachine::CreateRuntime(IAnimationDataSet* pParentParameters) const {
+    AnimationStateMachineRuntime::Ptr AnimationStateMachine::CreateRuntime(bool isRoot) const {
         SR_TRACY_ZONE;
 
         auto&& pRuntime = new AnimationStateMachineRuntime();
-
-        pRuntime->pParameters = SRNew<IAnimationDataSet>();
-        pRuntime->pParameters->CopyParametersFrom(*this);
-        pRuntime->pParameters->SetAnimationDataSetParent(pParentParameters);
+        pRuntime->isRoot = isRoot;
 
         pRuntime->states.resize(m_states.size());
         pRuntime->transitions.resize(m_states.size());
@@ -75,147 +108,406 @@ namespace SR_ANIMATIONS_NS {
                 pRuntime->states[i] = AnimationStateRuntime::Ptr(new AnimationStateRuntime());
                 continue;
             }
+
             pRuntime->states[i] = m_states[i]->CreateRuntime();
             pRuntime->transitions[i].resize(m_states[i]->GetTransitions().size());
+
+            if (dynamic_cast<const AnimationAnyState*>(m_states[i].Get())) {
+                pRuntime->anyStateIndex = i;
+            }
+            else if (dynamic_cast<const AnimationExitState*>(m_states[i].Get())) {
+                pRuntime->exitStateIndex = i;
+            }
         }
 
         return AnimationStateMachineRuntime::Ptr(pRuntime);
     }
 
-    void AnimationStateMachine::Update(UpdateContext& context, AnimationStateMachineRuntime& runtime) const {
-        SR_TRACY_ZONE;
-
-        if (!runtime.started && runtime.activeStates.empty()) {
-            if (GetEntryPoint()) {
-                runtime.activeStates.emplace_back(0);
-            }
-            else {
-                SR_WARN("AnimationStateMachine::Update() : entry point state not found!");
-            }
-            runtime.started = true;
+    void AnimationStateMachine::PushEvent(SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents, AnimationStateEventType type, uint32_t stateIndex) const {
+        auto&& pState = GetStateOrNull(stateIndex);
+        if (!pEvents || !pState || pState->IsService()) {
+            return;
         }
 
-        uint32_t retryCount = 0;
-    retry:
-        for (uint32_t activeIndex = 0; activeIndex < runtime.activeStates.size(); ++activeIndex) {
-            const uint32_t stateIndex = runtime.activeStates[activeIndex];
-            auto&& pState = GetStateOrNull(stateIndex);
-            if (!pState || stateIndex >= runtime.states.size()) SR_UNLIKELY_ATTRIBUTE {
-                SRHaltOnce("AnimationStateMachine::Update() : invalid active state!");
-                runtime.activeStates.erase(runtime.activeStates.begin() + activeIndex);
-                goto retry;
+        AnimationStateEvent event;
+        event.type = type;
+        event.stateName = pState->GetStateName();
+        pEvents->emplace_back(event);
+    }
+
+    void AnimationStateMachine::ResetStateTransitions(AnimationStateMachineRuntime& runtime, uint32_t stateIndex) const {
+        if (stateIndex < runtime.transitions.size()) {
+            for (auto&& transition : runtime.transitions[stateIndex]) {
+                transition.Reset();
             }
+        }
 
-            bool hasActiveTransitions = false;
-
-            for (uint32_t transitionIndex = 0; transitionIndex < pState->GetTransitions().size(); ++transitionIndex) {
-                if (!UpdateTransition(context, runtime, stateIndex, transitionIndex, hasActiveTransitions)) {
-                    continue;
-                }
-
-                const auto destinationIndex = static_cast<uint32_t>(pState->GetTransitions()[transitionIndex]->GetTargetIndex());
-                if (runtime.activeStates.index_of(destinationIndex) != static_cast<SR_UTILS_NS::SizeType>(-1)) {
-                    runtime.activeStates.erase(runtime.activeStates.begin() + activeIndex);
-                }
-                else {
-                    runtime.activeStates[activeIndex] = destinationIndex;
-                }
-
-                if (++retryCount > 512) {
-                    SRHalt("Too many retries!");
-                    return;
-                }
-
-                goto retry;
-            }
-
-            if (!hasActiveTransitions) {
-                pState->Update(context, *runtime.states[stateIndex]);
+        if (runtime.anyStateIndex < runtime.transitions.size()) {
+            for (auto&& transition : runtime.transitions[runtime.anyStateIndex]) {
+                transition.Reset();
             }
         }
     }
 
-    bool AnimationStateMachine::UpdateTransition(UpdateContext& context, AnimationStateMachineRuntime& runtime, uint32_t stateIndex, uint32_t transitionIndex, bool& hasActiveTransitions) const {
+    void AnimationStateMachine::Start(AnimationStateMachineRuntime& runtime) const {
+        runtime.Restart();
+        runtime.started = true;
+
+        if (!GetEntryPoint()) {
+            SR_WARN("AnimationStateMachine::Start() : entry point state not found!");
+            return;
+        }
+
+        runtime.currentState = 0;
+        runtime.states[0]->Reset();
+        ResetStateTransitions(runtime, 0);
+    }
+
+    void AnimationStateMachine::Update(UpdateContext& context, AnimationStateMachineRuntime& runtime) const {
         SR_TRACY_ZONE;
 
-        if (runtime.HasActiveTransition() && (runtime.activeTransitionState != stateIndex || runtime.activeTransitionIndex != transitionIndex)) {
-            return false;
+        if (runtime.states.size() != m_states.size()) SR_UNLIKELY_ATTRIBUTE {
+            SRHaltOnce("AnimationStateMachine::Update() : runtime does not match the state machine!");
+            return;
         }
 
-        auto&& pTransition = m_states[stateIndex]->GetTransitions()[transitionIndex];
-        if (!pTransition) {
-            return false;
+        if (!runtime.started) {
+            Start(runtime);
         }
 
-        const auto destinationIndex = static_cast<uint32_t>(pTransition->GetTargetIndex());
-        auto&& pDestinationState = GetStateOrNull(destinationIndex);
-        if (!pDestinationState || destinationIndex >= runtime.states.size()) {
-            SRHaltOnce("AnimationStateMachine::UpdateTransition() : transition destination state is nullptr!");
-            return false;
+        for (uint32_t step = 0; step < SR_ANIMATION_MAX_INSTANT_TRANSITIONS; ++step) {
+            const StepResult result = Step(context, runtime);
+            if (result == StepResult::None) {
+                break;
+            }
+
+            if (result == StepResult::Restarted) {
+                continue;
+            }
+
+            if (!runtime.HasTransition() || runtime.transitionDuration > 0.f) {
+                break;
+            }
+
+            CompleteTransition(runtime, context.pStateEvents);
+
+            /// в обычный стейт - один переход за обновление, иначе условие, которое не снимается, гоняет цикл
+            auto&& pCurrent = GetStateOrNull(runtime.currentState);
+            if (!pCurrent || !pCurrent->IsService()) {
+                break;
+            }
         }
 
-        auto&& transitionRuntime = runtime.transitions[stateIndex][transitionIndex];
-        auto&& sourceRuntime = *runtime.states[stateIndex];
-        auto&& destinationRuntime = *runtime.states[destinationIndex];
+        EvaluatePose(context, runtime);
+    }
+
+    AnimationStateMachine::StepResult AnimationStateMachine::Step(UpdateContext& context, AnimationStateMachineRuntime& runtime) const {
+        Candidate candidate;
+
+        if (runtime.HasTransition()) {
+            /// переходы Any State прерывают идущий переход независимо от его interruptionSource
+            const uint32_t source = runtime.currentState != SR_ID_INVALID ? runtime.currentState : runtime.transitionDestination;
+            if (FindTransition(context, runtime, runtime.anyStateIndex, source, SR_ID_INVALID, candidate)) {
+                return StartTransition(context, runtime, candidate);
+            }
+
+            if (!FindInterruption(context, runtime, candidate)) {
+                return StepResult::None;
+            }
+            return StartTransition(context, runtime, candidate);
+        }
+
+        if (runtime.currentState == SR_ID_INVALID) {
+            return StepResult::None;
+        }
+
+        if (FindTransition(context, runtime, runtime.anyStateIndex, runtime.currentState, SR_ID_INVALID, candidate)) {
+            return StartTransition(context, runtime, candidate);
+        }
+
+        auto&& pCurrent = GetStateOrNull(runtime.currentState);
+        if (pCurrent && pCurrent->CanExit(*runtime.states[runtime.currentState])) {
+            if (FindTransition(context, runtime, runtime.currentState, runtime.currentState, SR_ID_INVALID, candidate)) {
+                return StartTransition(context, runtime, candidate);
+            }
+        }
+
+        return StepResult::None;
+    }
+
+    bool AnimationStateMachine::FindTransition(UpdateContext& context, AnimationStateMachineRuntime& runtime, uint32_t owner, uint32_t source, uint32_t limit, Candidate& candidate) const {
+        auto&& pOwner = GetStateOrNull(owner);
+        if (!pOwner || source >= runtime.states.size()) {
+            return false;
+        }
 
         StateConditionContext conditionContext;
         conditionContext.dt = context.dt;
-        conditionContext.pParameters = runtime.pParameters.Get();
-        conditionContext.pStateRuntime = &sourceRuntime;
+        conditionContext.pParameters = context.pParameters;
+        conditionContext.pStateRuntime = runtime.states[source].Get();
 
-        if (!transitionRuntime.isActive) {
+        const bool isAnyState = owner == runtime.anyStateIndex;
+        auto&& transitions = pOwner->GetTransitions();
+        const uint32_t count = SR_MIN(static_cast<uint32_t>(transitions.size()), limit);
+
+        for (uint32_t i = 0; i < count; ++i) {
+            auto&& pTransition = transitions[i];
+            if (!pTransition) {
+                continue;
+            }
+
+            const auto target = static_cast<uint32_t>(pTransition->GetTargetIndex());
+            if (!GetStateOrNull(target) || target == runtime.anyStateIndex || target == 0) {
+                continue;
+            }
+
+            if (isAnyState && !pTransition->CanTransitionToSelf() && (target == runtime.currentState || target == runtime.transitionDestination)) {
+                continue;
+            }
+
+            /// прерывание не может вести в стейт, в который переход уже идёт
+            if (runtime.HasTransition() && target == runtime.transitionDestination) {
+                continue;
+            }
+
+            auto&& transitionRuntime = runtime.transitions[owner][i];
             pTransition->Evaluate(conditionContext, transitionRuntime);
-            if (!pTransition->IsSuitable(conditionContext, transitionRuntime)) {
-                return false;
+
+            if (pTransition->IsSuitable(conditionContext, transitionRuntime)) {
+                candidate.owner = owner;
+                candidate.index = i;
+                candidate.source = source;
+                return true;
             }
-
-            transitionRuntime.isActive = true;
-            runtime.activeTransitionState = stateIndex;
-            runtime.activeTransitionIndex = transitionIndex;
-
-            if (pDestinationState->IsResetOnPlay()) {
-                destinationRuntime.Reset();
-            }
-        }
-
-        hasActiveTransitions = true;
-
-        pTransition->Update(conditionContext, transitionRuntime);
-
-        const float_t progress = pTransition->GetProgress(transitionRuntime);
-        if (progress < 0.f || progress > 1.f) {
-            SRHaltOnce("AnimationStateMachine::Update() : invalid progress!");
-            return false;
-        }
-
-        if (pTransition->IsFinished(transitionRuntime)) {
-            pDestinationState->Update(context, destinationRuntime);
-
-            for (auto&& sourceTransitionRuntime : runtime.transitions[stateIndex]) {
-                sourceTransitionRuntime.Reset();
-            }
-            runtime.activeTransitionState = SR_ID_INVALID;
-            runtime.activeTransitionIndex = SR_ID_INVALID;
-
-            return true;
-        }
-
-        m_states[stateIndex]->Update(context, sourceRuntime);
-
-        if (progress > 0.f) {
-            AnimationPose* const pPose = context.pPose;
-            auto&& pDestinationPose = context.pPosePool->Acquire(pPose->GetBonesCount());
-            pDestinationPose->CopyFrom(*context.pReferencePose);
-
-            context.pPose = pDestinationPose;
-            pDestinationState->Update(context, destinationRuntime);
-            context.pPose = pPose;
-
-            pPose->BlendTo(*pDestinationPose, progress, QuaternionBlendMode::Nlerp);
-            context.pPosePool->Release(pDestinationPose);
         }
 
         return false;
+    }
+
+    bool AnimationStateMachine::FindInterruption(UpdateContext& context, AnimationStateMachineRuntime& runtime, Candidate& candidate) const {
+        if (runtime.interruptionSource == AnimationInterruptionSource::None) {
+            return false;
+        }
+
+        auto&& findCurrent = [&]() -> bool {
+            /// исходник уже снимок прерванного перехода: проверять нечего
+            if (runtime.currentState == SR_ID_INVALID) {
+                return false;
+            }
+
+            const bool isOwnTransition = runtime.transitionOwner == runtime.currentState;
+            const uint32_t limit = runtime.orderedInterruption && isOwnTransition ? runtime.transitionIndex : SR_ID_INVALID;
+            return FindTransition(context, runtime, runtime.currentState, runtime.currentState, limit, candidate);
+        };
+
+        auto&& findNext = [&]() -> bool {
+            return FindTransition(context, runtime, runtime.transitionDestination, runtime.transitionDestination, SR_ID_INVALID, candidate);
+        };
+
+        switch (runtime.interruptionSource) {
+            case AnimationInterruptionSource::Current: return findCurrent();
+            case AnimationInterruptionSource::Next: return findNext();
+            case AnimationInterruptionSource::CurrentThenNext: return findCurrent() || findNext();
+            case AnimationInterruptionSource::NextThenCurrent: return findNext() || findCurrent();
+            default: return false;
+        }
+    }
+
+    AnimationStateMachine::StepResult AnimationStateMachine::StartTransition(UpdateContext& context, AnimationStateMachineRuntime& runtime, const Candidate& candidate) const {
+        auto&& pTransition = m_states[candidate.owner]->GetTransitions()[candidate.index];
+        const auto destination = static_cast<uint32_t>(pTransition->GetTargetIndex());
+
+        if (context.pParameters) {
+            pTransition->ConsumeTriggers(*context.pParameters);
+        }
+
+        if (destination == runtime.exitStateIndex) {
+            if (runtime.HasTransition()) {
+                CompleteTransition(runtime, context.pStateEvents);
+            }
+
+            if (!runtime.isRoot) {
+                runtime.exitReached = true;
+                return StepResult::None;
+            }
+
+            PushEvent(context.pStateEvents, AnimationStateEventType::Exit, runtime.currentState);
+            Start(runtime);
+            return StepResult::Restarted;
+        }
+
+        const float_t sourceDuration = candidate.source < runtime.states.size() ? runtime.states[candidate.source]->GetDuration() : 0.f;
+        const float_t duration = pTransition->GetExitTime().GetBlendDuration(sourceDuration);
+
+        BeginTransition(runtime, destination, duration, pTransition->GetOffset(), context.pStateEvents);
+
+        runtime.transitionOwner = candidate.owner;
+        runtime.transitionIndex = candidate.index;
+        runtime.interruptionSource = pTransition->GetInterruptionSource();
+        runtime.orderedInterruption = pTransition->IsOrderedInterruption();
+
+        auto&& transitionRuntime = runtime.transitions[candidate.owner][candidate.index];
+        transitionRuntime.isActive = true;
+        transitionRuntime.dtCapacity = 0.f;
+        transitionRuntime.dtDuration = duration;
+
+        return StepResult::Started;
+    }
+
+    void AnimationStateMachine::BeginTransition(AnimationStateMachineRuntime& runtime, uint32_t destination, float_t duration, float_t offset, SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents) const {
+        if (runtime.HasTransition()) {
+            /// прерывание: исходником нового перехода становится поза прерванного
+            if (runtime.currentState != destination) {
+                PushEvent(pEvents, AnimationStateEventType::Exit, runtime.currentState);
+            }
+            if (runtime.transitionDestination != destination) {
+                PushEvent(pEvents, AnimationStateEventType::Exit, runtime.transitionDestination);
+            }
+            if (runtime.transitionOwner < runtime.transitions.size() && runtime.transitionIndex < runtime.transitions[runtime.transitionOwner].size()) {
+                runtime.transitions[runtime.transitionOwner][runtime.transitionIndex].Reset();
+            }
+
+            runtime.currentState = SR_ID_INVALID;
+            runtime.isSourceSnapshot = runtime.blendedPose.GetBonesCount() > 0;
+        }
+        else {
+            runtime.isSourceSnapshot = false;
+        }
+
+        auto&& pDestination = GetStateOrNull(destination);
+        auto&& destinationRuntime = *runtime.states[destination];
+
+        const bool isReentry = destination == runtime.currentState;
+        if (pDestination->IsResetOnPlay() || isReentry) {
+            destinationRuntime.Reset();
+        }
+
+        if (offset > 0.f) {
+            destinationRuntime.SetNormalizedTime(offset);
+        }
+
+        ResetStateTransitions(runtime, destination);
+
+        if (isReentry) {
+            PushEvent(pEvents, AnimationStateEventType::Exit, destination);
+        }
+        PushEvent(pEvents, AnimationStateEventType::Enter, destination);
+
+        runtime.transitionDestination = destination;
+        runtime.transitionOwner = SR_ID_INVALID;
+        runtime.transitionIndex = SR_ID_INVALID;
+        runtime.transitionTime = 0.f;
+        runtime.transitionDuration = duration;
+        runtime.interruptionSource = AnimationInterruptionSource::None;
+        runtime.orderedInterruption = true;
+    }
+
+    void AnimationStateMachine::CompleteTransition(AnimationStateMachineRuntime& runtime, SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents) const {
+        const uint32_t destination = runtime.transitionDestination;
+
+        if (runtime.currentState != destination) {
+            PushEvent(pEvents, AnimationStateEventType::Exit, runtime.currentState);
+        }
+
+        if (runtime.transitionOwner < runtime.transitions.size() && runtime.transitionIndex < runtime.transitions[runtime.transitionOwner].size()) {
+            runtime.transitions[runtime.transitionOwner][runtime.transitionIndex].Reset();
+        }
+
+        runtime.currentState = destination;
+        runtime.transitionDestination = SR_ID_INVALID;
+        runtime.transitionOwner = SR_ID_INVALID;
+        runtime.transitionIndex = SR_ID_INVALID;
+        runtime.transitionTime = 0.f;
+        runtime.transitionDuration = 0.f;
+        runtime.isSourceSnapshot = false;
+
+        ResetStateTransitions(runtime, destination);
+    }
+
+    void AnimationStateMachine::UpdateState(UpdateContext& context, AnimationStateMachineRuntime& runtime, uint32_t stateIndex) const {
+        if (auto&& pState = GetStateOrNull(stateIndex)) {
+            pState->Update(context, *runtime.states[stateIndex]);
+        }
+    }
+
+    void AnimationStateMachine::EvaluatePose(UpdateContext& context, AnimationStateMachineRuntime& runtime) const {
+        if (!runtime.HasTransition()) {
+            UpdateState(context, runtime, runtime.currentState);
+            return;
+        }
+
+        runtime.transitionTime += context.dt;
+
+        const float_t progress = runtime.transitionDuration > 0.f ? SR_CLAMP(runtime.transitionTime / runtime.transitionDuration, 0.f, 1.f) : 1.f;
+
+        if (runtime.transitionOwner < runtime.transitions.size() && runtime.transitionIndex < runtime.transitions[runtime.transitionOwner].size()) {
+            runtime.transitions[runtime.transitionOwner][runtime.transitionIndex].dtCapacity = runtime.transitionTime;
+        }
+
+        if (progress >= 1.f) {
+            const uint32_t destination = runtime.transitionDestination;
+            CompleteTransition(runtime, context.pStateEvents);
+            UpdateState(context, runtime, destination);
+            return;
+        }
+
+        AnimationPose* const pPose = context.pPose;
+
+        if (runtime.isSourceSnapshot) {
+            pPose->CopyFrom(runtime.blendedPose);
+        }
+        else {
+            UpdateState(context, runtime, runtime.currentState);
+        }
+
+        auto&& pDestinationPose = context.pPosePool->Acquire(pPose->GetBonesCount());
+        pDestinationPose->CopyFrom(*context.pReferencePose);
+
+        context.pPose = pDestinationPose;
+        UpdateState(context, runtime, runtime.transitionDestination);
+        context.pPose = pPose;
+
+        pPose->BlendTo(*pDestinationPose, progress, QuaternionBlendMode::Nlerp);
+        context.pPosePool->Release(pDestinationPose);
+
+        runtime.blendedPose.CopyFrom(*pPose);
+    }
+
+    void AnimationStateMachine::PlayIndex(uint32_t stateIndex, float_t normalizedTime, bool resetState, AnimationStateMachineRuntime& runtime, SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents) const {
+        if (!runtime.started) {
+            Start(runtime);
+        }
+
+        if (runtime.HasTransition()) {
+            if (runtime.transitionDestination != stateIndex) {
+                PushEvent(pEvents, AnimationStateEventType::Exit, runtime.transitionDestination);
+            }
+            if (runtime.transitionOwner < runtime.transitions.size() && runtime.transitionIndex < runtime.transitions[runtime.transitionOwner].size()) {
+                runtime.transitions[runtime.transitionOwner][runtime.transitionIndex].Reset();
+            }
+            runtime.transitionDestination = SR_ID_INVALID;
+            runtime.transitionOwner = SR_ID_INVALID;
+            runtime.transitionIndex = SR_ID_INVALID;
+            runtime.isSourceSnapshot = false;
+        }
+
+        if (runtime.currentState != stateIndex) {
+            PushEvent(pEvents, AnimationStateEventType::Exit, runtime.currentState);
+            PushEvent(pEvents, AnimationStateEventType::Enter, stateIndex);
+        }
+
+        runtime.currentState = stateIndex;
+        runtime.exitReached = false;
+
+        if (resetState) {
+            runtime.states[stateIndex]->Reset();
+        }
+
+        if (normalizedTime > 0.f) {
+            runtime.states[stateIndex]->SetNormalizedTime(normalizedTime);
+        }
+
+        ResetStateTransitions(runtime, stateIndex);
     }
 
     void AnimationStateMachine::FastForwardState(uint32_t stateIndex, AnimationStateMachineRuntime& runtime) const {
@@ -223,19 +515,93 @@ namespace SR_ANIMATIONS_NS {
             return;
         }
 
-        runtime.states[stateIndex]->Reset();
-        runtime.ResetActiveTransition();
-        runtime.activeStates.clear();
-        runtime.activeStates.emplace_back(stateIndex);
-        runtime.started = true;
+        PlayIndex(stateIndex, 0.f, true, runtime, nullptr);
+    }
+
+    bool AnimationStateMachine::Play(SR_UTILS_NS::StringAtom name, float_t normalizedTime, AnimationStateMachineRuntime& runtime, SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents) const {
+        const uint32_t stateIndex = FindStateIndex(name);
+        if (stateIndex != SR_ID_INVALID && !m_states[stateIndex]->IsService()) {
+            PlayIndex(stateIndex, normalizedTime, true, runtime, pEvents);
+            return true;
+        }
+
+        for (uint32_t i = 0; i < m_states.size(); ++i) {
+            auto&& pSubState = dynamic_cast<const AnimationSubStateMachineState*>(m_states[i].Get());
+            if (!pSubState || !pSubState->GetSubMachine() || !pSubState->GetSubMachine()->HasState(name)) {
+                continue;
+            }
+
+            auto&& subRuntime = static_cast<AnimationSubStateMachineRuntime&>(*runtime.states[i]);
+            PlayIndex(i, 0.f, false, runtime, pEvents);
+            return pSubState->GetSubMachine()->Play(name, normalizedTime, *subRuntime.machine, pEvents);
+        }
+
+        return false;
+    }
+
+    bool AnimationStateMachine::CrossFade(SR_UTILS_NS::StringAtom name, float_t duration, bool fixedDuration, AnimationStateMachineRuntime& runtime, SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents) const {
+        if (!runtime.started) {
+            Start(runtime);
+        }
+
+        auto&& getDuration = [&]() -> float_t {
+            if (fixedDuration) {
+                return SR_MAX(duration, 0.f);
+            }
+            const uint32_t source = runtime.currentState != SR_ID_INVALID ? runtime.currentState : runtime.transitionDestination;
+            return source < runtime.states.size() ? SR_MAX(duration * runtime.states[source]->GetDuration(), 0.f) : 0.f;
+        };
+
+        const uint32_t stateIndex = FindStateIndex(name);
+        if (stateIndex != SR_ID_INVALID && !m_states[stateIndex]->IsService()) {
+            BeginTransition(runtime, stateIndex, getDuration(), 0.f, pEvents);
+            return true;
+        }
+
+        for (uint32_t i = 0; i < m_states.size(); ++i) {
+            auto&& pSubState = dynamic_cast<const AnimationSubStateMachineState*>(m_states[i].Get());
+            if (!pSubState || !pSubState->GetSubMachine() || !pSubState->GetSubMachine()->HasState(name)) {
+                continue;
+            }
+
+            auto&& subRuntime = static_cast<AnimationSubStateMachineRuntime&>(*runtime.states[i]);
+            if (runtime.currentState == i && !runtime.HasTransition()) {
+                return pSubState->GetSubMachine()->CrossFade(name, duration, fixedDuration, *subRuntime.machine, pEvents);
+            }
+
+            BeginTransition(runtime, i, getDuration(), 0.f, pEvents);
+            return pSubState->GetSubMachine()->Play(name, 0.f, *subRuntime.machine, pEvents);
+        }
+
+        return false;
+    }
+
+    bool AnimationStateMachine::HasState(SR_UTILS_NS::StringAtom name) const {
+        for (auto&& pState : m_states) {
+            if (!pState) {
+                continue;
+            }
+
+            if (!pState->IsService() && pState->GetStateName() == name) {
+                return true;
+            }
+
+            if (auto&& pSubState = dynamic_cast<const AnimationSubStateMachineState*>(pState.Get())) {
+                if (pSubState->GetSubMachine() && pSubState->GetSubMachine()->HasState(name)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     bool AnimationStateMachine::IsStateActive(SR_UTILS_NS::StringAtom name, const AnimationStateMachineRuntime& runtime) const {
         SR_TRACY_ZONE;
 
-        for (const uint32_t stateIndex : runtime.activeStates) {
+        for (const uint32_t stateIndex : { runtime.currentState, runtime.transitionDestination }) {
             auto&& pState = GetStateOrNull(stateIndex);
-            if (!pState) {
+            if (!pState || stateIndex >= runtime.states.size()) {
                 continue;
             }
 
@@ -243,16 +609,64 @@ namespace SR_ANIMATIONS_NS {
                 return true;
             }
 
-            if (runtime.activeTransitionState != stateIndex || runtime.activeTransitionIndex >= pState->GetTransitions().size()) {
-                continue;
-            }
-
-            auto&& pTransition = pState->GetTransitions()[runtime.activeTransitionIndex];
-            if (auto&& pDestinationState = pTransition ? GetStateOrNull(static_cast<uint32_t>(pTransition->GetTargetIndex())) : nullptr) {
-                if (pDestinationState->GetStateName() == name) {
+            if (auto&& pSubState = dynamic_cast<const AnimationSubStateMachineState*>(pState)) {
+                auto&& subRuntime = static_cast<const AnimationSubStateMachineRuntime&>(*runtime.states[stateIndex]);
+                if (subRuntime.machine && pSubState->GetSubMachine()->IsStateActive(name, *subRuntime.machine)) {
                     return true;
                 }
             }
+        }
+
+        return false;
+    }
+
+    const AnimationState* AnimationStateMachine::GetCurrentState(const AnimationStateMachineRuntime& runtime) const {
+        const uint32_t stateIndex = runtime.currentState != SR_ID_INVALID ? runtime.currentState : runtime.transitionDestination;
+        auto&& pState = GetStateOrNull(stateIndex);
+        if (!pState || stateIndex >= runtime.states.size()) {
+            return nullptr;
+        }
+
+        if (auto&& pSubState = dynamic_cast<const AnimationSubStateMachineState*>(pState)) {
+            auto&& subRuntime = static_cast<const AnimationSubStateMachineRuntime&>(*runtime.states[stateIndex]);
+            if (subRuntime.machine) {
+                if (auto&& pNested = pSubState->GetSubMachine()->GetCurrentState(*subRuntime.machine)) {
+                    return pNested;
+                }
+            }
+        }
+
+        return pState;
+    }
+
+    const AnimationStateRuntime* AnimationStateMachine::GetCurrentStateRuntime(const AnimationStateMachineRuntime& runtime) const {
+        const uint32_t stateIndex = runtime.currentState != SR_ID_INVALID ? runtime.currentState : runtime.transitionDestination;
+        auto&& pState = GetStateOrNull(stateIndex);
+        if (!pState || stateIndex >= runtime.states.size()) {
+            return nullptr;
+        }
+
+        if (auto&& pSubState = dynamic_cast<const AnimationSubStateMachineState*>(pState)) {
+            auto&& subRuntime = static_cast<const AnimationSubStateMachineRuntime&>(*runtime.states[stateIndex]);
+            if (subRuntime.machine) {
+                if (auto&& pNested = pSubState->GetSubMachine()->GetCurrentStateRuntime(*subRuntime.machine)) {
+                    return pNested;
+                }
+            }
+        }
+
+        return runtime.states[stateIndex].Get();
+    }
+
+    bool AnimationStateMachine::IsInTransition(const AnimationStateMachineRuntime& runtime) const {
+        if (runtime.HasTransition()) {
+            return true;
+        }
+
+        auto&& pState = GetStateOrNull(runtime.currentState);
+        if (auto&& pSubState = dynamic_cast<const AnimationSubStateMachineState*>(pState)) {
+            auto&& subRuntime = static_cast<const AnimationSubStateMachineRuntime&>(*runtime.states[runtime.currentState]);
+            return subRuntime.machine && pSubState->GetSubMachine()->IsInTransition(*subRuntime.machine);
         }
 
         return false;
@@ -304,6 +718,7 @@ namespace SR_ANIMATIONS_NS {
 
         m_states[1].StaticCast<AnimationClipState>()->SetClip(clip);
 
+        EnsureServiceStates();
         MarkDirty();
     }
 
@@ -326,8 +741,8 @@ namespace SR_ANIMATIONS_NS {
             return false;
         }
 
-        /// точка входа обязана быть первым стейтом
-        if (index == 0) {
+        /// Entry, Any State и Exit есть в каждой машине
+        if (!m_states[index] || m_states[index]->IsService()) {
             return false;
         }
 
@@ -384,6 +799,24 @@ namespace SR_ANIMATIONS_NS {
         return nullptr;
     }
 
+    AnimationState* AnimationStateMachine::GetAnyState() const {
+        for (auto&& pState : m_states) {
+            if (dynamic_cast<const AnimationAnyState*>(pState.Get())) {
+                return const_cast<AnimationState*>(pState.Get());
+            }
+        }
+        return nullptr;
+    }
+
+    AnimationState* AnimationStateMachine::GetExitState() const {
+        for (auto&& pState : m_states) {
+            if (dynamic_cast<const AnimationExitState*>(pState.Get())) {
+                return const_cast<AnimationState*>(pState.Get());
+            }
+        }
+        return nullptr;
+    }
+
     AnimationState* AnimationStateMachine::FindState(SR_UTILS_NS::StringAtom name) const {
         return GetStateOrNull(FindStateIndex(name));
     }
@@ -428,5 +861,94 @@ namespace SR_ANIMATIONS_NS {
         pFrom->GetTransitions().emplace_back(pTransition);
 
         MarkDirty();
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    void AnimationSubStateMachineRuntime::Reset() {
+        if (machine) {
+            machine->Restart();
+        }
+    }
+
+    float_t AnimationSubStateMachineRuntime::GetProgress() const noexcept {
+        if (machine && machine->exitReached) {
+            return 1.f;
+        }
+        auto&& pCurrent = pMachine && machine ? pMachine->GetCurrentStateRuntime(*machine) : nullptr;
+        return pCurrent ? pCurrent->GetProgress() : 0.f;
+    }
+
+    float_t AnimationSubStateMachineRuntime::GetDuration() const noexcept {
+        auto&& pCurrent = pMachine && machine ? pMachine->GetCurrentStateRuntime(*machine) : nullptr;
+        return pCurrent ? pCurrent->GetDuration() : 0.f;
+    }
+
+    float_t AnimationSubStateMachineRuntime::GetTime() const noexcept {
+        auto&& pCurrent = pMachine && machine ? pMachine->GetCurrentStateRuntime(*machine) : nullptr;
+        return pCurrent ? pCurrent->GetTime() : 0.f;
+    }
+
+    bool AnimationSubStateMachineRuntime::IsReady() const noexcept {
+        auto&& pCurrent = pMachine && machine ? pMachine->GetCurrentStateRuntime(*machine) : nullptr;
+        return !pCurrent || pCurrent->IsReady();
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    AnimationSubStateMachineState::AnimationSubStateMachineState()
+        : Super()
+        , m_subMachine(SRNew<AnimationStateMachine>())
+    {
+        m_subMachine->SetOwnerState(this);
+    }
+
+    AnimationSubStateMachineState::~AnimationSubStateMachineState() {
+        if (m_subMachine) {
+            m_subMachine->SetOwnerState(nullptr);
+        }
+    }
+
+    void AnimationSubStateMachineState::OnPostLoad() {
+        Super::OnPostLoad();
+        if (!m_subMachine) {
+            m_subMachine = SRNew<AnimationStateMachine>();
+        }
+        m_subMachine->SetOwnerState(this);
+    }
+
+    void AnimationSubStateMachineState::CloneTo(SR_UTILS_NS::SRClass& clone) const {
+        Super::CloneTo(clone);
+        auto&& cloneState = static_cast<AnimationSubStateMachineState&>(clone);
+        if (cloneState.m_subMachine) {
+            cloneState.m_subMachine->SetOwnerState(&cloneState);
+        }
+    }
+
+    AnimationStateRuntime::Ptr AnimationSubStateMachineState::CreateRuntime() const {
+        auto&& pRuntime = new AnimationSubStateMachineRuntime();
+        pRuntime->pMachine = m_subMachine.Get();
+        if (m_subMachine) {
+            pRuntime->machine = m_subMachine->CreateRuntime(false);
+        }
+        return AnimationStateRuntime::Ptr(pRuntime);
+    }
+
+    void AnimationSubStateMachineState::Update(UpdateContext& context, AnimationStateRuntime& runtime) const {
+        auto&& subRuntime = static_cast<AnimationSubStateMachineRuntime&>(runtime);
+        if (m_subMachine && subRuntime.machine) {
+            m_subMachine->Update(context, *subRuntime.machine);
+        }
+    }
+
+    void AnimationSubStateMachineState::Prepare(const UpdateContext& context) const {
+        if (m_subMachine) {
+            m_subMachine->Prepare(context);
+        }
+    }
+
+    bool AnimationSubStateMachineState::CanExit(const AnimationStateRuntime& runtime) const noexcept {
+        auto&& subRuntime = static_cast<const AnimationSubStateMachineRuntime&>(runtime);
+        return !subRuntime.machine || subRuntime.machine->exitReached;
     }
 }

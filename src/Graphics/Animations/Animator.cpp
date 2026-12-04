@@ -80,7 +80,7 @@ namespace SR_ANIMATIONS_NS {
         }
 
         context.tolerance = m_tolerance / 1000.f / 1000.f;
-        context.dt = dt;
+        context.dt = dt * m_speed;
         context.frame = ++m_frame;
 
         m_instance->Update(context);
@@ -97,6 +97,39 @@ namespace SR_ANIMATIONS_NS {
             if (auto&& pProcessor = pProcessorRef.Get(); pProcessor && pProcessor->IsActive()) {
                 pProcessor->SetControlledByAnimator(true);
                 pProcessor->UpdatePose(dt);
+            }
+        }
+
+        DispatchStateEvents();
+    }
+
+    void Animator::DispatchStateEvents() {
+        if (!m_instance || m_instance->GetStateEvents().empty()) {
+            return;
+        }
+
+        SR_TRACY_ZONE;
+
+        /// обработчик может вызвать Play и добавить события: рассылается копия
+        const SR_UTILS_NS::Vector<AnimationStateEvent> pending = m_instance->GetStateEvents();
+        m_instance->ClearStateEvents();
+
+        auto&& pParent = GetParent();
+        if (!pParent) {
+            return;
+        }
+
+        for (auto&& event : pending) {
+            for (auto&& pComponent : pParent->GetComponents()) {
+                if (!pComponent) {
+                    continue;
+                }
+                if (event.type == AnimationStateEventType::Enter) {
+                    pComponent->OnAnimationStateEnter(event.stateName);
+                }
+                else {
+                    pComponent->OnAnimationStateExit(event.stateName);
+                }
             }
         }
     }
@@ -172,10 +205,44 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    void Animator::SetString(SR_UTILS_NS::StringAtom name, SR_UTILS_NS::StringView value) {
+    void Animator::SetTrigger(SR_UTILS_NS::StringAtom name) {
         SyncSources();
         if (m_instance) {
-            m_instance->GetParameters().SetString(name, value);
+            m_instance->GetParameters().SetTrigger(name);
+        }
+    }
+
+    void Animator::ResetTrigger(SR_UTILS_NS::StringAtom name) {
+        SyncSources();
+        if (m_instance) {
+            m_instance->GetParameters().ResetTrigger(name);
+        }
+    }
+
+    int32_t Animator::GetParameterId(SR_UTILS_NS::StringAtom name) {
+        SyncSources();
+        if (!m_instance) {
+            return -1;
+        }
+        const uint32_t id = m_instance->GetParameters().Find(name);
+        return id == AnimationParameterValues::InvalidId ? -1 : static_cast<int32_t>(id);
+    }
+
+    void Animator::SetBoolById(int32_t id, bool value) {
+        if (m_instance && id >= 0) {
+            m_instance->GetParameters().SetBool(static_cast<uint32_t>(id), value);
+        }
+    }
+
+    void Animator::SetIntById(int32_t id, int32_t value) {
+        if (m_instance && id >= 0) {
+            m_instance->GetParameters().SetInt(static_cast<uint32_t>(id), value);
+        }
+    }
+
+    void Animator::SetFloatById(int32_t id, float_t value) {
+        if (m_instance && id >= 0) {
+            m_instance->GetParameters().SetFloat(static_cast<uint32_t>(id), value);
         }
     }
 
@@ -189,10 +256,6 @@ namespace SR_ANIMATIONS_NS {
 
     SR_NODISCARD SR_UTILS_NS::Optional<float_t> Animator::GetFloat(const SR_UTILS_NS::StringAtom& name) const {
         return m_instance ? m_instance->GetParameters().GetFloat(name) : SR_UTILS_NS::Optional<float_t>();
-    }
-
-    SR_NODISCARD SR_UTILS_NS::Optional<SR_UTILS_NS::String> Animator::GetString(const SR_UTILS_NS::StringAtom& name) const {
-        return m_instance ? m_instance->GetParameters().GetString(name) : SR_UTILS_NS::Optional<SR_UTILS_NS::String>();
     }
 
     void Animator::SetClip(const SR_UTILS_NS::Path& path) {
@@ -261,9 +324,53 @@ namespace SR_ANIMATIONS_NS {
     }
 
     void Animator::FastForwardState(SR_UTILS_NS::StringAtom name) {
+        Play(name, 0.f);
+    }
+
+    bool Animator::Play(SR_UTILS_NS::StringAtom name, float_t normalizedTime) {
         SyncSources();
-        if (m_instance) {
-            m_instance->FastForwardState(name);
+        if (!m_instance) {
+            return false;
         }
+        if (!m_instance->Play(name, normalizedTime)) {
+            SR_WARN("Animator::Play() : state \"{}\" not found!", name);
+            return false;
+        }
+        return true;
+    }
+
+    bool Animator::CrossFade(SR_UTILS_NS::StringAtom name, float_t duration, bool fixedDuration) {
+        SyncSources();
+        if (!m_instance) {
+            return false;
+        }
+        if (!m_instance->CrossFade(name, duration, fixedDuration)) {
+            SR_WARN("Animator::CrossFade() : state \"{}\" not found!", name);
+            return false;
+        }
+        return true;
+    }
+
+    SR_UTILS_NS::StringAtom Animator::GetCurrentStateName() const {
+        auto&& pState = m_instance ? m_instance->GetCurrentState() : nullptr;
+        return pState ? pState->GetStateName() : SR_UTILS_NS::StringAtom();
+    }
+
+    SR_UTILS_NS::StringAtom Animator::GetCurrentStateTag() const {
+        auto&& pState = m_instance ? m_instance->GetCurrentState() : nullptr;
+        return pState ? pState->GetTag() : SR_UTILS_NS::StringAtom();
+    }
+
+    float_t Animator::GetCurrentStateNormalizedTime() const {
+        auto&& pRuntime = m_instance ? m_instance->GetCurrentStateRuntime() : nullptr;
+        return pRuntime ? pRuntime->GetProgress() : 0.f;
+    }
+
+    bool Animator::IsInTransition() const {
+        return m_instance && m_instance->IsInTransition();
+    }
+
+    bool Animator::IsStateActive(SR_UTILS_NS::StringAtom name) const {
+        return m_instance && m_instance->IsStateActive(name);
     }
 }

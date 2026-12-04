@@ -216,6 +216,7 @@ namespace SR_ANIMATIONS_NS {
 
         UnloadClip();
         m_isDirty = false;
+        m_isSourceLoading = false;
         ++m_revision;
 
         if (m_clipPath.empty()) {
@@ -258,7 +259,13 @@ namespace SR_ANIMATIONS_NS {
             MarkDirty();
         }) : SR_UTILS_NS::Subscription();
 
-        if (!pRawMesh->CanBeUsed() || !pSkeleton || !pSkeleton->CanBeUsed()) {
+        if (!pSkeleton) {
+            return;
+        }
+
+        /// загрузка FBX асинхронная: по её окончании RELOAD_DONE снова пометит данные грязными
+        if (!pRawMesh->CanBeUsed() || !pSkeleton->CanBeUsed()) {
+            m_isSourceLoading = true;
             return;
         }
 
@@ -327,6 +334,10 @@ namespace SR_ANIMATIONS_NS {
         SR_TRACY_ZONE;
 
         Preload();
+
+        if (m_isSourceLoading) {
+            return nullptr;
+        }
 
         auto&& pSourceRig = m_rig.GetResource();
         if (!pTargetRig || !pSourceRig) {

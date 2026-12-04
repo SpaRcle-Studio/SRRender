@@ -54,7 +54,7 @@ namespace SR_ANIMATIONS_NS {
         void OnPostLoad() override;
 
         /// Каналы загружаются при первом обращении и после изменения настроек источника.
-        /// Под чужой rig каналы бейкаются в фоне: до готовности возвращается nullptr. Вызывать из игрового потока
+        /// nullptr, пока FBX источника грузится или каналы бейкаются под чужой rig в фоне. Вызывать из игрового потока
         SR_NODISCARD const Channels* GetChannels(const SkeletonRig* pTargetRig) const;
         SR_NODISCARD float_t GetDuration() const;
         /// Меняется при перезагрузке каналов и сбросе ретаргета: построенные по каналам привязки к костям устаревают
@@ -137,6 +137,7 @@ namespace SR_ANIMATIONS_NS {
         float_t m_duration = 0.f;
         uint64_t m_revision = 0;
         bool m_isDirty = true;
+        bool m_isSourceLoading = false;
 
         SR_UTILS_NS::ResourceRef<SR_HTYPES_NS::RawMesh> m_rawMesh;
         SR_UTILS_NS::Vector<SR_UTILS_NS::Subscription> m_rigReloadSubscriptions;
