@@ -8,7 +8,6 @@
 
 #include <Utils/Flux/Graph/FluxGraph.h>
 #include <Utils/Flux/Graph/FluxCompileUtils.h>
-#include <Utils/Common/Singleton.h>
 #include <Utils/Reflection/Method.h>
 
 namespace SR_ANIMATIONS_NS {
@@ -207,9 +206,8 @@ namespace SR_ANIMATIONS_NS {
     uint32_t AnimationProgram::CompileMethod(const SR_FLUX_NS::FluxGraph& graph, const SR_FLUX_NS::FluxGraphNode& node) {
         const SR_FLUX_NS::FluxCallable callable = node.GetCallable();
 
-        auto&& pOwner = SR_UTILS_NS::GetSingletonManager()->GetSingletonMeta(callable.object.GetHash());
         auto&& pMethod = callable.FindMethodMeta();
-        if (!pOwner || !pMethod) {
+        if (!SR_FLUX_NS::IsSingletonCallable(callable) || !pMethod) {
             SR_ERROR("AnimationProgram::Compile() : method \"{}::{}\" of node {} is not found or its owner is not a singleton!", callable.object, callable.function, node.GetId());
             return SR_ID_INVALID;
         }
@@ -223,7 +221,7 @@ namespace SR_ANIMATIONS_NS {
 
         AnimationValueOp op;
         op.pMethod = pMethod;
-        op.pOwner = pOwner;
+        op.ownerHash = callable.object.GetHash();
         op.argumentCount = count;
         op.resultKind = pMethod->GetReturnType()->kind;
 
@@ -293,36 +291,55 @@ namespace SR_ANIMATIONS_NS {
 
     /// ----------------------------------------------------------------------------------------------------------------
 
-    void AnimationScalar::Write(const SR_UTILS_NS::Reflection::TypeKind kind, const float_t value, void* pData) {
-        const float_t rounded = std::round(value);
+    template<typename T> T AnimationScalar::ToInteger(const float_t value) {
+        const double_t rounded = std::round(static_cast<double_t>(value));
+        if (std::isnan(rounded)) {
+            return 0;
+        }
 
+        const auto lowest = static_cast<double_t>(std::numeric_limits<T>::lowest());
+        /// max + 1 - степень двойки, точно представимая в double, в отличие от самого max у 64-битных типов
+        const double_t upperBound = static_cast<double_t>(std::numeric_limits<T>::max() / 2 + 1) * 2.0;
+
+        if (rounded <= lowest) {
+            return std::numeric_limits<T>::lowest();
+        }
+
+        if (rounded >= upperBound) {
+            return std::numeric_limits<T>::max();
+        }
+
+        return static_cast<T>(rounded);
+    }
+
+    void AnimationScalar::Write(const SR_UTILS_NS::Reflection::TypeKind kind, const float_t value, void* pData) {
         switch (kind) {
             case SR_UTILS_NS::Reflection::TypeKind::Bool:
                 *static_cast<bool*>(pData) = !SR_EQUALS(value, 0.f);
                 break;
             case SR_UTILS_NS::Reflection::TypeKind::Int8:
-                *static_cast<int8_t*>(pData) = static_cast<int8_t>(rounded);
+                *static_cast<int8_t*>(pData) = ToInteger<int8_t>(value);
                 break;
             case SR_UTILS_NS::Reflection::TypeKind::Int16:
-                *static_cast<int16_t*>(pData) = static_cast<int16_t>(rounded);
+                *static_cast<int16_t*>(pData) = ToInteger<int16_t>(value);
                 break;
             case SR_UTILS_NS::Reflection::TypeKind::Int32:
-                *static_cast<int32_t*>(pData) = static_cast<int32_t>(rounded);
+                *static_cast<int32_t*>(pData) = ToInteger<int32_t>(value);
                 break;
             case SR_UTILS_NS::Reflection::TypeKind::Int64:
-                *static_cast<int64_t*>(pData) = static_cast<int64_t>(rounded);
+                *static_cast<int64_t*>(pData) = ToInteger<int64_t>(value);
                 break;
             case SR_UTILS_NS::Reflection::TypeKind::UInt8:
-                *static_cast<uint8_t*>(pData) = static_cast<uint8_t>(SR_MAX(rounded, 0.f));
+                *static_cast<uint8_t*>(pData) = ToInteger<uint8_t>(value);
                 break;
             case SR_UTILS_NS::Reflection::TypeKind::UInt16:
-                *static_cast<uint16_t*>(pData) = static_cast<uint16_t>(SR_MAX(rounded, 0.f));
+                *static_cast<uint16_t*>(pData) = ToInteger<uint16_t>(value);
                 break;
             case SR_UTILS_NS::Reflection::TypeKind::UInt32:
-                *static_cast<uint32_t*>(pData) = static_cast<uint32_t>(SR_MAX(rounded, 0.f));
+                *static_cast<uint32_t*>(pData) = ToInteger<uint32_t>(value);
                 break;
             case SR_UTILS_NS::Reflection::TypeKind::UInt64:
-                *static_cast<uint64_t*>(pData) = static_cast<uint64_t>(SR_MAX(rounded, 0.f));
+                *static_cast<uint64_t*>(pData) = ToInteger<uint64_t>(value);
                 break;
             case SR_UTILS_NS::Reflection::TypeKind::Float:
                 *static_cast<float_t*>(pData) = value;

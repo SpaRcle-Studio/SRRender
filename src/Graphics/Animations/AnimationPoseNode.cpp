@@ -18,7 +18,7 @@ namespace SR_ANIMATIONS_NS {
 
     void AnimationNodeContext::UpdateInput(const uint32_t pin, const float_t weight) const {
         if (HasPoseInput(pin)) {
-            program.UpdateNode(update, pInstance, node.inputs[pin].node, weight);
+            program.RequestNode(update.frame, node.inputs[pin].node, weight);
         }
     }
 

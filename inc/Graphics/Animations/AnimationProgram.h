@@ -54,7 +54,8 @@ namespace SR_ANIMATIONS_NS {
 
         const AnimationValueNode* pNode = nullptr;
         const SR_UTILS_NS::Reflection::Method* pMethod = nullptr;
-        SR_UTILS_NS::SRClass* pOwner = nullptr;
+        /// хэш синглтона-владельца метода; объект синглтона ищет рантайм программы
+        uint64_t ownerHash = 0;
         std::array<SR_UTILS_NS::Reflection::TypeKind, MaxInputs> argumentKinds;
         SR_UTILS_NS::Reflection::TypeKind resultKind = SR_UTILS_NS::Reflection::TypeKind::Unknown;
         uint32_t argumentCount = 0;
@@ -72,6 +73,10 @@ namespace SR_ANIMATIONS_NS {
         /// pData - место под значение типа kind, не меньше 8 байт с выравниванием 8
         static void Write(SR_UTILS_NS::Reflection::TypeKind kind, float_t value, void* pData);
         SR_NODISCARD static float_t Read(SR_UTILS_NS::Reflection::TypeKind kind, const void* pData);
+
+    private:
+        /// Округляет и ограничивает диапазоном T: приведение float вне диапазона целого - UB
+        template<typename T> SR_NODISCARD static T ToInteger(float_t value);
 
     };
 

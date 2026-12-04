@@ -118,24 +118,40 @@ namespace SR_ANIMATIONS_NS {
             m_eventRuntime.Reset();
             m_pEventGraph = pGraph;
             m_eventProgramRevision = programRevision;
+            m_hasUpdateEvent = false;
 
             if (!pProgram) {
                 return;
             }
 
+            /// FluxRuntime пишет ошибку на каждый запуск отсутствующей метки
+            bool hasStartEvent = false;
+            for (auto&& label : pProgram->labels) {
+                if (label.name == "Start") {
+                    hasStartEvent = true;
+                }
+                else if (label.name == "Update") {
+                    m_hasUpdateEvent = true;
+                }
+            }
+
             m_eventRuntime = new SR_FLUX_NS::FluxRuntime(pProgram);
             m_eventRuntime->SetOwner(this);
-            SR_MAYBE_UNUSED const bool isStarted = m_eventRuntime->RunToCompletion("Start", { });
+
+            if (hasStartEvent) {
+                SR_MAYBE_UNUSED const bool isStarted = m_eventRuntime->RunToCompletion("Start", { });
+            }
         }
 
-        if (!m_eventRuntime) {
+        if (!m_eventRuntime || !m_hasUpdateEvent) {
             return;
         }
 
         SR_TRACY_ZONE;
 
         m_eventArguments.resize(1);
-        m_eventArguments[0] = SR_UTILS_NS::Reflection::Value::Create(dt);
+        /// Value::Create от const lvalue хранит ссылку, а не копию
+        m_eventArguments[0] = SR_UTILS_NS::Reflection::Value::Create(static_cast<float_t>(dt));
         SR_MAYBE_UNUSED const bool isUpdated = m_eventRuntime->RunToCompletion("Update", m_eventArguments);
     }
 
@@ -147,16 +163,19 @@ namespace SR_ANIMATIONS_NS {
         SR_TRACY_ZONE;
 
         /// обработчик может вызвать Play и добавить события: рассылается копия
-        const SR_UTILS_NS::Vector<AnimationStateEvent> pending = m_instance->GetStateEvents();
+        m_dispatchedEvents = m_instance->GetStateEvents();
         m_instance->ClearStateEvents();
 
         auto&& pParent = GetParent();
         if (!pParent) {
+            m_dispatchedEvents.clear();
             return;
         }
 
-        for (auto&& event : pending) {
-            for (auto&& pComponent : pParent->GetComponents()) {
+        for (auto&& event : m_dispatchedEvents) {
+            /// обработчик может добавить или удалить компонент: RemoveComponent сразу меняет список
+            for (SR_UTILS_NS::SizeType i = 0; i < pParent->GetComponents().size(); ++i) {
+                const SR_UTILS_NS::Component::Ptr pComponent = pParent->GetComponents()[i];
                 if (!pComponent) {
                     continue;
                 }
@@ -168,6 +187,8 @@ namespace SR_ANIMATIONS_NS {
                 }
             }
         }
+
+        m_dispatchedEvents.clear();
     }
 
     void Animator::OnAttached() {

@@ -7,8 +7,6 @@
 
 #include <Graphics/macros.h>
 
-#include <ImmediateGUI/GUI/ImmediateGUI.h>
-
 #include <Utils/Types/Time.h>
 #include <Utils/Types/RefObject.h>
 #include <Utils/Types/Optional.h>
@@ -16,11 +14,6 @@
 #include <Utils/Math/Vector3.h>
 #include <Utils/Serialization/Serializable.h>
 #include <Utils/Resources/AssetSlot.h>
-
-#ifdef SR_UTILS_ASSIMP
-    #include <assimp/vector3.h>
-    #include <assimp/quaternion.h>
-#endif
 
 namespace SR_ANIMATIONS_NS {
     SR_ENUM_NS_CLASS_T(QuaternionBlendMode, uint8_t,

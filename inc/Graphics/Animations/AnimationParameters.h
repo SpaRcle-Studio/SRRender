@@ -86,6 +86,8 @@ namespace SR_ANIMATIONS_NS {
         SR_UTILS_NS::Vector<Value> m_values;
         SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, uint32_t> m_indices;
         mutable SR_HTYPES_NS::FlatHashSet<SR_UTILS_NS::StringAtom> m_reportedNames;
+        /// устаревший id из скрипта приходит каждый кадр: предупреждение одно до пересборки
+        mutable bool m_isInvalidIdReported = false;
         uint64_t m_generation = 0;
 
     };

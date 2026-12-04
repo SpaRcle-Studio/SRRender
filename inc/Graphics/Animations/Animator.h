@@ -160,6 +160,8 @@ namespace SR_ANIMATIONS_NS {
         const SR_FLUX_NS::FluxGraph* m_pEventGraph = nullptr;
         uint64_t m_eventProgramRevision = SR_UINT64_MAX;
         SR_UTILS_NS::Vector<SR_UTILS_NS::Reflection::Value> m_eventArguments;
+        bool m_hasUpdateEvent = false;
+        SR_UTILS_NS::Vector<AnimationStateEvent> m_dispatchedEvents;
 
     };
 }

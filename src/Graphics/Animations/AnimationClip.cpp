@@ -62,11 +62,21 @@ namespace SR_ANIMATIONS_NS {
         SR_UTILS_NS::Vector<AnimationChannel::LoadSlot> slots;
         {
             SR_TRACY_ZONE_N("Prepare channel slots");
-            slots.resize(pAnimation->mNumChannels);
+            slots.reserve(pAnimation->mNumChannels);
+            uint32_t unnamedChannels = 0;
             for (uint32_t channelIndex = 0; channelIndex < pAnimation->mNumChannels; ++channelIndex) {
-                slots[channelIndex] = AnimationChannel::PrepareLoad(pAnimation->mChannels[channelIndex], m_excludedBones, m_bonePrefixFrom.ToStringView(), m_bonePrefixTo.ToStringView(), totalChannels, totalKeys);
+                const aiNodeAnim* pChannel = pAnimation->mChannels[channelIndex];
+                if (pChannel->mNodeName.length == 0) {
+                    ++unnamedChannels;
+                    continue;
+                }
+                slots.emplace_back(AnimationChannel::PrepareLoad(pChannel, m_excludedBones, m_bonePrefixFrom.ToStringView(), m_bonePrefixTo.ToStringView(), totalChannels, totalKeys));
             }
             m_data.channels.resize(totalChannels);
+
+            if (unnamedChannels > 0) {
+                SR_LOG("AnimationClipData::LoadChannels() : animation \"{}\" has {} channels without name, they are skipped", name, unnamedChannels);
+            }
         }
 
         m_data.pKeysPool = new KeysPool(totalKeys);
@@ -88,15 +98,8 @@ namespace SR_ANIMATIONS_NS {
         }
         context.meshId = pRig ? pRig->GetSkeleton().GetMeshId() : m_skeleton.GetMeshId();
 
-        aiNodeAnim** pChannelsBegin = pAnimation->mChannels;
-        aiNodeAnim** pChannelsEnd = pAnimation->mChannels + pAnimation->mNumChannels;
-        SR_UTILS_NS::ForEach<SR_UTILS_NS::ExecutionPolicy::ParUnSeq>(pChannelsBegin, pChannelsEnd, [&](aiNodeAnim* const& pChannel) {
-            const auto channelIndex = &pChannel - pChannelsBegin;
-            if (pChannel->mNodeName.length == 0) {
-                SR_LOG("AnimationClipData::LoadChannels() : channel name is empty! Animation name: {}, Channel index: {}", name, channelIndex);
-                return;
-            }
-            AnimationChannel::Load(pChannel, slots[channelIndex], context);
+        SR_UTILS_NS::ForEach<SR_UTILS_NS::ExecutionPolicy::Par>(slots.begin(), slots.end(), [&context](const AnimationChannel::LoadSlot& slot) {
+            AnimationChannel::Load(slot, context);
         });
 
         m_data.channels.erase_if([](const AnimationChannel& channel) {
@@ -121,7 +124,6 @@ namespace SR_ANIMATIONS_NS {
         m_data.pKeysPool.Reset();
         m_retargetCache.clear();
         m_rawMesh = SR_UTILS_NS::ResourceRef<SR_HTYPES_NS::RawMesh>();
-        m_duration = 0.f;
     }
 
     void AnimationClipData::ResetRetargetCache() {
@@ -138,6 +140,10 @@ namespace SR_ANIMATIONS_NS {
         SR_TRACY_ZONE;
 
         for (auto&& [name, pBake] : m_retargetBakes) {
+            pBake->isCancelled.store(true, std::memory_order_relaxed);
+        }
+
+        for (auto&& [name, pBake] : m_retargetBakes) {
             if (!pBake->isDone.load(std::memory_order_acquire)) {
                 SR_UTILS_NS::TaskManager::Instance().Wait(pBake->taskId);
             }
@@ -151,6 +157,9 @@ namespace SR_ANIMATIONS_NS {
         SR_TRACY_ZONE;
 
         auto&& pTargetRig = SR_HTYPES_NS::Ref<SkeletonRig>(const_cast<SkeletonRig*>(&targetRig));
+
+        const_cast<AnimationClipData*>(this)->SubscribeRigReload(*pTargetRig);
+
         auto&& pBake = new RetargetBake(m_data.channels, pSourceRig, pTargetRig);
 
         const SR_UTILS_NS::StringAtom sourceRigName = pSourceRig->GetResourceId();
@@ -161,7 +170,7 @@ namespace SR_ANIMATIONS_NS {
             if (profile.sourceRig.GetId() != sourceRigName && profile.sourceRig.IsValid()) {
                 continue;
             }
-            pBake->profile = profile;
+            profile.CloneTo(pBake->profile);
             break;
         }
 
@@ -232,19 +241,13 @@ namespace SR_ANIMATIONS_NS {
             return;
         }
 
-        if (m_rig.IsValid()) {
-            auto&& pRig = m_rig.GetResource();
-            m_rigReloadSubscriptions.emplace_back(pRig->Subscribe(SR_UTILS_NS::IResource::RELOAD_DONE_EVENT, [this](auto&&) {
-                ResetRetargetCache();
-            }));
+        if (auto&& pRig = m_rig.GetResource()) {
+            SubscribeRigReload(*pRig);
         }
 
         for (auto&& profile : m_retargetProfiles) {
-            if (profile.targetRig.IsValid()) {
-                auto&& pTargetRig = profile.targetRig.GetResource();
-                m_rigReloadSubscriptions.emplace_back(pTargetRig->Subscribe(SR_UTILS_NS::IResource::RELOAD_DONE_EVENT, [this](auto&&) {
-                    ResetRetargetCache();
-                }));
+            if (auto&& pTargetRig = profile.targetRig.GetResource()) {
+                SubscribeRigReload(*pTargetRig);
             }
         }
 
@@ -283,12 +286,44 @@ namespace SR_ANIMATIONS_NS {
             SR_ERROR("AnimationClipData::LoadClip() : wrong animation name \"{}\"!\n\tTotal animations: {}", m_clipName, animations);
             return;
         }
+    }
 
-        for (auto&& channel : m_data.channels) {
-            if (!channel.GetKeys().empty()) {
-                m_duration = SR_MAX(m_duration, channel.GetKeys().back().time);
-            }
+    void AnimationClipData::SubscribeRigReload(SkeletonRig& rig) {
+        const SR_UTILS_NS::StringAtom rigId = rig.GetResourceId();
+        if (m_rigReloadSubscriptions.count(rigId) > 0) {
+            return;
         }
+
+        auto&& subscriptions = m_rigReloadSubscriptions[rigId];
+
+        subscriptions.rigReloadBegin = rig.Subscribe(SR_UTILS_NS::IResource::RELOAD_BEGIN_EVENT, [this](auto&&) {
+            CancelRetargetBakes();
+        });
+
+        subscriptions.rigReloadDone = rig.Subscribe(SR_UTILS_NS::IResource::RELOAD_DONE_EVENT, [this](auto&&) {
+            ResetRetargetCache();
+        });
+
+        /// загрузка FBX скелета пишет его данные в фоне, а бейк читает их без блокировки
+        if (auto&& pSkeleton = rig.GetSkeleton().GetRawMesh()) {
+            subscriptions.skeletonReloadBegin = pSkeleton->Subscribe(SR_UTILS_NS::IResource::RELOAD_BEGIN_EVENT, [this](auto&&) {
+                CancelRetargetBakes();
+            });
+            subscriptions.skeletonReloadDone = pSkeleton->Subscribe(SR_UTILS_NS::IResource::RELOAD_DONE_EVENT, [this](auto&&) {
+                ResetRetargetCache();
+            });
+        }
+    }
+
+    bool AnimationClipData::TryMarkBindingReported(const Channels& channels) const noexcept {
+        if (m_reportedBindingRevision == m_revision && m_pReportedBindingChannels == &channels) {
+            return false;
+        }
+
+        m_reportedBindingRevision = m_revision;
+        m_pReportedBindingChannels = &channels;
+
+        return true;
     }
 
     void AnimationClipData::PostProcess() {
@@ -323,11 +358,6 @@ namespace SR_ANIMATIONS_NS {
                 }
             }
         }
-    }
-
-    float_t AnimationClipData::GetDuration() const {
-        Preload();
-        return m_duration;
     }
 
     const AnimationClipData::Channels* AnimationClipData::GetChannels(const SkeletonRig* pTargetRig) const {
@@ -367,6 +397,12 @@ namespace SR_ANIMATIONS_NS {
 
         if (m_data.channels.empty()) {
             return &m_data.channels;
+        }
+
+        auto&& pSourceSkeleton = pSourceRig->GetSkeleton().GetRawMesh();
+        auto&& pTargetSkeleton = pTargetRig->GetSkeleton().GetRawMesh();
+        if ((pSourceSkeleton && !pSourceSkeleton->CanBeUsed()) || (pTargetSkeleton && !pTargetSkeleton->CanBeUsed())) {
+            return nullptr;
         }
 
         StartRetargetBake(targetRigName, pSourceRig, *pTargetRig);

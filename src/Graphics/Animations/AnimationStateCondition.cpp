@@ -83,10 +83,6 @@ namespace SR_ANIMATIONS_NS {
         if (!context.pStateRuntime || !context.pStateRuntime->IsReady()) {
             return 0.f;
         }
-        /// стейты без длительности (например, точка входа) считаются проигранными сразу же
-        if (context.pStateRuntime->GetDuration() <= 0.f) {
-            return 1.f;
-        }
         return SR_CLAMP(context.pStateRuntime->GetProgress(), 0.f, 1.f);
     }
 
@@ -134,6 +130,13 @@ namespace SR_ANIMATIONS_NS {
         }
 
         const float_t progress = GetSourceProgress(context);
+
+        /// прогресс неповторяющегося стейта стоит на 1: пересечение и зацикливание не наступят
+        if (!context.pStateRuntime->IsLooping()) {
+            runtime.exitTimeReached = progress >= SR_MIN(m_exitTime, 1.f);
+            runtime.lastSourceProgress = progress;
+            return;
+        }
 
         /// первый кадр наблюдения - запоминаем, с какого места играет стейт, и ждем пересечения exitTime
         if (runtime.lastSourceProgress < 0.f) SR_UNLIKELY_ATTRIBUTE {

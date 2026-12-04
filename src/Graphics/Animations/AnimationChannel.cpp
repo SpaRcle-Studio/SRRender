@@ -29,11 +29,12 @@ namespace SR_ANIMATIONS_NS {
     }
 
     std::span<UnionAnimationKey> KeysPool::AllocateUnionKeys(uint32_t count) {
-        const uint32_t offset = m_offset.fetch_add(count, std::memory_order_relaxed);
-        if (offset > m_count || count > m_count - offset) SR_UNLIKELY_ATTRIBUTE {
+        if (count > m_count - m_offset) SR_UNLIKELY_ATTRIBUTE {
             SRHalt("KeysPool::AllocateUnionKeys() : pool overflow!");
             return {};
         }
+        const uint32_t offset = m_offset;
+        m_offset += count;
         return { reinterpret_cast<UnionAnimationKey*>(static_cast<char*>(m_pKeys) + (offset * sizeof(UnionAnimationKey))), count };
     }
 
@@ -125,6 +126,7 @@ namespace SR_ANIMATIONS_NS {
 
     AnimationChannel::LoadSlot AnimationChannel::PrepareLoad(const aiNodeAnim* pChannel, const Excluded& excluded, const SR_UTILS_NS::StringView prefixFrom, const SR_UTILS_NS::StringView prefixTo, uint32_t& channelsCount, uint32_t& keysCount) {
         LoadSlot slot;
+        slot.pChannel = pChannel;
 
     #ifdef SR_UTILS_ASSIMP
         const SR_UTILS_NS::StringView channelName(pChannel->mNodeName.C_Str(), pChannel->mNodeName.length);
@@ -156,10 +158,12 @@ namespace SR_ANIMATIONS_NS {
         return slot;
     }
 
-    void AnimationChannel::Load(const aiNodeAnim* pChannel, const LoadSlot& slot, const LoadContext& context) {
+    void AnimationChannel::Load(const LoadSlot& slot, const LoadContext& context) {
         SR_TRACY_ZONE;
 
     #ifdef SR_UTILS_ASSIMP
+        const aiNodeAnim* pChannel = slot.pChannel;
+
         SR_UTILS_NS::Optional<uint32_t> boneIndex;
         if (context.pSkeleton) {
             auto&& boneInfo = context.pSkeleton->GetBoneInfo(context.meshId, slot.name);

@@ -32,11 +32,14 @@ namespace SR_ANIMATIONS_NS {
             pRuntime->order[i] = i;
         }
 
-        std::sort(pRuntime->order.begin(), pRuntime->order.end(), [this](const uint32_t a, const uint32_t b) {
-            return m_samples[a].position.x < m_samples[b].position.x;
-        });
-
         return AnimationNodeRuntime::Ptr(pRuntime);
+    }
+
+    void AnimationBlendSpaceRuntime::Reset() {
+        for (auto&& pSample : samples) {
+            pSample->Reset();
+        }
+        phase = 0.f;
     }
 
     void AnimationBlendSpaceNode::Prepare(const UpdateContext& context) const {
@@ -132,6 +135,21 @@ namespace SR_ANIMATIONS_NS {
         }
 
         return hasPose;
+    }
+
+    void AnimationBlendSpaceNode::SortByX(const SR_UTILS_NS::Vector<AnimationBlendSample>& samples, SR_UTILS_NS::Vector<uint32_t>& order) {
+        for (uint32_t i = 1; i < order.size(); ++i) {
+            const uint32_t index = order[i];
+            const float_t x = samples[index].position.x;
+
+            uint32_t j = i;
+            while (j > 0 && samples[order[j - 1]].position.x > x) {
+                order[j] = order[j - 1];
+                --j;
+            }
+
+            order[j] = index;
+        }
     }
 
     void AnimationBlendSpaceNode::ComputeWeights1D(const SR_UTILS_NS::Vector<AnimationBlendSample>& samples, const SR_UTILS_NS::Vector<uint32_t>& order, const float_t x, SR_UTILS_NS::Vector<float_t>& weights) {
@@ -235,6 +253,7 @@ namespace SR_ANIMATIONS_NS {
     }
 
     void AnimationBlendSpace1DNode::ComputeWeights(const AnimationNodeContext& context, AnimationBlendSpaceRuntime& runtime) const {
+        SortByX(m_samples, runtime.order);
         ComputeWeights1D(m_samples, runtime.order, context.GetFloat(0, 0.f), runtime.weights);
     }
 

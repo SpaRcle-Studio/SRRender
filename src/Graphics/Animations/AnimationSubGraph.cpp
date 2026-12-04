@@ -51,8 +51,7 @@ namespace SR_ANIMATIONS_NS {
     }
 
     bool AnimationInputPoseNode::Evaluate(const AnimationNodeContext& context, AnimationPose& pose) const {
-        auto&& pParent = context.program.GetParentContext();
-        return pParent && pParent->EvaluateInput(m_index, pose);
+        return context.program.EvaluateParentInput(context.update, m_index, pose);
     }
 
     /// ----------------------------------------------------------------------------------------------------------------
@@ -174,11 +173,11 @@ namespace SR_ANIMATIONS_NS {
 
             context.pPose = nullptr;
             pProgram->EvaluateValues(context);
-            pProgram->UpdateNode(context, context.pInstance, output, 1.f);
+            pProgram->UpdateNode(context, context.pInstance, output, context.weight);
             context.pPose = pPose;
         }
 
-        if (pPose) {
+        if (pPose && context.weight > 0.f) {
             SR_MAYBE_UNUSED const bool hasPose = pProgram->EvaluateNode(context, context.pInstance, output, *pPose);
         }
     }

@@ -23,8 +23,8 @@ namespace SR_ANIMATIONS_NS {
 
         if (runtime.lastFrame != context.frame) {
             runtime.lastFrame = context.frame;
-            runtime.sampleTime = runtime.time;
             AdvanceTime(context, runtime, *clip.GetData<AnimationClipData>(), speed, loopMode);
+            runtime.sampleTime = runtime.time;
         }
 
         if (context.pPose) {
@@ -36,26 +36,35 @@ namespace SR_ANIMATIONS_NS {
         auto&& pClip = clip.GetData<AnimationClipData>();
         if (!pClip) {
             runtime.isWaiting = false;
+            runtime.isFailed = false;
             return nullptr;
         }
 
         auto&& pChannels = pClip->GetChannels(context.pRig);
         runtime.isWaiting = !pChannels;
         if (!pChannels) {
+            runtime.isFailed = false;
             return nullptr;
         }
 
+        const uint64_t hierarchyId = context.pSkeleton ? context.pSkeleton->GetBoneHierarchy().GetId() : SR_UINT64_MAX;
+
         /// ревизии берутся после GetChannels: он перезагружает каналы и меняет ревизию данных
-        if (runtime.compiledSlotRevision != clip.GetRevision() || runtime.compiledClipRevision != pClip->GetRevision()) {
+        if (runtime.compiledSlotRevision != clip.GetRevision() || runtime.compiledClipRevision != pClip->GetRevision() ||
+            runtime.compiledHierarchyId != hierarchyId || runtime.pCompiledRig != context.pRig
+        ) {
             runtime.compiled = false;
         }
 
-        if (!Compile(context, runtime, *pChannels)) {
+        runtime.isFailed = !Compile(context, runtime, *pClip, *pChannels);
+        if (runtime.isFailed) {
             return nullptr;
         }
 
         runtime.compiledSlotRevision = clip.GetRevision();
         runtime.compiledClipRevision = pClip->GetRevision();
+        runtime.compiledHierarchyId = hierarchyId;
+        runtime.pCompiledRig = context.pRig;
 
         if (runtime.channelBones.size() != pChannels->size()) SR_UNLIKELY_ATTRIBUTE {
             runtime.compiled = false;
@@ -118,7 +127,7 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    bool AnimationClipPlayback::Compile(UpdateContext& context, AnimationClipStateRuntime& runtime, const SR_UTILS_NS::Vector<AnimationChannel>& channels) {
+    bool AnimationClipPlayback::Compile(UpdateContext& context, AnimationClipStateRuntime& runtime, const AnimationClipData& clip, const SR_UTILS_NS::Vector<AnimationChannel>& channels) {
         if (runtime.compiled) {
             return true;
         }
@@ -133,6 +142,11 @@ namespace SR_ANIMATIONS_NS {
         if (channels.empty()) {
             return false;
         }
+
+        const bool isReport = clip.TryMarkBindingReported(channels);
+        uint32_t channelsWithoutBone = 0;
+        SR_UTILS_NS::String missingBones;
+        SR_UTILS_NS::StringAtom lastMissingBone;
 
         /// у каналов после ретаргета другой набор ключей
         runtime.duration = 0.f;
@@ -151,13 +165,19 @@ namespace SR_ANIMATIONS_NS {
             runtime.channelHints[i] = 0;
 
             if (!channel.HasBoneIndex()) {
-                SR_ERROR("AnimationClipPlayback::Compile() : channel \"{}\" has no bone index!", channel.GetChannelName());
+                ++channelsWithoutBone;
                 continue;
             }
 
             const uint16_t boneIndex = context.pSkeleton->GetAnimationBoneIndex(channel.GetChannelName());
             if (boneIndex == SR_UINT16_MAX) {
-                SR_WARN("AnimationClipPlayback::Compile() : bone \"{}\" not found in skeleton \"{}\"!", channel.GetChannelName(), context.pSkeleton->GetGameObject()->GetName());
+                if (isReport && channel.GetChannelName() != lastMissingBone) {
+                    if (!missingBones.empty()) {
+                        missingBones += ", ";
+                    }
+                    missingBones += channel.GetChannelName().ToStringView();
+                    lastMissingBone = channel.GetChannelName();
+                }
                 continue;
             }
 
@@ -172,6 +192,14 @@ namespace SR_ANIMATIONS_NS {
                     default: break;
                 }
             }
+        }
+
+        if (isReport && channelsWithoutBone > 0) {
+            SR_LOG("AnimationClipPlayback::Compile() : clip \"{}\" has {} channels without mesh bone, they are not bound to the skeleton", clip.GetClipName(), channelsWithoutBone);
+        }
+
+        if (isReport && !missingBones.empty()) {
+            SR_WARN("AnimationClipPlayback::Compile() : bones of clip \"{}\" not found in skeleton \"{}\": {}", clip.GetClipName(), context.pSkeleton->GetGameObject()->GetName(), missingBones);
         }
 
         runtime.compiled = true;

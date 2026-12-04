@@ -5,8 +5,9 @@
 #ifndef SR_ENGINE_ANIMATIONKEY_H
 #define SR_ENGINE_ANIMATIONKEY_H
 
-#include <Graphics/Animations/Interpolation.h>
+#include <Graphics/macros.h>
 
+#include <Utils/Math/Vector3.h>
 #include <Utils/Math/Quaternion.h>
 
 namespace SR_ANIMATIONS_NS {

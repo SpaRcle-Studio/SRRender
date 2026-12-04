@@ -169,11 +169,22 @@ namespace SR_ANIMATIONS_NS {
             }
         }
         else {
-            const float_t step = context.update.dt / m_blendTime;
+            const float_t activeWeight = SR_MIN(runtime.weights[active] + context.update.dt / m_blendTime, 1.f);
+
+            float_t othersWeight = 0.f;
             for (uint32_t i = 0; i < count; ++i) {
-                const float_t target = i == active ? 1.f : 0.f;
-                const float_t delta = SR_CLAMP(target - runtime.weights[i], -step, step);
-                runtime.weights[i] += delta;
+                if (i != active) {
+                    othersWeight += runtime.weights[i];
+                }
+            }
+
+            const float_t othersScale = othersWeight > SR_FLT_EPSILON ? (1.f - activeWeight) / othersWeight : 0.f;
+            for (uint32_t i = 0; i < count; ++i) {
+                runtime.weights[i] = i == active ? activeWeight : runtime.weights[i] * othersScale;
+            }
+
+            if (othersWeight <= SR_FLT_EPSILON) {
+                runtime.weights[active] = 1.f;
             }
         }
 
@@ -276,9 +287,16 @@ namespace SR_ANIMATIONS_NS {
 
     void AnimationStateMachineNode::Update(const AnimationNodeContext& context, float_t weight) const {
         auto&& runtime = context.GetRuntime<AnimationStateMachineNodeRuntime>();
-        if (m_stateMachine && runtime.machine) {
-            m_stateMachine->Update(context.update, *runtime.machine);
+        runtime.weight = weight;
+
+        if (!m_stateMachine || !runtime.machine) {
+            return;
         }
+
+        const float_t parentWeight = context.update.weight;
+        context.update.weight = weight;
+        m_stateMachine->Update(context.update, *runtime.machine);
+        context.update.weight = parentWeight;
     }
 
     bool AnimationStateMachineNode::Evaluate(const AnimationNodeContext& context, AnimationPose& pose) const {
@@ -288,10 +306,21 @@ namespace SR_ANIMATIONS_NS {
         }
 
         AnimationPose* const pPose = context.update.pPose;
-        context.update.pPose = &pose;
-        m_stateMachine->Evaluate(context.update, *runtime.machine);
-        context.update.pPose = pPose;
+        const float_t parentWeight = context.update.weight;
 
-        return true;
+        context.update.pPose = &pose;
+        context.update.weight = runtime.weight;
+        const bool hasPose = m_stateMachine->Evaluate(context.update, *runtime.machine);
+        context.update.pPose = pPose;
+        context.update.weight = parentWeight;
+
+        return hasPose;
+    }
+
+    void AnimationStateMachineNodeRuntime::Reset() {
+        if (machine) {
+            machine->Restart();
+        }
+        weight = 1.f;
     }
 }

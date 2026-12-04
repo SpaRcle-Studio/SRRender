@@ -21,6 +21,7 @@ namespace SR_ANIMATIONS_NS {
         /// pProgram должен жить, пока рантайм не пересобран или не очищен
         void Build(const AnimationProgram* pProgram);
         void Clear();
+        void Reset();
 
         SR_NODISCARD const AnimationProgram* GetProgram() const noexcept { return m_pProgram; }
         SR_NODISCARD uint32_t GetNodesCount() const noexcept { return static_cast<uint32_t>(m_nodes.size()); }
@@ -33,14 +34,19 @@ namespace SR_ANIMATIONS_NS {
         void EvaluateValues(UpdateContext& context);
         SR_NODISCARD float_t GetValue(uint32_t slot) const noexcept { return m_values[slot]; }
 
-        /// Фаза обновления узла программы; повторный вызов в том же кадре узел не обновляет
+        /// Фаза обновления узла программы и всех запрошенных им входов: каждый узел обновляется один раз за кадр
+        /// с наибольшим весом среди потребителей. Повторный вызов в том же кадре узел не обновляет
         void UpdateNode(UpdateContext& context, AnimationGraphInstance* pInstance, uint32_t nodeIndex, float_t weight);
+        /// Запрос обновления узла потребителем в этом кадре; сам узел обновит ближайший UpdateNode его потребителя
+        void RequestNode(uint64_t frame, uint32_t nodeIndex, float_t weight);
         /// Фаза позы узла программы; поза узла с несколькими потребителями вычисляется один раз за кадр
         SR_NODISCARD bool EvaluateNode(UpdateContext& context, AnimationGraphInstance* pInstance, uint32_t nodeIndex, AnimationPose& pose);
 
         /// Вызов узла-владельца вложенного графа: его входы позы отдаёт узел Input Pose. Задаётся владельцем на время вызова
         void SetParentContext(const AnimationNodeContext* pParent) noexcept { m_pParent = pParent; }
         SR_NODISCARD const AnimationNodeContext* GetParentContext() const noexcept { return m_pParent; }
+        /// Поза входа index узла-владельца; вход, который читают несколько Input Pose, вычисляется один раз за кадр
+        SR_NODISCARD bool EvaluateParentInput(UpdateContext& context, uint32_t index, AnimationPose& pose);
 
     private:
         struct NodeState {
@@ -48,6 +54,16 @@ namespace SR_ANIMATIONS_NS {
             /// поза за кадр evaluatedFrame, только у узла с несколькими потребителями
             SR_UTILS_NS::RawPointerHolder<AnimationPose> pCachedPose;
             uint64_t updatedFrame = SR_UINT64_MAX;
+            uint64_t evaluatedFrame = SR_UINT64_MAX;
+            uint64_t requestedFrame = SR_UINT64_MAX;
+            /// наибольший вес среди потребителей за кадр requestedFrame
+            float_t requestedWeight = 0.f;
+            bool cachedResult = false;
+        };
+
+        struct ParentInputState {
+            /// только у входа, который читают несколько Input Pose
+            SR_UTILS_NS::RawPointerHolder<AnimationPose> pCachedPose;
             uint64_t evaluatedFrame = SR_UINT64_MAX;
             bool cachedResult = false;
         };
@@ -61,6 +77,10 @@ namespace SR_ANIMATIONS_NS {
         SR_UTILS_NS::Vector<float_t> m_values;
         /// выровнен по операциям значений программы
         SR_UTILS_NS::Vector<AnimationNodeRuntime::Ptr> m_valueRuntimes;
+        /// владельцы методов по операциям значений; nullptr - синглтон ещё не создан
+        SR_UTILS_NS::Vector<SR_UTILS_NS::SRClass*> m_valueOwners;
+        /// по номеру входа узла-владельца
+        SR_UTILS_NS::Vector<ParentInputState> m_parentInputs;
 
     };
 
@@ -102,8 +122,8 @@ namespace SR_ANIMATIONS_NS {
     public:
         /// nullptr - граф с ошибками
         SR_NODISCARD AnimationProgramRuntime* Sync(AnimationProgramCache& cache, const SR_FLUX_NS::FluxGraph* pGraph, const UpdateContext& context);
-        /// Следующий Sync создаст рантайм узлов заново
-        void Reset() noexcept { m_buildId = SR_UINT64_MAX; }
+        /// Сбрасывает рантайм узлов на месте; пересоздаёт его только Sync после пересборки программы
+        void Reset() { m_program.Reset(); }
 
     private:
         AnimationProgramRuntime m_program;

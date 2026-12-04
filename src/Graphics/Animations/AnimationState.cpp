@@ -122,7 +122,16 @@ namespace SR_ANIMATIONS_NS {
             speed *= context.pParameters->GetFloat(m_speedParameter).value_or(1.f);
         }
 
-        AnimationClipPlayback::Update(context, static_cast<AnimationClipStateRuntime&>(runtime), m_clip, speed, m_loopMode);
+        auto&& clipRuntime = static_cast<AnimationClipStateRuntime&>(runtime);
+        AnimationClipPlayback::Update(context, clipRuntime, m_clip, speed, m_loopMode);
+
+        if (m_loopMode == AnimationStateLoopMode::FromClip) {
+            auto&& pClip = m_clip.GetData<AnimationClipData>();
+            clipRuntime.isLooping = !pClip || pClip->GetLoopMode() != AnimationLoopMode::Once;
+        }
+        else {
+            clipRuntime.isLooping = m_loopMode != AnimationStateLoopMode::Once;
+        }
     }
 
     void AnimationClipState::Prepare(const UpdateContext& context) const {

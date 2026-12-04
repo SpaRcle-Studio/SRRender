@@ -53,6 +53,9 @@ namespace SR_ANIMATIONS_NS {
 
     class SR_GRAPHICS_DLL_API AnimationClipPlayerRuntime final : public AnimationNodeRuntime {
     public:
+        void Reset() override { playback.Reset(); }
+
+    public:
         AnimationClipStateRuntime playback;
 
     };
@@ -125,13 +128,17 @@ namespace SR_ANIMATIONS_NS {
 
     class SR_GRAPHICS_DLL_API AnimationBlendListRuntime final : public AnimationNodeRuntime {
     public:
+        void Reset() override { isInitialized = false; }
+
+    public:
         SR_UTILS_NS::Vector<float_t> weights;
         bool isInitialized = false;
 
     };
 
     /// Выбор одной из поз по значению пина 0 с плавным переходом за Blend Time. Позы - пины 1..N,
-    /// невыбранные входы обновляются с весом 0
+    /// невыбранные входы обновляются с весом 0. Вес выбранной позы растёт линейно за Blend Time,
+    /// остальные уменьшаются пропорционально своим весам
     /// @abstract
     class SR_GRAPHICS_DLL_API AnimationBlendListNode : public AnimationPoseNode {
         SR_CLASS()
@@ -193,7 +200,12 @@ namespace SR_ANIMATIONS_NS {
 
     class SR_GRAPHICS_DLL_API AnimationStateMachineNodeRuntime final : public AnimationNodeRuntime {
     public:
+        void Reset() override;
+
+    public:
         AnimationStateMachineRuntime::Ptr machine;
+        /// вес узла в фазе обновления этого кадра, отдаётся стейтам и в фазе позы
+        float_t weight = 1.f;
 
     };
 

@@ -14,6 +14,14 @@ namespace SR_ANIMATIONS_NS {
         : clip(AnimationClip::GetClassStaticName(), AnimationClipData::GetClassStaticName())
     { }
 
+    void AnimationSlotRuntime::Reset() {
+        weight = 0.f;
+        elapsed = 0.f;
+        stopElapsed = 0.f;
+        isPlaying = false;
+        isStopping = false;
+    }
+
     /// ----------------------------------------------------------------------------------------------------------------
 
     void AnimationSlotNode::GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const {
@@ -26,16 +34,15 @@ namespace SR_ANIMATIONS_NS {
     }
 
     bool AnimationSlotNode::Play(AnimationSlotRuntime& runtime, const SR_UTILS_NS::Path& clipPath) const {
-        runtime.clip.SetFile(clipPath);
-        if (!runtime.clip.GetData<AnimationClipData>()) {
+        SR_UTILS_NS::AssetSlot clip(runtime.clip.GetAssetType(), runtime.clip.GetDataType());
+        if (!clip.SetFile(clipPath) || !clip.GetData<AnimationClipData>()) {
             SR_WARN("AnimationSlotNode::Play() : failed to load clip \"{}\" for slot \"{}\"!", clipPath, m_slotName);
-            runtime.clip.Reset();
-            runtime.isPlaying = false;
             return false;
         }
 
+        runtime.clip = std::move(clip);
         runtime.playback.Reset();
-        runtime.elapsed = 0.f;
+        runtime.elapsed = runtime.isPlaying ? runtime.weight * m_blendIn : 0.f;
         runtime.stopElapsed = 0.f;
         runtime.isStopping = false;
         runtime.isPlaying = true;

@@ -7,6 +7,7 @@
 
 #include <Utils/Types/MeshSceneStructure.h>
 #include <Utils/Types/RawMesh.h>
+#include <Utils/Platform/Platform.h>
 
 #include <Codegen/RetargetProfile.generated.hpp>
 
@@ -20,10 +21,9 @@ namespace SR_ANIMATIONS_NS {
         nodesPool.resize(pRawMesh->GetSceneStructure().GetNodesCount());
 
         pRawMesh->GetSceneStructure().ForEachNode(true, [&](const SR_HTYPES_NS::MeshSceneStructure::SceneNode& node) {
-            auto&& pGameObject = nodesPool.emplace_back(SRNew<SR_UTILS_NS::GameObject>(node.name));
+            auto&& pGameObject = nodesPool[node.index];
+            pGameObject = SRNew<SR_UTILS_NS::GameObject>(node.name);
             pGameObject->GetTransform()->SetMatrix(node.localTransform.translation, node.localTransform.rotation, node.localTransform.scale);
-
-            nodesPool[node.index] = pGameObject;
 
             if (node.parent) {
                 nodesPool[node.parent.value()]->AddChild(pGameObject.StaticCast<SR_UTILS_NS::SceneObject>());
@@ -92,7 +92,19 @@ namespace SR_ANIMATIONS_NS {
 
     bool RetargetAnimationSystem::Bake(RetargetAnimationContext& context) {
         SR_TRACY_ZONE;
-        std::lock_guard lock(m_bakeMutex);
+
+        std::unique_lock lock(m_bakeMutex, std::defer_lock);
+        while (!lock.try_lock()) {
+            if (context.IsCancelled()) {
+                return false;
+            }
+            SR_PLATFORM_NS::Sleep(1);
+        }
+
+        if (context.IsCancelled()) {
+            return false;
+        }
+
         return context.pProfile->algorithm->Retarget(context);
     }
 

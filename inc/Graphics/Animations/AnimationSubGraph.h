@@ -39,6 +39,7 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD bool Evaluate(const AnimationNodeContext& context, AnimationPose& pose) const override;
 
         void SetIndex(uint32_t index) noexcept { m_index = index; }
+        SR_NODISCARD uint32_t GetIndex() const noexcept { return m_index; }
 
     private:
         /// @property @range(0, 15)
@@ -49,6 +50,9 @@ namespace SR_ANIMATIONS_NS {
     /// ----------------------------------------------------------------------------------------------------------------
 
     class SR_GRAPHICS_DLL_API AnimationSubGraphRuntime final : public AnimationNodeRuntime {
+    public:
+        void Reset() override { nested.Reset(); }
+
     public:
         AnimationNestedGraphRuntime nested;
 

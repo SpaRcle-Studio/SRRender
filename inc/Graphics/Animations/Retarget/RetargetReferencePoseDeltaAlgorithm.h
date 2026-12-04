@@ -7,6 +7,10 @@
 
 #include <Graphics/Animations/Retarget/RetargetProfile.h>
 
+namespace SR_HTYPES_NS {
+    struct MeshSceneStructure;
+}
+
 namespace SR_ANIMATIONS_NS {
     struct RetargetReferencePoseDeltaAlgorithmState {
         struct RotationFollowState {
@@ -17,6 +21,18 @@ namespace SR_ANIMATIONS_NS {
         };
         using RotationFollowStateMap = SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, RotationFollowState>;
 
+        /// Соответствие узлов скелетов и их reference-повороты: зависит только от rig и их скелетов, не от кадра
+        struct RetargetFrameMapping {
+            SR_UTILS_NS::Vector<SR_MATH_NS::Quaternion> sourceReferenceRotations;
+            SR_UTILS_NS::Vector<SR_MATH_NS::Quaternion> targetReferenceRotations;
+            /// индекс узла источника для каждого узла цели, SR_UINT16_MAX - узел не ретаргетится
+            SR_UTILS_NS::Vector<uint16_t> targetToSourceNode;
+            const SR_HTYPES_NS::MeshSceneStructure* pSourceScene = nullptr;
+            const SR_HTYPES_NS::MeshSceneStructure* pTargetScene = nullptr;
+            /// узел цели, которому переносится трансляция (корень бёдер)
+            uint16_t translationNode = SR_UINT16_MAX;
+        };
+
         struct RetargetFrameContext {
             explicit RetargetFrameContext(RotationFollowStateMap& rotationFollowStates)
                 : rotationFollowStates(rotationFollowStates)
@@ -26,6 +42,8 @@ namespace SR_ANIMATIONS_NS {
             RotationFollowStateMap& rotationFollowStates;
             SR_MATH_NS::FVector3 targetHipsOffset;
             SR_MATH_NS::FVector3 scaleFactor = SR_MATH_NS::FVector3::One();
+            /// nullptr - соответствие строится на каждый вызов RetargetFrame
+            const RetargetFrameMapping* pMapping = nullptr;
         };
 
         SR_UTILS_NS::Vector<uint16_t> channelBones;
@@ -33,6 +51,9 @@ namespace SR_ANIMATIONS_NS {
         SR_UTILS_NS::Vector<uint8_t> animatedBones;
         AnimationPose pose;
         RotationFollowStateMap rotationFollowStates;
+        RetargetFrameMapping mapping;
+        /// первый из трёх каналов (трансляция, поворот, масштаб) кости в targetChannels
+        SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, uint32_t> boneChannels;
         float_t animationTime = 0.f;
         bool initialized = false;
     };
@@ -45,12 +66,16 @@ namespace SR_ANIMATIONS_NS {
         bool Retarget(RetargetAnimationContext& context) const override;
 
         static void RetargetFrame(RetargetReferencePoseDeltaAlgorithmState::RetargetFrameContext& context, uint32_t frame);
+        /// false - у скелетов нет rig или данных скелета: mapping пустой, RetargetFrame ничего не меняет
+        static bool BuildFrameMapping(const Skeleton& sourceSkeleton, const Skeleton& targetSkeleton, RetargetReferencePoseDeltaAlgorithmState::RetargetFrameMapping& mapping);
 
     private:
+        static void ApplyFrame(RetargetReferencePoseDeltaAlgorithmState::RetargetFrameContext& context, const RetargetReferencePoseDeltaAlgorithmState::RetargetFrameMapping& mapping);
+
         void PrepareState(const RetargetAnimationContext& context) const;
         void AnimateSourceObject(const RetargetAnimationContext& context, float_t animationTime) const;
         void ApplyAnimation(const RetargetAnimationContext& context) const;
-        void SaveFrameToAnimation(RetargetAnimationContext& context, uint32_t frame, uint32_t framesCount) const;
+        void SaveFrameToAnimation(RetargetAnimationContext& context, uint32_t frame, uint32_t framesCount, float_t time) const;
         void ClearState() const;
 
     private:

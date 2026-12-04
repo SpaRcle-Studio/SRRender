@@ -102,6 +102,7 @@ namespace SR_ANIMATIONS_NS {
         AnimationPose m_pose;
         AnimationPosePool m_posePool;
         SR_UTILS_NS::Vector<uint8_t> m_animatedBones;
+        uint64_t m_animatedBonesHierarchyId = SR_UINT64_MAX;
 
     };
 }

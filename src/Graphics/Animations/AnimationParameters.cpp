@@ -49,6 +49,7 @@ namespace SR_ANIMATIONS_NS {
         m_values = std::move(values);
         m_indices = std::move(indices);
         m_reportedNames.clear();
+        m_isInvalidIdReported = false;
         ++m_generation;
     }
 
@@ -107,7 +108,10 @@ namespace SR_ANIMATIONS_NS {
 
     bool AnimationParameterValues::IsTyped(uint32_t id, AnimationParameterType type) const {
         if (id >= m_values.size()) {
-            SR_WARN("AnimationParameterValues::IsTyped() : parameter id {} is out of range!", id);
+            if (!m_isInvalidIdReported) {
+                m_isInvalidIdReported = true;
+                SR_WARN("AnimationParameterValues::IsTyped() : parameter id {} is out of range!", id);
+            }
             return false;
         }
 

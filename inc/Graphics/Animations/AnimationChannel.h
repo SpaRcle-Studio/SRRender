@@ -23,13 +23,14 @@ namespace SR_ANIMATIONS_NS {
         ~KeysPool() override;
 
     public:
+        /// Не потокобезопасно; параллельная загрузка берёт ключи через GetKeys
         SR_NODISCARD std::span<UnionAnimationKey> AllocateUnionKeys(uint32_t count);
         /// Ключи по смещению, рассчитанному заранее; место в пуле не захватывается
         SR_NODISCARD std::span<UnionAnimationKey> GetKeys(uint32_t offset, uint32_t count) const;
 
     private:
         uint32_t m_count = 0;
-        std::atomic<uint32_t> m_offset = 0;
+        uint32_t m_offset = 0;
         void* m_pKeys = nullptr;
 
     };
@@ -62,6 +63,7 @@ namespace SR_ANIMATIONS_NS {
         /// Место каналов одного aiNodeAnim в общих массивах клипа. Рассчитывается последовательно до
         /// параллельной загрузки, чтобы порядок каналов и ключей не зависел от планировщика
         struct LoadSlot {
+            const aiNodeAnim* pChannel = nullptr;
             SR_UTILS_NS::StringAtom name;
             uint32_t firstChannel = 0;
             uint32_t firstKey = 0;
@@ -85,7 +87,8 @@ namespace SR_ANIMATIONS_NS {
 
         /// Имя канала, начинающееся с prefixFrom, получает вместо него prefixTo; excluded ищется по новому имени
         SR_NODISCARD static LoadSlot PrepareLoad(const aiNodeAnim* pChannel, const Excluded& excluded, SR_UTILS_NS::StringView prefixFrom, SR_UTILS_NS::StringView prefixTo, uint32_t& channelsCount, uint32_t& keysCount);
-        static void Load(const aiNodeAnim* pChannel, const LoadSlot& slot, const LoadContext& context);
+        /// Вызывается параллельно для разных слотов: пишет только в свои каналы и ключи
+        static void Load(const LoadSlot& slot, const LoadContext& context);
 
         void SetName(SR_UTILS_NS::StringAtom name);
         void SetBoneIndex(uint16_t index) { m_boneIndex = index; }

@@ -81,6 +81,9 @@ namespace SR_ANIMATIONS_NS {
 
     class SR_GRAPHICS_DLL_API AnimationInterpToRuntime final : public AnimationNodeRuntime {
     public:
+        void Reset() override { isInitialized = false; }
+
+    public:
         float_t current = 0.f;
         bool isInitialized = false;
 

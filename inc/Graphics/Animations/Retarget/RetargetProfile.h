@@ -101,7 +101,11 @@ namespace SR_ANIMATIONS_NS {
             , targetRig(targetRig)
         { }
 
+        /// Алгоритм проверяет между кадрами бейка и прерывает его с неудачей
+        SR_NODISCARD bool IsCancelled() const noexcept { return pCancelled && pCancelled->load(std::memory_order_relaxed); }
+
         const RetargetProfileEmbedded* pProfile = nullptr;
+        const std::atomic<bool>* pCancelled = nullptr;
         const SkeletonRig& sourceRig;
         const SkeletonRig& targetRig;
         const Channels& sourceChannels;
@@ -127,7 +131,7 @@ namespace SR_ANIMATIONS_NS {
 
         /// context.pProfile должен быть задан
         bool Prepare(RetargetAnimationContext& context) const;
-        /// Бейки выполняются по одному: алгоритмы используют общие рабочие буферы
+        /// Бейки выполняются по одному: алгоритмы используют общие рабочие буферы. Прерванный бейк не ждёт очереди
         bool Bake(RetargetAnimationContext& context);
         void Release(RetargetAnimationContext& context) const;
 

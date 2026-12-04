@@ -15,6 +15,9 @@ namespace SR_ANIMATIONS_NS {
         AnimationSlotRuntime();
 
     public:
+        void Reset() override;
+
+    public:
         SR_UTILS_NS::AssetSlot clip;
         AnimationClipStateRuntime playback;
         AnimationBoneMaskCache mask;

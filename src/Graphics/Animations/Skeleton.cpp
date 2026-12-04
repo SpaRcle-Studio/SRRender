@@ -122,6 +122,7 @@ namespace SR_ANIMATIONS_NS {
         #endif
 
             m_bonesByName.emplace(pBone->name, pBone);
+            pBone->ClearErrors();
 
             uint16_t index = SR_UINT16_MAX;
             if (m_animationBones.size() < SR_UINT16_MAX) {
@@ -182,6 +183,8 @@ namespace SR_ANIMATIONS_NS {
 
             auto&& pGameObject = m_animationBones[i]->GetGameObject();
             if (!pGameObject) {
+                /// без имени значение не переживёт пересборку скелета: появившийся объект кости будет прочитан заново
+                referencePoseBones[i] = SR_UTILS_NS::StringAtom();
                 referencePose.GetTranslations()[i] = SR_MATH_NS::FVector3::Zero();
                 referencePose.GetRotations()[i] = SR_MATH_NS::Quaternion::Identity();
                 referencePose.GetScales()[i] = SR_MATH_NS::FVector3::One();
@@ -492,6 +495,7 @@ namespace SR_ANIMATIONS_NS {
             }
             bone.ClearErrors();
         });
+        m_isReferencePoseDirty = true;
     }
 
     SR_HTYPES_NS::Ref<Bone>& Skeleton::GetRootBone() noexcept {

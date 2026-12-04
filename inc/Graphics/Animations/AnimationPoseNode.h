@@ -24,6 +24,10 @@ namespace SR_ANIMATIONS_NS {
     public:
         ~AnimationNodeRuntime() override = default;
 
+    public:
+        /// Возвращает состояние к только что созданному без пересоздания, загруженные данные сохраняются
+        virtual void Reset() { }
+
     };
 
     /// Вызов узла в экземпляре графа: входы узла, их значения и состояние узла
@@ -37,6 +41,7 @@ namespace SR_ANIMATIONS_NS {
         { }
 
         SR_NODISCARD bool HasPoseInput(uint32_t pin) const;
+        /// Запрашивает обновление входа: вход обновится после всех своих потребителей с наибольшим из их весов
         void UpdateInput(uint32_t pin, float_t weight) const;
         /// Поза входа в pose; false - вход не подключен или позы не дал, pose тогда не меняется
         SR_NODISCARD bool EvaluateInput(uint32_t pin, AnimationPose& pose) const;
@@ -74,7 +79,7 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD virtual AnimationNodeRuntime::Ptr CreateRuntime() const;
         /// Запускает подготовку данных под скелет экземпляра (фоновый ретаргет) до первого проигрывания
         virtual void Prepare(const UpdateContext& context) const { }
-        /// Один раз за кадр, даже если выход узла подключен к нескольким входам. По умолчанию обновляет все входы позы с тем же весом
+        /// Один раз за кадр с наибольшим весом среди потребителей, после всех потребителей. По умолчанию обновляет все входы позы с тем же весом
         virtual void Update(const AnimationNodeContext& context, float_t weight) const;
         /// pose содержит reference pose; false - узел позы не дал
         SR_NODISCARD virtual bool Evaluate(const AnimationNodeContext& context, AnimationPose& pose) const { return false; }

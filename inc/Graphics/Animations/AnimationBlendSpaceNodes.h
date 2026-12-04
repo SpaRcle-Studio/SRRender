@@ -29,9 +29,12 @@ namespace SR_ANIMATIONS_NS {
 
     class SR_GRAPHICS_DLL_API AnimationBlendSpaceRuntime final : public AnimationNodeRuntime {
     public:
+        void Reset() override;
+
+    public:
         SR_UTILS_NS::Vector<SR_UTILS_NS::RawPointerHolder<AnimationClipStateRuntime>> samples;
         SR_UTILS_NS::Vector<float_t> weights;
-        /// индексы точек по возрастанию X, для 1D
+        /// индексы точек по возрастанию X для 1D, пересортировываются при каждом вычислении весов
         SR_UTILS_NS::Vector<uint32_t> order;
         /// нормализованное время, общее для всех точек
         float_t phase = 0.f;
@@ -52,6 +55,7 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD SR_UTILS_NS::Vector<AnimationBlendSample>& GetSamples() noexcept { return m_samples; }
         void SetSyncGroup(SR_UTILS_NS::StringAtom group) noexcept { m_syncGroup = group; }
 
+        static void SortByX(const SR_UTILS_NS::Vector<AnimationBlendSample>& samples, SR_UTILS_NS::Vector<uint32_t>& order);
         /// Веса точек по X: линейно между соседними по X точками, за краями - крайняя точка
         static void ComputeWeights1D(const SR_UTILS_NS::Vector<AnimationBlendSample>& samples, const SR_UTILS_NS::Vector<uint32_t>& order, float_t x, SR_UTILS_NS::Vector<float_t>& weights);
         /// Веса точек по (X, Y) методом gradient band (freeform cartesian), сумма весов 1

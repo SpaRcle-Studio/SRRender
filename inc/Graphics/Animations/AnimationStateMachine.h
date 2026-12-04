@@ -41,7 +41,7 @@ namespace SR_ANIMATIONS_NS {
         SR_UTILS_NS::Vector<AnimationStateRuntime::Ptr> states;
         SR_UTILS_NS::Vector<SR_UTILS_NS::Vector<AnimationTransitionRuntime>> transitions;
 
-        /// во время перехода - исходный стейт; SR_ID_INVALID, если исходник перехода - снимок позы прерванного перехода
+        /// во время перехода - исходный стейт; SR_ID_INVALID, если исходник перехода - снимок позы (прерывание, переход в себя) или его нет
         uint32_t currentState = SR_ID_INVALID;
 
         uint32_t transitionDestination = SR_ID_INVALID;
@@ -53,8 +53,12 @@ namespace SR_ANIMATIONS_NS {
         AnimationInterruptionSource interruptionSource = AnimationInterruptionSource::None;
         bool orderedInterruption = true;
 
-        /// поза перехода прошлого обновления: при прерывании становится исходником нового перехода
-        AnimationPose blendedPose;
+        /// поза, записанная последним Evaluate в кадре lastPoseFrame; SR_UINT64_MAX - позы нет
+        AnimationPose lastPose;
+        uint64_t lastPoseFrame = SR_UINT64_MAX;
+        uint64_t updateFrame = SR_UINT64_MAX;
+        /// снимок lastPose в начале перехода, из которого смешивается переход при isSourceSnapshot
+        AnimationPose sourcePose;
         bool isSourceSnapshot = false;
 
         uint32_t anyStateIndex = SR_ID_INVALID;
@@ -96,8 +100,9 @@ namespace SR_ANIMATIONS_NS {
         /// Переходы, время стейтов и перехода; поза не пишется. Параметры и сбор событий берутся из
         /// context.pParameters и context.pStateEvents
         void Update(UpdateContext& context, AnimationStateMachineRuntime& runtime) const;
-        /// Записывает позу в context.pPose по состоянию после Update этого же context.frame
-        void Evaluate(UpdateContext& context, AnimationStateMachineRuntime& runtime) const;
+        /// Записывает позу в context.pPose по состоянию после Update этого же context.frame.
+        /// false - позы нет: нет текущего стейта или все участвующие стейты ещё грузятся
+        bool Evaluate(UpdateContext& context, AnimationStateMachineRuntime& runtime) const;
         void Prepare(const UpdateContext& context) const;
 
         /// Мгновенно переводит машину в стейт (ищется и во вложенных машинах) с нормализованного времени
@@ -165,6 +170,15 @@ namespace SR_ANIMATIONS_NS {
         void AdvanceTransition(UpdateContext& context, AnimationStateMachineRuntime& runtime) const;
         SR_NODISCARD float_t GetTransitionProgress(const AnimationStateMachineRuntime& runtime) const;
         void UpdateState(UpdateContext& context, AnimationStateMachineRuntime& runtime, uint32_t stateIndex) const;
+        /// true - стейт записал свою позу в context.pPose
+        SR_NODISCARD bool EvaluateState(UpdateContext& context, AnimationStateMachineRuntime& runtime, uint32_t stateIndex) const;
+        SR_NODISCARD bool IsStateReady(const AnimationStateMachineRuntime& runtime, uint32_t stateIndex) const;
+        /// Копирует lastPose в sourcePose, если она записана в прошлом или этом обновлении
+        SR_NODISCARD bool TakeSnapshot(AnimationStateMachineRuntime& runtime) const;
+        /// Выход из стейта; активные стейты его вложенной машины выходят раньше, и она начнёт заново
+        void ExitState(AnimationStateMachineRuntime& runtime, uint32_t stateIndex, SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents) const;
+        void ExitNestedStates(AnimationStateMachineRuntime& runtime, uint32_t stateIndex, SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents) const;
+        void ExitActiveStates(AnimationStateMachineRuntime& runtime, SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents) const;
         void PushEvent(SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents, AnimationStateEventType type, uint32_t stateIndex) const;
 
     private:
@@ -186,10 +200,13 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD float_t GetDuration() const noexcept override;
         SR_NODISCARD float_t GetTime() const noexcept override;
         SR_NODISCARD bool IsReady() const noexcept override;
+        SR_NODISCARD bool HasPose() const noexcept override { return hasPose; }
 
     public:
         const AnimationStateMachine* pMachine = nullptr;
         AnimationStateMachineRuntime::Ptr machine;
+        uint64_t lastFrame = SR_UINT64_MAX;
+        bool hasPose = false;
 
     };
 
@@ -209,6 +226,7 @@ namespace SR_ANIMATIONS_NS {
         void Update(UpdateContext& context, AnimationStateRuntime& runtime) const override;
         void Prepare(const UpdateContext& context) const override;
         SR_NODISCARD bool CanExit(const AnimationStateRuntime& runtime) const noexcept override;
+        SR_NODISCARD bool IsExitGated() const noexcept override { return true; }
 
         SR_NODISCARD const AnimationStateMachine::Ptr& GetSubMachine() const noexcept { return m_subMachine; }
         SR_NODISCARD AnimationStateMachine* GetSubMachineMutable() noexcept { return m_subMachine.Get(); }

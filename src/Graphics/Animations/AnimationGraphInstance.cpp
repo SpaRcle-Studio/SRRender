@@ -124,9 +124,12 @@ namespace SR_ANIMATIONS_NS {
             return;
         }
 
-        if (m_animatedBones.size() != bonesCount) {
+        /// маску заполняют привязки клипов, а они перекомпилируются при смене иерархии
+        const uint64_t hierarchyId = context.pSkeleton->GetBoneHierarchy().GetId();
+        if (m_animatedBones.size() != bonesCount || m_animatedBonesHierarchyId != hierarchyId) {
             m_animatedBones.resize(bonesCount);
             memset(m_animatedBones.data(), AnimationPoseComponent::None, bonesCount * sizeof(uint8_t));
+            m_animatedBonesHierarchyId = hierarchyId;
         }
 
         m_pose.CopyFrom(referencePose);

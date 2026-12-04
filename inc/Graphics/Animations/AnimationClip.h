@@ -56,9 +56,10 @@ namespace SR_ANIMATIONS_NS {
         /// Каналы загружаются при первом обращении и после изменения настроек источника.
         /// nullptr, пока FBX источника грузится или каналы бейкаются под чужой rig в фоне. Вызывать из игрового потока
         SR_NODISCARD const Channels* GetChannels(const SkeletonRig* pTargetRig) const;
-        SR_NODISCARD float_t GetDuration() const;
         /// Меняется при перезагрузке каналов и сбросе ретаргета: построенные по каналам привязки к костям устаревают
         SR_NODISCARD uint64_t GetRevision() const noexcept { return m_revision; }
+        /// true один раз на ревизию и набор каналов: ошибки привязки каналов к костям пишутся в лог однократно для всех экземпляров
+        SR_NODISCARD bool TryMarkBindingReported(const Channels& channels) const noexcept;
 
         SR_NODISCARD SR_UTILS_NS::StringAtom GetClipName() const noexcept { return m_clipName; }
         SR_NODISCARD AnimationLoopMode GetLoopMode() const noexcept { return m_loopMode; }
@@ -78,16 +79,27 @@ namespace SR_ANIMATIONS_NS {
                 : sourceRig(pSourceRig)
                 , targetRig(pTargetRig)
                 , context(sourceChannels, *pSourceRig, *pTargetRig)
-            { }
+            {
+                context.pCancelled = &isCancelled;
+            }
 
             /// удерживают rig, на которые ссылается context
             SR_UTILS_NS::ResourceRef<SkeletonRig> sourceRig;
             SR_UTILS_NS::ResourceRef<SkeletonRig> targetRig;
+            /// копия профиля клипа: фоновая задача меняет состояние IK-коррекции, а инспектор правит оригинал
             RetargetProfileEmbedded profile;
             RetargetAnimationContext context;
             uint64_t taskId = 0;
             std::atomic<bool> isDone = false;
+            std::atomic<bool> isCancelled = false;
             bool isSuccess = false;
+        };
+
+        struct RigSubscriptions {
+            SR_UTILS_NS::Subscription rigReloadBegin;
+            SR_UTILS_NS::Subscription rigReloadDone;
+            SR_UTILS_NS::Subscription skeletonReloadBegin;
+            SR_UTILS_NS::Subscription skeletonReloadDone;
         };
 
     private:
@@ -99,8 +111,10 @@ namespace SR_ANIMATIONS_NS {
 
         void StartRetargetBake(SR_UTILS_NS::StringAtom targetRigName, const SR_HTYPES_NS::Ref<SkeletonRig>& pSourceRig, const SkeletonRig& targetRig) const;
         void FinishRetargetBake(SR_UTILS_NS::StringAtom targetRigName, RetargetBake& bake) const;
-        /// Дожидается фоновых бейков: они читают каналы источника
+        /// Прерывает фоновые бейки и дожидается их: они читают каналы источника, rig и их скелеты
         void CancelRetargetBakes() const;
+        /// До перезагрузки rig или его скелета бейки прерываются, после - кэш ретаргета сбрасывается
+        void SubscribeRigReload(SkeletonRig& rig);
 
         SR_NODISCARD bool LoadChannels(SR_HTYPES_NS::RawMesh* pRawMesh, SR_UTILS_NS::StringAtom name);
 
@@ -138,13 +152,15 @@ namespace SR_ANIMATIONS_NS {
         mutable SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, AnimationData> m_retargetCache;
         mutable SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, SR_UTILS_NS::RawPointerHolder<RetargetBake>> m_retargetBakes;
 
-        float_t m_duration = 0.f;
         uint64_t m_revision = 0;
+        mutable uint64_t m_reportedBindingRevision = SR_UINT64_MAX;
+        mutable const Channels* m_pReportedBindingChannels = nullptr;
         bool m_isDirty = true;
         bool m_isSourceLoading = false;
 
         SR_UTILS_NS::ResourceRef<SR_HTYPES_NS::RawMesh> m_rawMesh;
-        SR_UTILS_NS::Vector<SR_UTILS_NS::Subscription> m_rigReloadSubscriptions;
+        /// по id rig
+        SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, RigSubscriptions> m_rigReloadSubscriptions;
         SR_UTILS_NS::Subscription m_clipReloadSubscription;
         SR_UTILS_NS::Subscription m_skeletonReloadSubscription;
 

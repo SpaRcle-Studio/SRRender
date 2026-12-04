@@ -35,6 +35,10 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD virtual float_t GetTime() const noexcept { return 0.f; }
         /// false, пока данные стейта грузятся: он стоит в начале, и exit time его переходов не наступает
         SR_NODISCARD virtual bool IsReady() const noexcept { return true; }
+        /// Последний Update с позой записал позу стейта
+        SR_NODISCARD virtual bool HasPose() const noexcept { return IsReady(); }
+        /// false - прогресс останавливается на 1, и exit time наступает по достижении min(exitTime, 1)
+        SR_NODISCARD virtual bool IsLooping() const noexcept { return true; }
 
     };
 
@@ -78,6 +82,8 @@ namespace SR_ANIMATIONS_NS {
         virtual void Prepare(const UpdateContext& context) const { }
         /// Собственные переходы стейта проверяются только когда он разрешает выход (вложенная машина - по достижении Exit)
         SR_NODISCARD virtual bool CanExit(const AnimationStateRuntime& runtime) const noexcept { return true; }
+        /// Собственные переходы ждут только CanExit, их exit time не проверяется
+        SR_NODISCARD virtual bool IsExitGated() const noexcept { return false; }
         /// Стейт не проигрывает позу и не участвует в событиях входа и выхода (Entry, Any State, Exit)
         SR_NODISCARD virtual bool IsService() const noexcept { return false; }
 
@@ -133,6 +139,8 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD float_t GetDuration() const noexcept override { return duration; }
         SR_NODISCARD float_t GetTime() const noexcept override { return time; }
         SR_NODISCARD bool IsReady() const noexcept override { return !isWaiting; }
+        SR_NODISCARD bool HasPose() const noexcept override { return !isWaiting && !isFailed; }
+        SR_NODISCARD bool IsLooping() const noexcept override { return isLooping; }
 
     public:
         /// индекс кости в позе для каждого канала клипа, SR_UINT16_MAX - кость не найдена
@@ -147,9 +155,15 @@ namespace SR_ANIMATIONS_NS {
         uint64_t lastFrame = SR_UINT64_MAX;
         uint64_t compiledSlotRevision = SR_UINT64_MAX;
         uint64_t compiledClipRevision = SR_UINT64_MAX;
+        /// id AnimationBoneHierarchy скелета и rig, под которые построены channelBones: пересборка скелета меняет индексы костей
+        uint64_t compiledHierarchyId = SR_UINT64_MAX;
+        const SkeletonRig* pCompiledRig = nullptr;
         bool compiled = false;
+        /// каналы готовы, но привязать их нельзя (каналов нет или нет скелета): стейт не проиграет клип
+        bool isFailed = false;
         /// до первого обновления неизвестно, готовы ли данные: переходы проверяются раньше, чем стейт обновится
         bool isWaiting = true;
+        bool isLooping = true;
 
     };
 
