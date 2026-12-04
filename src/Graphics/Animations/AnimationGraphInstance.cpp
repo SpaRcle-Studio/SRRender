@@ -18,6 +18,25 @@ namespace SR_ANIMATIONS_NS {
         m_parameters.Reset();
     }
 
+    void AnimationGraphInstance::PrepareStates(const UpdateContext& context) const {
+        SR_TRACY_ZONE;
+
+        for (auto&& pNode : m_graph->GetNodes()) {
+            if (!pNode || pNode->GetMeta() != AnimationGraphNodeStateMachine::GetMetaStatic()) {
+                continue;
+            }
+
+            if (auto&& pMachine = pNode.StaticCast<AnimationGraphNodeStateMachine>()->GetMachine()) {
+                pMachine->Prepare(context);
+            }
+        }
+    }
+
+    void AnimationGraphInstance::SetGraph(const AnimationGraph::Ptr& pGraph) {
+        m_graph = pGraph;
+        Rebuild();
+    }
+
     bool AnimationGraphInstance::IsActual() const noexcept {
         return m_graph && m_revision == m_graph->GetRevision();
     }
@@ -27,6 +46,7 @@ namespace SR_ANIMATIONS_NS {
 
         m_stateMachines.clear();
         m_animatedBones.clear();
+        m_isPrepared = false;
 
         if (!m_graph) {
             return;
@@ -66,6 +86,11 @@ namespace SR_ANIMATIONS_NS {
 
         if (!IsActual()) {
             Rebuild();
+        }
+
+        if (!m_isPrepared) {
+            PrepareStates(context);
+            m_isPrepared = true;
         }
 
         auto&& pFinal = m_graph->GetFinal();

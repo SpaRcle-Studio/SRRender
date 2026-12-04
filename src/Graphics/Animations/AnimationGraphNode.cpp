@@ -152,14 +152,14 @@ namespace SR_ANIMATIONS_NS {
         return true;
     }
 
-    bool AnimationGraphNodeStateMachine::SetSimpleClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip) {
+    void AnimationGraphNodeStateMachine::SetSimpleClip(const SR_UTILS_NS::AssetSlot& clip) {
         SR_TRACY_ZONE;
 
         if (!m_stateMachine) {
             SetStateMachine(new AnimationStateMachine());
         }
 
-        return m_stateMachine->SetSimpleClip(pClip);
+        m_stateMachine->SetSimpleClip(clip);
     }
 
     AnimationGraphNodeStateMachine::~AnimationGraphNodeStateMachine() = default;

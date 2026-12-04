@@ -17,10 +17,28 @@
 #include <Codegen/AnimationClip.generated.hpp>
 
 namespace SR_ANIMATIONS_NS {
-    AnimationClip::AnimationClip() = default;
-    AnimationClip::~AnimationClip() = default;
+    AnimationClipData::AnimationClipData() = default;
 
-    bool AnimationClip::LoadChannels(SR_HTYPES_NS::RawMesh* pRawMesh, SR_UTILS_NS::StringAtom name) {
+    AnimationClipData::~AnimationClipData() {
+        UnloadClip();
+    }
+
+    void AnimationClipData::OnPostLoad() {
+        Super::OnPostLoad();
+        MarkDirty();
+    }
+
+    void AnimationClipData::MarkDirty() {
+        m_isDirty = true;
+    }
+
+    void AnimationClipData::Preload() const {
+        if (m_isDirty) {
+            const_cast<AnimationClipData*>(this)->LoadClip();
+        }
+    }
+
+    bool AnimationClipData::LoadChannels(SR_HTYPES_NS::RawMesh* pRawMesh, SR_UTILS_NS::StringAtom name) {
         SR_TRACY_ZONE;
     #ifdef SR_UTILS_ASSIMP
         const aiAnimation* pAnimation = nullptr;
@@ -66,7 +84,7 @@ namespace SR_ANIMATIONS_NS {
         auto&& pRig = m_rig.GetResource();
         context.pSkeleton = GetSkeleton();
         if (!context.pSkeleton) {
-            SR_ERROR("AnimationClip::LoadChannels() : failed to get skeleton for animation \"{}\"", name);
+            SR_ERROR("AnimationClipData::LoadChannels() : failed to get skeleton for animation \"{}\"", name);
         }
         context.meshId = pRig ? pRig->GetSkeleton().GetMeshId() : m_skeleton.GetMeshId();
 
@@ -75,7 +93,7 @@ namespace SR_ANIMATIONS_NS {
         SR_UTILS_NS::ForEach<SR_UTILS_NS::ExecutionPolicy::ParUnSeq>(pChannelsBegin, pChannelsEnd, [&](aiNodeAnim* const& pChannel) {
             const auto channelIndex = &pChannel - pChannelsBegin;
             if (pChannel->mNodeName.length == 0) {
-                SR_LOG("AnimationClip::LoadChannels() : channel name is empty! Animation name: {}, Channel index: {}", name, channelIndex);
+                SR_LOG("AnimationClipData::LoadChannels() : channel name is empty! Animation name: {}, Channel index: {}", name, channelIndex);
                 return;
             }
             AnimationChannel::Load(pChannel, slots[channelIndex], context);
@@ -93,34 +111,156 @@ namespace SR_ANIMATIONS_NS {
     #endif
     }
 
-    bool AnimationClip::Unload() {
+    void AnimationClipData::UnloadClip() {
+        CancelRetargetBakes();
+
         m_skeletonReloadSubscription.Reset();
         m_clipReloadSubscription.Reset();
         m_rigReloadSubscriptions.clear();
         m_data.channels.clear();
         m_data.pKeysPool.Reset();
         m_retargetCache.clear();
-
+        m_rawMesh = SR_UTILS_NS::ResourceRef<SR_HTYPES_NS::RawMesh>();
         m_duration = 0.f;
-
-        return Super::Unload();
     }
 
-    void AnimationClip::DoLoadClip() {
+    void AnimationClipData::ResetRetargetCache() {
+        CancelRetargetBakes();
+        m_retargetCache.clear();
+        ++m_revision;
+    }
+
+    void AnimationClipData::CancelRetargetBakes() const {
+        if (m_retargetBakes.empty()) {
+            return;
+        }
+
         SR_TRACY_ZONE;
 
+        for (auto&& [name, pBake] : m_retargetBakes) {
+            if (!pBake->isDone.load(std::memory_order_acquire)) {
+                SR_UTILS_NS::TaskManager::Instance().Wait(pBake->taskId);
+            }
+            RetargetAnimationSystem::Instance().Release(pBake->context);
+        }
+
+        m_retargetBakes.clear();
+    }
+
+    void AnimationClipData::StartRetargetBake(SR_UTILS_NS::StringAtom targetRigName, const SR_HTYPES_NS::Ref<SkeletonRig>& pSourceRig, const SkeletonRig& targetRig) const {
+        SR_TRACY_ZONE;
+
+        auto&& pTargetRig = SR_HTYPES_NS::Ref<SkeletonRig>(const_cast<SkeletonRig*>(&targetRig));
+        auto&& pBake = new RetargetBake(m_data.channels, pSourceRig, pTargetRig);
+
+        const SR_UTILS_NS::StringAtom sourceRigName = pSourceRig->GetResourceId();
+        for (auto&& profile : m_retargetProfiles) {
+            if (profile.targetRig.GetId() != targetRigName) {
+                continue;
+            }
+            if (profile.sourceRig.GetId() != sourceRigName && profile.sourceRig.IsValid()) {
+                continue;
+            }
+            pBake->profile = profile;
+            break;
+        }
+
+        if (!pBake->profile.algorithm) {
+            pBake->profile = RetargetProfileEmbedded::CreateDefault();
+            pBake->profile.sourceRig = pSourceRig->GetResourcePath();
+            pBake->profile.targetRig = targetRig.GetResourcePath();
+        }
+
+        pBake->context.pProfile = &pBake->profile;
+
+        if (!RetargetAnimationSystem::Instance().Prepare(pBake->context)) {
+            SR_ERROR("AnimationClipData::StartRetargetBake() : failed to prepare retarget of animation \"{}\" ({}) to rig \"{}\"", m_clipName, m_clipPath, targetRigName);
+            RetargetAnimationSystem::Instance().Release(pBake->context);
+            delete pBake;
+            m_retargetCache.emplace(targetRigName, AnimationData());
+            return;
+        }
+
+        /// задача держит сырой указатель: CancelRetargetBakes дожидается её до удаления бейка
+        pBake->taskId = SR_UTILS_NS::TaskManager::Instance().ExecuteAsync([pBake](auto&&) {
+            pBake->isSuccess = RetargetAnimationSystem::Instance().Bake(pBake->context);
+            pBake->isDone.store(true, std::memory_order_release);
+        }, SR_UTILS_NS::TaskPriority::Normal);
+
+        SR_UTILS_NS::TaskManager::Instance().SetDescription(pBake->taskId, m_clipName.ToStringView());
+
+        m_retargetBakes.emplace(targetRigName, SR_UTILS_NS::RawPointerHolder<RetargetBake>(pBake));
+    }
+
+    void AnimationClipData::FinishRetargetBake(SR_UTILS_NS::StringAtom targetRigName, RetargetBake& bake) const {
+        SR_TRACY_ZONE;
+
+        RetargetAnimationSystem::Instance().Release(bake.context);
+
+        if (!bake.isSuccess) {
+            SR_ERROR("AnimationClipData::FinishRetargetBake() : failed to retarget animation \"{}\" ({}) from rig \"{}\" to rig \"{}\"", m_clipName, m_clipPath, bake.sourceRig.GetId(), targetRigName);
+            m_retargetCache.emplace(targetRigName, AnimationData());
+            return;
+        }
+
+        SR_LOG("AnimationClipData::FinishRetargetBake() : retargeted animation \"{}\" ({}) from rig \"{}\" to rig \"{}\"", m_clipName, m_clipPath, bake.sourceRig.GetId(), targetRigName);
+
+        AnimationData data;
+        data.channels = std::move(bake.context.targetChannels);
+        data.pKeysPool = std::move(bake.context.pKeysPool);
+        m_retargetCache.emplace(targetRigName, std::move(data));
+    }
+
+    void AnimationClipData::LoadClip() {
+        SR_TRACY_ZONE;
+
+        UnloadClip();
+        m_isDirty = false;
+        ++m_revision;
+
+        if (m_clipPath.empty()) {
+            return;
+        }
+
+        SR_HTYPES_NS::RawMeshParams params;
+        params.animation = true;
+
+        m_rawMesh = CoreResLoader::Load<SR_HTYPES_NS::RawMesh>(m_clipPath, &params);
+        if (!m_rawMesh) {
+            SR_ERROR("AnimationClipData::LoadClip() : failed to load raw mesh from path: {}", m_clipPath);
+            return;
+        }
+
+        if (m_rig.IsValid()) {
+            auto&& pRig = m_rig.GetResource();
+            m_rigReloadSubscriptions.emplace_back(pRig->Subscribe(SR_UTILS_NS::IResource::RELOAD_DONE_EVENT, [this](auto&&) {
+                ResetRetargetCache();
+            }));
+        }
+
+        for (auto&& profile : m_retargetProfiles) {
+            if (profile.targetRig.IsValid()) {
+                auto&& pTargetRig = profile.targetRig.GetResource();
+                m_rigReloadSubscriptions.emplace_back(pTargetRig->Subscribe(SR_UTILS_NS::IResource::RELOAD_DONE_EVENT, [this](auto&&) {
+                    ResetRetargetCache();
+                }));
+            }
+        }
+
         auto&& pRawMesh = m_rawMesh.GetResource();
-        if (!pRawMesh->CanBeUsed()) {
+        auto&& pSkeleton = GetSkeleton();
+
+        m_clipReloadSubscription = pRawMesh->Subscribe(SR_UTILS_NS::IResource::RELOAD_DONE_EVENT, [this](auto&&) {
+            MarkDirty();
+        });
+
+        m_skeletonReloadSubscription = pSkeleton ? pSkeleton->Subscribe(SR_UTILS_NS::IResource::RELOAD_DONE_EVENT, [this](auto&&) {
+            MarkDirty();
+        }) : SR_UTILS_NS::Subscription();
+
+        if (!pRawMesh->CanBeUsed() || !pSkeleton || !pSkeleton->CanBeUsed()) {
             return;
         }
-
-        if (auto&& pSkeleton = GetSkeleton(); !pSkeleton || !pSkeleton->CanBeUsed()) {
-            return;
-        }
-
-        m_data.channels.clear();
-        m_retargetCache.clear();
-        m_duration = 0.f;
 
         if (!LoadChannels(pRawMesh.Get(), m_clipName)) {
             SR_UTILS_NS::String animations;
@@ -133,7 +273,7 @@ namespace SR_ANIMATIONS_NS {
                 }
             }
         #endif
-            SR_ERROR("AnimationClip::Load() : wrong animation name \"{}\"!\n\tTotal animations: {}", m_clipName, animations);
+            SR_ERROR("AnimationClipData::LoadClip() : wrong animation name \"{}\"!\n\tTotal animations: {}", m_clipName, animations);
             return;
         }
 
@@ -144,60 +284,7 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    void AnimationClip::OnAssetLoaded() {
-        SR_TRACY_ZONE;
-
-        if (m_clipPath.empty()) {
-            return;
-        }
-
-        SR_HTYPES_NS::RawMeshParams params;
-        params.animation = true;
-
-        m_rawMesh = CoreResLoader::Load<SR_HTYPES_NS::RawMesh>(m_clipPath, &params);
-        if (!m_rawMesh) {
-            SR_ERROR("AnimationClip::Load() : failed to load raw mesh from path: {}", m_clipPath);
-            return;
-        }
-
-        m_rigReloadSubscriptions.clear();
-        if (m_rig.IsValid()) {
-            auto&& pRig = m_rig.GetResource();
-            m_rigReloadSubscriptions.emplace_back(pRig->Subscribe(RELOAD_DONE_EVENT, [this](auto&&) {
-                m_retargetCache.clear();
-            }));
-        }
-
-        for (auto&& profile : m_retargetProfiles) {
-            if (profile.targetRig.IsValid()) {
-                auto&& pTargetRig = profile.targetRig.GetResource();
-                m_rigReloadSubscriptions.emplace_back(pTargetRig->Subscribe(RELOAD_DONE_EVENT, [this](auto&&) {
-                    m_retargetCache.clear();
-                }));
-            }
-        }
-
-        auto&& pRawMesh = m_rawMesh.GetResource();
-        auto&& pSkeleton = GetSkeleton();
-
-        m_clipReloadSubscription = pRawMesh->Subscribe(RELOAD_DONE_EVENT, [this](auto&&) {
-            DoLoadClip();
-        });
-
-        m_skeletonReloadSubscription = pSkeleton ? pSkeleton->Subscribe(RELOAD_DONE_EVENT, [this](auto&&) {
-            DoLoadClip();
-        }) : SR_UTILS_NS::Subscription();
-
-        DoLoadClip();
-
-        Super::OnAssetLoaded();
-    }
-
-    SR_UTILS_NS::StringAtom AnimationClip::GetClipName() const noexcept {
-        return m_clipName;
-    }
-
-    void AnimationClip::PostProcess() {
+    void AnimationClipData::PostProcess() {
         SR_TRACY_ZONE;
 
         if (m_startTime) {
@@ -206,7 +293,6 @@ namespace SR_ANIMATIONS_NS {
                     key.time -= m_startTime.value();
                 }
             }
-            m_duration -= m_startTime.value();
             m_data.channels.erase_if([&](const AnimationChannel& channel) {
                 return !channel.GetKeys().empty() && channel.GetKeys().back().time < 0.f;
             });
@@ -232,58 +318,72 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    const AnimationClip::Channels& AnimationClip::GetChannels(const SkeletonRig* pTargetRig) const {
+    float_t AnimationClipData::GetDuration() const {
+        Preload();
+        return m_duration;
+    }
+
+    const AnimationClipData::Channels* AnimationClipData::GetChannels(const SkeletonRig* pTargetRig) const {
         SR_TRACY_ZONE;
+
+        Preload();
 
         auto&& pSourceRig = m_rig.GetResource();
         if (!pTargetRig || !pSourceRig) {
-            return m_data.channels;
+            return &m_data.channels;
         }
 
-        const SR_UTILS_NS::StringAtom sourceRigName = pSourceRig->GetResourceId();
         const SR_UTILS_NS::StringAtom targetRigName = pTargetRig->GetResourceId();
-
-        if (sourceRigName == targetRigName) {
-            return m_data.channels;
+        if (pSourceRig->GetResourceId() == targetRigName) {
+            return &m_data.channels;
         }
 
         if (auto&& pIt = m_retargetCache.find(targetRigName); pIt != m_retargetCache.end()) {
-            if (!pIt->second.pKeysPool) {
-                return m_data.channels;
-            }
-            return pIt->second.channels;
+            /// неудачный бейк: каналы источника
+            return pIt->second.pKeysPool ? &pIt->second.channels : &m_data.channels;
         }
 
-        RetargetAnimationContext context(m_data.channels, *pSourceRig, *pTargetRig);
+        if (auto&& pIt = m_retargetBakes.find(targetRigName); pIt != m_retargetBakes.end()) {
+            if (!pIt->second->isDone.load(std::memory_order_acquire)) {
+                return nullptr;
+            }
 
-        for (auto&& profile : m_retargetProfiles) {
-            if (profile.targetRig.GetId() != targetRigName) {
-                continue;
-            }
-            if (profile.sourceRig.GetId() != sourceRigName && profile.sourceRig.IsValid()) {
-                continue;
-            }
-            context.pProfile = &profile;
-            break;
+            FinishRetargetBake(targetRigName, *pIt->second);
+            m_retargetBakes.erase(pIt);
+
+            return GetChannels(pTargetRig);
         }
 
-        if (RetargetAnimationSystem::Instance().Retarget(context)) {
-            SR_LOG("AnimationClip::GetChannels() : retargeted animation \"{}\" from rig \"{}\" to rig \"{}\"", GetResourceId(), sourceRigName, targetRigName);
-            AnimationData& data = m_retargetCache[targetRigName];
-            data.channels = std::move(context.targetChannels);
-            data.pKeysPool = std::move(context.pKeysPool);
-            return m_retargetCache[targetRigName].channels;
+        if (m_data.channels.empty()) {
+            return &m_data.channels;
         }
 
-        SR_ERROR("AnimationClip::GetChannels() : failed to retarget animation \"{}\" from rig \"{}\" to rig \"{}\"", GetResourceId(), sourceRigName, targetRigName);
+        StartRetargetBake(targetRigName, pSourceRig, *pTargetRig);
 
-        m_retargetCache.emplace(targetRigName, AnimationData());
-        return m_data.channels;
+        return m_retargetCache.count(targetRigName) ? GetChannels(pTargetRig) : nullptr;
     }
 
-    SR_HTYPES_NS::RawMesh* AnimationClip::GetSkeleton() const {
+    SR_HTYPES_NS::RawMesh* AnimationClipData::GetSkeleton() const {
         auto&& pRig = m_rig.GetResource();
         auto&& pSkeleton = pRig ? pRig->GetSkeleton().GetRawMesh() : m_skeleton.GetRawMesh();
         return const_cast<SR_HTYPES_NS::RawMesh*>(pSkeleton.Get());
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    void AnimationClip::OnAssetLoaded() {
+        SR_TRACY_ZONE;
+
+        if (!GetClip()) {
+            SetData(SR_UTILS_NS::AssetData::Ptr(new AnimationClipData()));
+        }
+
+        GetClip()->Preload();
+
+        Super::OnAssetLoaded();
+    }
+
+    AnimationClipData* AnimationClip::GetClip() const {
+        return dynamic_cast<AnimationClipData*>(const_cast<SR_UTILS_NS::AssetData*>(GetData().Get()));
     }
 }

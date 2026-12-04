@@ -8,7 +8,6 @@
 #include <Graphics/Animations/AnimationState.h>
 
 namespace SR_ANIMATIONS_NS {
-    class AnimationClip;
     class AnimationGraph;
 
     /// Состояние стейт-машины в экземпляре графа. Массивы states и transitions выровнены по индексам
@@ -53,10 +52,11 @@ namespace SR_ANIMATIONS_NS {
 
         SR_NODISCARD AnimationStateMachineRuntime::Ptr CreateRuntime(IAnimationDataSet* pParentParameters) const;
         void Update(UpdateContext& context, AnimationStateMachineRuntime& runtime) const;
+        void Prepare(const UpdateContext& context) const;
         void FastForwardState(uint32_t stateIndex, AnimationStateMachineRuntime& runtime) const;
         SR_NODISCARD bool IsStateActive(SR_UTILS_NS::StringAtom name, const AnimationStateMachineRuntime& runtime) const;
 
-        bool SetSimpleClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip);
+        void SetSimpleClip(const SR_UTILS_NS::AssetSlot& clip);
 
         void AddTransition(AnimationState* pFrom, AnimationState* pTo);
 

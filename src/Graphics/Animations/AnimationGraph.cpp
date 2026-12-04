@@ -19,7 +19,6 @@ namespace SR_ANIMATIONS_NS {
 
     AnimationGraph::~AnimationGraph() {
         m_nodes.clear();
-        SetAsset(nullptr);
     }
 
     uint64_t AnimationGraph::GetNodeIndex(const AnimationGraphNode* pNode) const {
@@ -53,16 +52,6 @@ namespace SR_ANIMATIONS_NS {
         SRHaltOnce("Out of range!");
 
         return nullptr;
-    }
-
-    void AnimationGraph::SetAsset(AnimationGraphAsset* pAsset) {
-        if (m_pAsset) {
-            m_pAsset->RemoveUsePoint();
-        }
-        m_pAsset = pAsset;
-        if (m_pAsset) {
-            m_pAsset->AddUsePoint();
-        }
     }
 
     void AnimationGraph::OnPostLoad() {
@@ -100,7 +89,7 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    void AnimationGraph::SetSimpleClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip) {
+    void AnimationGraph::SetSimpleClip(const SR_UTILS_NS::AssetSlot& clip) {
         SR_TRACY_ZONE;
 
         if (m_nodes.empty()) {
@@ -120,7 +109,7 @@ namespace SR_ANIMATIONS_NS {
         m_nodes[0]->SetGraph(this);
         m_nodes[1]->SetGraph(this);
 
-        m_nodes[1].StaticCast<AnimationGraphNodeStateMachine>()->SetSimpleClip(pClip);
+        m_nodes[1].StaticCast<AnimationGraphNodeStateMachine>()->SetSimpleClip(clip);
 
         m_nodes[0]->ClearInputPins();
         m_nodes[0]->ClearOutputPins();
@@ -139,16 +128,7 @@ namespace SR_ANIMATIONS_NS {
         for (auto&& pNode : cloneGraph.m_nodes) {
             pNode->SetGraph(&cloneGraph);
         }
-        cloneGraph.SetAsset(m_pAsset);
         cloneGraph.IncrementRevision();
-    }
-
-    const SR_UTILS_NS::Path& AnimationGraph::GetPath() const noexcept {
-        if (auto&& pAsset = GetAsset()) {
-            return pAsset->GetResourcePath();
-        }
-        static const SR_UTILS_NS::Path emptyPath;
-        return emptyPath;
     }
 
     bool AnimationGraph::RemoveNode(uint64_t index) {
@@ -195,37 +175,15 @@ namespace SR_ANIMATIONS_NS {
         return !nodesToRemove.empty();
     }
 
-    const AnimationGraph& AnimationGraphAsset::GetData() const noexcept {
-        return *GetDataPtr();
-    }
-
-    AnimationGraph& AnimationGraphAsset::GetDataMutable() const noexcept {
-        return *GetDataPtr();
-    }
-
-    const AnimationGraph::Ptr& AnimationGraphAsset::GetDataPtr() const noexcept {
-        if (!m_data) {
-            m_data = new AnimationGraph();
-        }
-        m_data->SetOwnerAsset(const_cast<AnimationGraphAsset*>(this));
-        return m_data;
-    }
-
-    AnimationGraphAsset::AnimationGraphAsset() {
-        m_data = new AnimationGraph();
-        m_data->SetOwnerAsset(this);
-    }
-
     void AnimationGraphAsset::OnAssetLoaded() {
         Super::OnAssetLoaded();
-        if (m_data) {
-            m_data->SetOwnerAsset(this);
+
+        if (!GetGraph()) {
+            SetData(SR_UTILS_NS::AssetData::Ptr(new AnimationGraph()));
         }
     }
 
-    AnimationGraphAsset::~AnimationGraphAsset() {
-        if (m_data) {
-            m_data->SetOwnerAsset(nullptr);
-        }
+    AnimationGraph* AnimationGraphAsset::GetGraph() const {
+        return dynamic_cast<AnimationGraph*>(const_cast<SR_UTILS_NS::AssetData*>(GetData().Get()));
     }
 }

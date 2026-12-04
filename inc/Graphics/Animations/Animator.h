@@ -26,6 +26,7 @@ namespace SR_ANIMATIONS_NS {
         SR_CLASS()
         using Super = SR_UTILS_NS::Component;
     public:
+        Animator();
         ~Animator() override;
 
     public:
@@ -65,10 +66,15 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD SR_UTILS_NS::Path GetGraphPath() const noexcept;
         SR_NODISCARD AnimationGraph* GetGraph() const noexcept;
         SR_NODISCARD AnimationGraphInstance* GetGraphInstance() const noexcept { return m_instance.Get(); }
+        SR_NODISCARD SR_UTILS_NS::AssetSlot& GetGraphSlot() noexcept { return m_animationGraph; }
         SR_NODISCARD SR_HTYPES_NS::Ref<Skeleton> GetSkeleton() noexcept;
+        SR_NODISCARD bool CanInspectGraph() const noexcept;
 
-        /// @method @editorButton @condition(This.m_graph && !This.m_clip.IsValid())
+        /// @method @editorButton @condition(This.CanInspectGraph())
         void InspectGraph();
+
+        /// Применяет изменения источников графа и клипа: смену файла, режима, перезагрузку файла
+        void SyncSources();
 
     private:
         void UpdateInternal(float_t dt);
@@ -87,21 +93,17 @@ namespace SR_ANIMATIONS_NS {
         /// @property @group(Advanced) @tooltip(Вызываются после анимации и IK. Например Bone Dynamics)
         SR_UTILS_NS::Vector<SR_UTILS_NS::EntityRef<PosePostProcessor>> m_posePostProcessors;
 
+        /// @property @tooltip(Клип перекрывает граф: Animator проигрывает только его)
+        SR_UTILS_NS::AssetSlot m_animationClip;
         /// @property
-        SR_UTILS_NS::ResourceRef<AnimationClip> m_clip;
-        /// @virtualProperty(graph) @getter(GetGraphPath) @setter(SetGraph)
-        /// @customArgs(pick: enabled, filter name: Animator, relative: resources)
-        /// @customArg(filter value: animator)
-        /// @condition(!This.m_clip.IsValid())
-        SR_VIRTUAL_PROPERTY
+        SR_UTILS_NS::AssetSlot m_animationGraph;
 
         SR_UTILS_NS::Vector<bool> m_preparedIKSystems;
 
-        /// определение графа: данные ассета (общие) или собственный граф режима одного клипа
         SR_HTYPES_NS::Ref<AnimationGraph> m_graph;
-        AnimationGraphAsset::Ptr m_graphAsset;
         AnimationGraphInstance::Ptr m_instance;
-        SR_HTYPES_NS::Ref<AnimationClip> m_simpleClip;
+        uint64_t m_syncedRevision = SR_UINT64_MAX;
+        bool m_isSimpleClipGraph = false;
         uint64_t m_frame = 0;
 
     };

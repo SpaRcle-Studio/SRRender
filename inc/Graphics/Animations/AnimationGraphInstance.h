@@ -30,6 +30,8 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD const IAnimationDataSet& GetParameters() const noexcept { return *m_parameters; }
 
         SR_NODISCARD const AnimationGraph::Ptr& GetGraph() const noexcept { return m_graph; }
+        /// Стейты начинают с точки входа, значения параметров сохраняются
+        void SetGraph(const AnimationGraph::Ptr& pGraph);
 
         SR_NODISCARD AnimationStateMachineRuntime* GetStateMachineRuntime(uint64_t nodeIndex) const;
         /// nullptr, если рантайм ещё не пересоздан после изменения структуры графа
@@ -37,12 +39,15 @@ namespace SR_ANIMATIONS_NS {
 
     private:
         void Rebuild();
+        /// Стейты запускают фоновую подготовку (ретаргет) до того, как их начнут проигрывать
+        void PrepareStates(const UpdateContext& context) const;
         SR_NODISCARD bool IsActual() const noexcept;
 
     private:
         AnimationGraph::Ptr m_graph;
         uint64_t m_revision = SR_UINT64_MAX;
         bool m_isBuilt = false;
+        bool m_isPrepared = false;
 
         SR_HTYPES_NS::Ref<IAnimationDataSet> m_parameters;
         /// выровнен по нодам графа, nullptr у нод без стейт-машины

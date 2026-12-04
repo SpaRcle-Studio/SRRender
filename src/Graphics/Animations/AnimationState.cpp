@@ -81,13 +81,18 @@ namespace SR_ANIMATIONS_NS {
 
     /// ----------------------------------------------------------------------------------------------------------------
 
-    AnimationClipState::~AnimationClipState() {
-        SetClip(nullptr);
-    }
+    AnimationClipState::AnimationClipState()
+        : Super()
+        , m_clip(AnimationClip::GetClassStaticName(), AnimationClipData::GetClassStaticName())
+    { }
+
+    AnimationClipState::~AnimationClipState() = default;
 
     AnimationStateRuntime::Ptr AnimationClipState::CreateRuntime() const {
         auto&& pRuntime = new AnimationClipStateRuntime();
-        pRuntime->duration = m_clip ? m_clip->GetDuration() : 0.f;
+        if (auto&& pClip = m_clip.GetData<AnimationClipData>()) {
+            pRuntime->duration = pClip->GetDuration();
+        }
         return AnimationStateRuntime::Ptr(pRuntime);
     }
 
@@ -96,12 +101,30 @@ namespace SR_ANIMATIONS_NS {
 
         auto&& clipRuntime = static_cast<AnimationClipStateRuntime&>(runtime);
 
-        if (!Compile(context, clipRuntime)) {
+        auto&& pClip = m_clip.GetData<AnimationClipData>();
+        if (!pClip) {
             return;
         }
 
-        auto&& channels = m_clip->GetChannels(context.pRig);
+        auto&& pChannels = pClip->GetChannels(context.pRig);
+        if (!pChannels) {
+            return;
+        }
+
+        auto&& channels = *pChannels;
         const auto channelsCount = static_cast<uint32_t>(channels.size());
+
+        /// ревизии берутся после GetChannels: он перезагружает каналы и меняет ревизию данных
+        if (clipRuntime.compiledSlotRevision != m_clip.GetRevision() || clipRuntime.compiledClipRevision != pClip->GetRevision()) {
+            clipRuntime.compiled = false;
+        }
+
+        if (!Compile(context, clipRuntime, channels)) {
+            return;
+        }
+
+        clipRuntime.compiledSlotRevision = m_clip.GetRevision();
+        clipRuntime.compiledClipRevision = pClip->GetRevision();
 
         if (clipRuntime.channelBones.size() != channelsCount) SR_UNLIKELY_ATTRIBUTE {
             clipRuntime.compiled = false;
@@ -111,7 +134,7 @@ namespace SR_ANIMATIONS_NS {
         if (clipRuntime.lastFrame != context.frame) {
             clipRuntime.lastFrame = context.frame;
             clipRuntime.sampleTime = clipRuntime.time;
-            AdvanceTime(clipRuntime, context.dt);
+            AdvanceTime(clipRuntime, *pClip, context.dt);
         }
 
         auto&& pose = *context.pPose;
@@ -126,15 +149,15 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    void AnimationClipState::AdvanceTime(AnimationClipStateRuntime& runtime, float_t dt) const {
-        const float_t time = runtime.time + dt * m_clip->GetSpeed();
+    void AnimationClipState::AdvanceTime(AnimationClipStateRuntime& runtime, const AnimationClipData& clip, float_t dt) const {
+        const float_t time = runtime.time + dt * clip.GetSpeed();
 
         if (runtime.duration <= 0.f) {
             runtime.time = 0.f;
             return;
         }
 
-        if (m_clip->GetLoopMode() == AnimationLoopMode::Once) {
+        if (clip.GetLoopMode() == AnimationLoopMode::Once) {
             runtime.time = SR_CLAMP(time, 0.f, runtime.duration);
             return;
         }
@@ -145,45 +168,42 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    bool AnimationClipState::SetClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip) {
-        SR_TRACY_ZONE;
-
-        if (m_clip == pClip) {
-            return false;
+    void AnimationClipState::Prepare(const UpdateContext& context) const {
+        if (auto&& pClip = m_clip.GetData<AnimationClipData>()) {
+            SR_MAYBE_UNUSED auto&& pChannels = pClip->GetChannels(context.pRig);
         }
-
-        if (m_clip) {
-            m_clip->RemoveUsePoint();
-        }
-
-        if (pClip) {
-            pClip->AddUsePoint();
-        }
-
-        m_clip = pClip;
-        MarkMachineDirty();
-
-        return true;
     }
 
-    bool AnimationClipState::Compile(UpdateContext& context, AnimationClipStateRuntime& runtime) const {
+    void AnimationClipState::SetClip(const SR_UTILS_NS::AssetSlot& source) {
+        SR_TRACY_ZONE;
+
+        switch (source.GetMode()) {
+            case SR_UTILS_NS::AssetSlotMode::File:
+                m_clip.SetFile(source.GetPath());
+                break;
+            case SR_UTILS_NS::AssetSlotMode::Embedded:
+                m_clip.SetEmbedded(SR_UTILS_NS::AssetData::Ptr(source.GetDataBase()));
+                break;
+            default:
+                m_clip.Reset();
+                break;
+        }
+
+        MarkMachineDirty();
+    }
+
+    bool AnimationClipState::Compile(UpdateContext& context, AnimationClipStateRuntime& runtime, const SR_UTILS_NS::Vector<AnimationChannel>& channels) const {
         if (runtime.compiled) {
             return true;
         }
 
         SR_TRACY_ZONE;
 
-        if (!m_clip) {
-            SR_ERROR("AnimationClipState::Compile() : clip is nullptr! Clip name: {}", m_animation);
-            return false;
-        }
-
         if (!context.pSkeleton) {
             SR_WARN("AnimationClipState::Compile() : skeleton is nullptr!");
             return false;
         }
 
-        auto&& channels = m_clip->GetChannels(context.pRig);
         if (channels.empty()) {
             return false;
         }
@@ -233,29 +253,10 @@ namespace SR_ANIMATIONS_NS {
         return true;
     }
 
-    void AnimationClipState::OnPostLoad() {
-        UpdateClip();
-        Super::OnPostLoad();
-    }
-
-    void AnimationClipState::UpdateClip() {
-        SR_TRACY_ZONE;
-        if (!m_animation.empty()) {
-            if (auto&& pClip = SR_UTILS_NS::Asset::Load<AnimationClip>(m_animation)) {
-                SetClip(pClip);
-            }
-            else {
-                SR_ERROR("AnimationClipState::OnPostLoad() : failed to load clip \"{}\"!", m_animation);
-            }
-        }
-    }
-
-    void AnimationClipState::CloneTo(SR_UTILS_NS::SRClass& clone) const {
-        Super::CloneTo(clone);
-        static_cast<AnimationClipState&>(clone).UpdateClip();
-    }
-
     SR_UTILS_NS::StringAtom AnimationClipState::GetDefaultStateName() const noexcept {
-        return m_clip ? m_clip->GetClipName() : Super::GetDefaultStateName();
+        if (auto&& pClip = m_clip.GetData<AnimationClipData>()) {
+            return pClip->GetClipName();
+        }
+        return Super::GetDefaultStateName();
     }
 }

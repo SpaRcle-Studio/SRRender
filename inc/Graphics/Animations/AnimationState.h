@@ -12,7 +12,8 @@
 
 namespace SR_ANIMATIONS_NS {
     class AnimationGraph;
-    class AnimationClip;
+    class AnimationClipData;
+    class AnimationChannel;
     class AnimationStateMachine;
 
     /// Состояние стейта в экземпляре графа
@@ -66,6 +67,8 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD virtual AnimationStateRuntime::Ptr CreateRuntime() const;
         /// Записывает позу стейта в context.pPose. Повторный вызов в том же context.frame не продвигает время
         virtual void Update(UpdateContext& context, AnimationStateRuntime& runtime) const { }
+        /// Запускает подготовку данных под скелет экземпляра (фоновый ретаргет) до первого проигрывания
+        virtual void Prepare(const UpdateContext& context) const { }
 
         void SetUserData(void* pUserData) { m_userData = pUserData; }
         SR_NODISCARD void* GetUserData() const noexcept { return m_userData; }
@@ -116,6 +119,8 @@ namespace SR_ANIMATIONS_NS {
         float_t time = 0.f;
         float_t sampleTime = 0.f;
         uint64_t lastFrame = SR_UINT64_MAX;
+        uint64_t compiledSlotRevision = SR_UINT64_MAX;
+        uint64_t compiledClipRevision = SR_UINT64_MAX;
         bool compiled = false;
 
     };
@@ -127,29 +132,26 @@ namespace SR_ANIMATIONS_NS {
         using Ptr = SR_HTYPES_NS::Ref<AnimationClipState>;
 
     public:
+        AnimationClipState();
         ~AnimationClipState() override;
-
-        void OnPostLoad() override;
-        void CloneTo(SR_UTILS_NS::SRClass& clone) const override;
 
         SR_NODISCARD AnimationStateRuntime::Ptr CreateRuntime() const override;
         void Update(UpdateContext& context, AnimationStateRuntime& runtime) const override;
-        bool SetClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip);
+        void Prepare(const UpdateContext& context) const override;
 
+        /// Файловый клип ссылается на тот же файл, встроенный - на те же данные без копии
+        void SetClip(const SR_UTILS_NS::AssetSlot& source);
+
+        SR_NODISCARD const SR_UTILS_NS::AssetSlot& GetClipSlot() const noexcept { return m_clip; }
         SR_NODISCARD SR_UTILS_NS::StringAtom GetDefaultStateName() const noexcept override;
 
     private:
-        bool Compile(UpdateContext& context, AnimationClipStateRuntime& runtime) const;
-        void UpdateClip();
-        void AdvanceTime(AnimationClipStateRuntime& runtime, float_t dt) const;
+        bool Compile(UpdateContext& context, AnimationClipStateRuntime& runtime, const SR_UTILS_NS::Vector<AnimationChannel>& channels) const;
+        void AdvanceTime(AnimationClipStateRuntime& runtime, const AnimationClipData& clip, float_t dt) const;
 
     protected:
         /// @property
-        /// @customArgs(pick: enabled, filter name: Animation, relative: resources)
-        /// @customArg(filter value: animation)
-        SR_UTILS_NS::Path m_animation;
-
-        SR_HTYPES_NS::Ref<AnimationClip> m_clip;
+        SR_UTILS_NS::AssetSlot m_clip;
 
     };
 

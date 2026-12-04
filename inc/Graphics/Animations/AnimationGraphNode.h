@@ -14,7 +14,6 @@ namespace SR_ANIMATIONS_NS {
     class AnimationStateMachine;
     class AnimationGraph;
     class AnimationPose;
-    class AnimationClip;
 
     /// ----------------------------------------------------------------------------------------------------------------
 
@@ -112,7 +111,7 @@ namespace SR_ANIMATIONS_NS {
         void CloneTo(SR_UTILS_NS::SRClass& clone) const override;
 
         void SetStateMachine(AnimationStateMachine* pMachine);
-        bool SetSimpleClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip);
+        void SetSimpleClip(const SR_UTILS_NS::AssetSlot& clip);
 
         SR_NODISCARD bool Update(UpdateContext& context) const override;
 

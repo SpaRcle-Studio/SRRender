@@ -7,12 +7,9 @@
 
 #include <Graphics/Animations/AnimationGraphNode.h>
 
-#include <Utils/Resources/Asset.h>
+#include <Utils/Resources/DataAsset.h>
 
 namespace SR_ANIMATIONS_NS {
-    class AnimationClip;
-    class AnimationGraphAsset;
-
     /// Определение графа. Общее для всех Animator, которые его используют: состояние проигрывания
     /// хранится в AnimationGraphInstance
     class SR_GRAPHICS_DLL_API AnimationGraph : public IAnimationDataSet {
@@ -29,15 +26,13 @@ namespace SR_ANIMATIONS_NS {
     public:
         void OnPostLoad() override;
         void CloneTo(SR_UTILS_NS::SRClass& clone) const override;
-        void SetSimpleClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip);
+        void SetSimpleClip(const SR_UTILS_NS::AssetSlot& clip);
 
         SR_NODISCARD AnimationGraphNode* GetNode(uint64_t index) const;
         SR_NODISCARD uint64_t GetNodeIndex(const AnimationGraphNode* pNode) const;
         SR_NODISCARD AnimationGraphNode* GetFinal() const;
         SR_NODISCARD uint32_t GetNodesCount() const noexcept { return static_cast<uint32_t>(m_nodes.size()); }
         SR_NODISCARD const SR_UTILS_NS::Vector<AnimationGraphNode::Ptr>& GetNodes() const noexcept { return m_nodes; }
-        SR_NODISCARD const SR_UTILS_NS::Path& GetPath() const noexcept;
-        SR_NODISCARD AnimationGraphAsset* GetAsset() const noexcept { return m_pAsset ? m_pAsset : m_pOwnerAsset; }
 
         /// Растёт при изменении структуры графа (ноды, стейты, переходы), экземпляры по ней пересоздают рантайм
         SR_NODISCARD uint64_t GetRevision() const noexcept { return m_revision; }
@@ -62,14 +57,7 @@ namespace SR_ANIMATIONS_NS {
         bool RemoveNode(AnimationGraphNode* pNode);
         bool RemoveNodes(SR_UTILS_NS::StringAtom name);
 
-        /// Удерживает ассет (use point) - для копий графа, редактируемых отдельно от ассета
-        void SetAsset(AnimationGraphAsset* pAsset);
-        /// Ассет, которому принадлежит граф, без удержания
-        void SetOwnerAsset(AnimationGraphAsset* pAsset) noexcept { m_pOwnerAsset = pAsset; }
-
     private:
-        AnimationGraphAsset* m_pAsset = nullptr;
-        AnimationGraphAsset* m_pOwnerAsset = nullptr;
         uint64_t m_revision = 0;
 
     private:
@@ -79,26 +67,16 @@ namespace SR_ANIMATIONS_NS {
     };
 
     /// @dontScript @extension(animator)
-    class SR_GRAPHICS_DLL_API AnimationGraphAsset : public SR_UTILS_NS::Asset {
+    class SR_GRAPHICS_DLL_API AnimationGraphAsset final : public SR_UTILS_NS::DataAsset {
         SR_CLASS()
-        using Super = SR_UTILS_NS::Asset;
+        using Super = SR_UTILS_NS::DataAsset;
     public:
         using Ptr = SR_HTYPES_NS::Ref<AnimationGraphAsset>;
 
     public:
-        AnimationGraphAsset();
-        ~AnimationGraphAsset() override;
-
         void OnAssetLoaded() override;
 
-    public:
-        const AnimationGraph& GetData() const noexcept;
-        AnimationGraph& GetDataMutable() const noexcept;
-        SR_NODISCARD const AnimationGraph::Ptr& GetDataPtr() const noexcept;
-
-    private:
-        /// @property @noHeader @notNull @dontInitNull
-        mutable AnimationGraph::Ptr m_data;
+        SR_NODISCARD AnimationGraph* GetGraph() const;
 
     };
 }

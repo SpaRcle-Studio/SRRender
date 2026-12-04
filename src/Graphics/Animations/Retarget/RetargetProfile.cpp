@@ -51,14 +51,30 @@ namespace SR_ANIMATIONS_NS {
         return pRoot;
     }
 
-    bool RetargetAnimationSystem::PrepareContext(RetargetAnimationContext& context) const {
+    bool RetargetAnimationSystem::Prepare(RetargetAnimationContext& context) const {
         SR_TRACY_ZONE;
+
+        if (context.sourceChannels.empty()) {
+            SR_ERROR("RetargetAnimationSystem::Prepare() : source animation has no channels!");
+            return false;
+        }
+
+        if (!context.pProfile || !context.pProfile->algorithm) {
+            SR_ERROR("RetargetAnimationSystem::Prepare() : profile has no algorithm!");
+            return false;
+        }
 
         auto&& pSourceSkeleton = BuildSkeletonHierarchy(context.sourceRig);
         auto&& pTargetSkeleton = BuildSkeletonHierarchy(context.targetRig);
 
         if (!pSourceSkeleton || !pTargetSkeleton) {
-            SR_ERROR("RetargetAnimationSystem::PrepareContext() : failed to build skeleton hierarchy!");
+            SR_ERROR("RetargetAnimationSystem::Prepare() : failed to build skeleton hierarchy!");
+            if (pSourceSkeleton) {
+                pSourceSkeleton->Destroy();
+            }
+            if (pTargetSkeleton) {
+                pTargetSkeleton->Destroy();
+            }
             return false;
         }
 
@@ -74,13 +90,33 @@ namespace SR_ANIMATIONS_NS {
         return true;
     }
 
-    bool RetargetAnimationSystem::Retarget(RetargetAnimationContext& context) {
+    bool RetargetAnimationSystem::Bake(RetargetAnimationContext& context) {
+        SR_TRACY_ZONE;
+        std::lock_guard lock(m_bakeMutex);
+        return context.pProfile->algorithm->Retarget(context);
+    }
+
+    void RetargetAnimationSystem::Release(RetargetAnimationContext& context) const {
         SR_TRACY_ZONE;
 
-        if (context.sourceChannels.empty()) {
-            SR_ERROR("RetargetAnimationSystem::Retarget() : source animation has no channels!");
-            return false;
+        if (context.pSourceSkeletonHierarchy) {
+            context.pSourceSkeletonHierarchy->Destroy();
+            SRAssert2(context.pSourceSkeletonHierarchy.GetStrongCount() == 1, "Source skeleton hierarchy is not destroyed!");
+            context.pSourceSkeletonHierarchy.Reset();
         }
+
+        if (context.pTargetSkeletonHierarchy) {
+            context.pTargetSkeletonHierarchy->Destroy();
+            SRAssert2(context.pTargetSkeletonHierarchy.GetStrongCount() == 1, "Target skeleton hierarchy is not destroyed!");
+            context.pTargetSkeletonHierarchy.Reset();
+        }
+
+        context.pSourceSkeleton.Reset();
+        context.pTargetSkeleton.Reset();
+    }
+
+    bool RetargetAnimationSystem::Retarget(RetargetAnimationContext& context) {
+        SR_TRACY_ZONE;
 
         RetargetProfileEmbedded defaultProfile;
         if (!context.pProfile) {
@@ -90,23 +126,16 @@ namespace SR_ANIMATIONS_NS {
             context.pProfile = &defaultProfile; /// NOLINT
         }
 
-        if (!context.pProfile->algorithm) {
-            SR_ERROR("RetargetAnimationSystem::Retarget() : profile has no algorithm!");
-            return false;
-        }
-
-        if (!PrepareContext(context)) {
+        if (!Prepare(context)) {
             SR_ERROR("RetargetAnimationSystem::Retarget() : failed to prepare context!");
+            context.pProfile = nullptr;
             return false;
         }
 
-        const bool result = context.pProfile->algorithm->Retarget(context);
+        const bool result = Bake(context);
 
-        context.pSourceSkeletonHierarchy->Destroy();
-        context.pTargetSkeletonHierarchy->Destroy();
-
-        SRAssert2(context.pSourceSkeletonHierarchy.GetStrongCount() == 1, "Source skeleton hierarchy is not destroyed!");
-        SRAssert2(context.pTargetSkeletonHierarchy.GetStrongCount() == 1, "Target skeleton hierarchy is not destroyed!");
+        Release(context);
+        context.pProfile = nullptr;
 
         return result;
     }

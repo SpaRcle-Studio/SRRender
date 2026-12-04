@@ -118,15 +118,24 @@ namespace SR_ANIMATIONS_NS {
         SR_UTILS_NS::RawPointerHolder<KeysPool> pKeysPool;
     };
 
+    /// Бейк делится на Prepare и Release в игровом потоке (временные иерархии GameObject подписываются на ресурсы,
+    /// а подписки не потокобезопасны) и Bake, который можно выполнять в любом потоке
     class RetargetAnimationSystem : public SR_UTILS_NS::Singleton<RetargetAnimationSystem> {
         SR_REGISTER_SINGLETON(RetargetAnimationSystem)
     public:
         bool Retarget(RetargetAnimationContext& context);
 
-    private:
-        bool PrepareContext(RetargetAnimationContext& context) const;
+        /// context.pProfile должен быть задан
+        bool Prepare(RetargetAnimationContext& context) const;
+        /// Бейки выполняются по одному: алгоритмы используют общие рабочие буферы
+        bool Bake(RetargetAnimationContext& context);
+        void Release(RetargetAnimationContext& context) const;
 
+    private:
         SR_NODISCARD SR_UTILS_NS::GameObject::Ptr BuildSkeletonHierarchy(const SkeletonRig& rig) const;
+
+    private:
+        std::mutex m_bakeMutex;
 
     };
 }

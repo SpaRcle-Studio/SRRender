@@ -267,7 +267,15 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    bool AnimationStateMachine::SetSimpleClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip) {
+    void AnimationStateMachine::Prepare(const UpdateContext& context) const {
+        for (auto&& pState : m_states) {
+            if (pState) {
+                pState->Prepare(context);
+            }
+        }
+    }
+
+    void AnimationStateMachine::SetSimpleClip(const SR_UTILS_NS::AssetSlot& clip) {
         SR_TRACY_ZONE;
 
         m_states.resize(2);
@@ -294,9 +302,9 @@ namespace SR_ANIMATIONS_NS {
         pTransition->ResetCondition();
         pTransition->SetTargetIndex(1);
 
-        MarkDirty();
+        m_states[1].StaticCast<AnimationClipState>()->SetClip(clip);
 
-        return m_states[1].StaticCast<AnimationClipState>()->SetClip(pClip);
+        MarkDirty();
     }
 
     bool AnimationStateMachine::RemoveState(AnimationState* pState) {

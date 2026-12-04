@@ -11,8 +11,14 @@
 #include <Codegen/Animator.generated.hpp>
 
 namespace SR_ANIMATIONS_NS {
+    Animator::Animator()
+        : Super()
+        , m_animationClip(AnimationClip::GetClassStaticName(), AnimationClipData::GetClassStaticName())
+        , m_animationGraph(AnimationGraphAsset::GetClassStaticName(), AnimationGraph::GetClassStaticName())
+    { }
+
     Animator::~Animator() {
-        SetGraph(SR_UTILS_NS::Path());
+        SetGraphInternal(AnimationGraph::Ptr());
     }
 
     void Animator::OnDestroy() {
@@ -50,20 +56,7 @@ namespace SR_ANIMATIONS_NS {
             return;
         }
 
-        if (!m_graph && !m_clip.IsValid()) {
-            return;
-        }
-
-        if (m_clip.IsValid()) {
-            auto&& pClip = m_clip.GetResource();
-            if (!m_graph || m_simpleClip != pClip) {
-                if (!m_graph || m_graphAsset) {
-                    SetGraphInternal(SRNew<AnimationGraph>());
-                }
-                m_graph->SetSimpleClip(pClip);
-                m_simpleClip = pClip;
-            }
-        }
+        SyncSources();
 
         if (!m_instance) {
             return;
@@ -122,25 +115,65 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
+    void Animator::SyncSources() {
+        SR_TRACY_ZONE;
+
+        if (m_animationClip.GetMode() != SR_UTILS_NS::AssetSlotMode::None) {
+            /// ревизия берётся после GetDataBase: первое обращение загружает файл, и в ревизию входит счётчик его перезагрузок
+            const bool hasData = m_animationClip.GetDataBase();
+            const uint64_t revision = m_animationClip.GetRevision();
+            if (m_isSimpleClipGraph && revision == m_syncedRevision) {
+                return;
+            }
+
+            if (!m_isSimpleClipGraph) {
+                SetGraphInternal(AnimationGraph::Ptr(new AnimationGraph()));
+                m_isSimpleClipGraph = true;
+            }
+
+            if (hasData) {
+                m_graph->SetSimpleClip(m_animationClip);
+            }
+
+            m_syncedRevision = revision;
+            return;
+        }
+
+        auto&& pGraph = m_animationGraph.GetData<AnimationGraph>();
+        const uint64_t revision = m_animationGraph.GetRevision();
+        if (!m_isSimpleClipGraph && revision == m_syncedRevision) {
+            return;
+        }
+
+        m_isSimpleClipGraph = false;
+        m_syncedRevision = revision;
+
+        SetGraphInternal(AnimationGraph::Ptr(pGraph));
+    }
+
     void Animator::SetBool(SR_UTILS_NS::StringAtom name, const bool value) {
+        SyncSources();
         if (m_instance) {
             m_instance->GetParameters().SetBool(name, value);
         }
     }
 
     void Animator::SetInt(SR_UTILS_NS::StringAtom name, const int32_t value) {
+        SyncSources();
         if (m_instance) {
             m_instance->GetParameters().SetInt(name, value);
         }
     }
 
     void Animator::SetFloat(SR_UTILS_NS::StringAtom name, const float_t value) {
+        SyncSources();
         if (m_instance) {
             m_instance->GetParameters().SetFloat(name, value);
         }
     }
 
     void Animator::SetString(SR_UTILS_NS::StringAtom name, SR_UTILS_NS::StringView value) {
+        SyncSources();
         if (m_instance) {
             m_instance->GetParameters().SetString(name, value);
         }
@@ -164,47 +197,52 @@ namespace SR_ANIMATIONS_NS {
 
     void Animator::SetClip(const SR_UTILS_NS::Path& path) {
         SR_TRACY_ZONE;
-        m_clip = CoreResLoader::Load<AnimationClip>(path);
+
+        if (path.IsEmpty()) {
+            m_animationClip.Reset();
+            return;
+        }
+
+        if (!m_animationClip.SetFile(path.RemoveSubPath(SR_UTILS_NS::ResourceManager::Instance().GetResPath()))) {
+            SR_ERROR("Animator::SetClip() : failed to load animation clip: {}", path);
+        }
     }
 
     void Animator::SetGraph(const SR_UTILS_NS::Path& path) {
         SR_TRACY_ZONE;
 
-        SetGraphInternal(AnimationGraph::Ptr());
-
         if (path.IsEmpty()) {
+            m_animationGraph.Reset();
             return;
         }
 
-        auto&& loadPath = path.RemoveSubPath(SR_UTILS_NS::ResourceManager::Instance().GetResPath());
-        if (auto&& pAsset = SR_UTILS_NS::Asset::Load<AnimationGraphAsset>(loadPath)) {
-            m_graphAsset = pAsset;
-            m_graphAsset->AddUsePoint();
-            SetGraphInternal(m_graphAsset->GetDataPtr());
-        }
-        else {
-            SR_ERROR("Animator::SetGraph() : failed to load animation graph asset: {}", loadPath);
+        if (!m_animationGraph.SetFile(path.RemoveSubPath(SR_UTILS_NS::ResourceManager::Instance().GetResPath()))) {
+            SR_ERROR("Animator::SetGraph() : failed to load animation graph asset: {}", path);
         }
     }
 
     void Animator::SetGraphInternal(const AnimationGraph::Ptr& pGraph) {
-        m_instance.Reset();
-        m_simpleClip.Reset();
-
-        if (m_graphAsset && m_graphAsset->GetDataPtr() != pGraph) {
-            m_graphAsset->RemoveUsePoint();
-            m_graphAsset.Reset();
-        }
-
         m_graph = pGraph;
 
-        if (m_graph) {
+        if (!m_graph) {
+            m_instance.Reset();
+            return;
+        }
+
+        if (m_instance) {
+            m_instance->SetGraph(m_graph);
+        }
+        else {
             m_instance = new AnimationGraphInstance(m_graph);
         }
     }
 
     SR_UTILS_NS::Path Animator::GetGraphPath() const noexcept {
-        return m_graphAsset ? m_graphAsset->GetResourcePath() : SR_UTILS_NS::Path();
+        return m_animationGraph.GetMode() == SR_UTILS_NS::AssetSlotMode::File ? m_animationGraph.GetPath() : SR_UTILS_NS::Path();
+    }
+
+    bool Animator::CanInspectGraph() const noexcept {
+        return m_animationClip.GetMode() == SR_UTILS_NS::AssetSlotMode::None && m_animationGraph.GetMode() != SR_UTILS_NS::AssetSlotMode::None;
     }
 
     AnimationGraph* Animator::GetGraph() const noexcept {
@@ -223,6 +261,7 @@ namespace SR_ANIMATIONS_NS {
     }
 
     void Animator::FastForwardState(SR_UTILS_NS::StringAtom name) {
+        SyncSources();
         if (m_instance) {
             m_instance->FastForwardState(name);
         }

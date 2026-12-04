@@ -15,6 +15,7 @@
 #include <Utils/Common/Enumerations.h>
 #include <Utils/Math/Vector3.h>
 #include <Utils/Serialization/Serializable.h>
+#include <Utils/Resources/AssetSlot.h>
 
 #ifdef SR_UTILS_ASSIMP
     #include <assimp/vector3.h>
@@ -99,8 +100,9 @@ namespace SR_ANIMATIONS_NS {
     };
 
     /// @noCopyable @noMovable @dontScript
-    class SR_GRAPHICS_DLL_API IAnimationDataSet : public SR_HTYPES_NS::RefObject<IAnimationDataSet>, public SR_UTILS_NS::Serializable, public SR_UTILS_NS::NonCopyable {
+    class SR_GRAPHICS_DLL_API IAnimationDataSet : public SR_UTILS_NS::AssetData, public SR_UTILS_NS::NonCopyable {
         SR_CLASS()
+        using Super = SR_UTILS_NS::AssetData;
     public:
         IAnimationDataSet();
         ~IAnimationDataSet() override = default;
