@@ -49,6 +49,38 @@ namespace SR_ANIMATIONS_NS {
         m_values = std::move(values);
         m_indices = std::move(indices);
         m_reportedNames.clear();
+        ++m_generation;
+    }
+
+    uint32_t AnimationParameterValues::FindReadable(SR_UTILS_NS::StringAtom name, AnimationParameterType type) const {
+        const uint32_t id = Find(name);
+        if (id == InvalidId) {
+            ReportOnce(name, "parameter is not declared in the graph");
+            return InvalidId;
+        }
+
+        const bool isBoolLike = type == AnimationParameterType::Bool || type == AnimationParameterType::Trigger;
+        const bool isSameKind = m_types[id] == type || (isBoolLike && (m_types[id] == AnimationParameterType::Bool || m_types[id] == AnimationParameterType::Trigger));
+        if (!isSameKind) {
+            ReportOnce(name, "parameter has another type");
+            return InvalidId;
+        }
+
+        return id;
+    }
+
+    float_t AnimationParameterValues::GetNumber(uint32_t id) const noexcept {
+        switch (m_types[id]) {
+            case AnimationParameterType::Bool:
+            case AnimationParameterType::Trigger:
+                return m_values[id].boolValue ? 1.f : 0.f;
+            case AnimationParameterType::Int:
+                return static_cast<float_t>(m_values[id].intValue);
+            case AnimationParameterType::Float:
+                return m_values[id].floatValue;
+            default:
+                return 0.f;
+        }
     }
 
     uint32_t AnimationParameterValues::Find(SR_UTILS_NS::StringAtom name) const {

@@ -26,15 +26,24 @@ namespace SR_ANIMATIONS_NS {
     }
 
     float_t AnimationNodeContext::GetFloat(const uint32_t pin, const float_t fallback) const {
-        return pin < node.inputs.size() && node.inputs[pin].hasValue ? node.inputs[pin].floatValue : fallback;
+        if (pin >= node.inputs.size() || node.inputs[pin].value == SR_ID_INVALID) {
+            return fallback;
+        }
+        return instance.GetValue(node.inputs[pin].value);
     }
 
     int32_t AnimationNodeContext::GetInt(const uint32_t pin, const int32_t fallback) const {
-        return pin < node.inputs.size() && node.inputs[pin].hasValue ? node.inputs[pin].intValue : fallback;
+        if (pin >= node.inputs.size() || node.inputs[pin].value == SR_ID_INVALID) {
+            return fallback;
+        }
+        return static_cast<int32_t>(std::round(instance.GetValue(node.inputs[pin].value)));
     }
 
     bool AnimationNodeContext::GetBool(const uint32_t pin, const bool fallback) const {
-        return pin < node.inputs.size() && node.inputs[pin].hasValue ? node.inputs[pin].boolValue : fallback;
+        if (pin >= node.inputs.size() || node.inputs[pin].value == SR_ID_INVALID) {
+            return fallback;
+        }
+        return !SR_EQUALS(instance.GetValue(node.inputs[pin].value), 0.f);
     }
 
     /// ----------------------------------------------------------------------------------------------------------------
@@ -65,5 +74,59 @@ namespace SR_ANIMATIONS_NS {
         pin.name = name;
         pin.pTypeInfo = SR_UTILS_NS::Reflection::TypeOf<float_t>();
         return pin;
+    }
+
+    SR_FLUX_NS::FluxNativePin AnimationPoseNode::MakeBoolPin(const SR_UTILS_NS::StringAtom name) {
+        SR_FLUX_NS::FluxNativePin pin;
+        pin.name = name;
+        pin.pTypeInfo = SR_UTILS_NS::Reflection::TypeOf<bool>();
+        return pin;
+    }
+
+    SR_FLUX_NS::FluxNativePin AnimationPoseNode::MakeIntPin(const SR_UTILS_NS::StringAtom name) {
+        SR_FLUX_NS::FluxNativePin pin;
+        pin.name = name;
+        pin.pTypeInfo = SR_UTILS_NS::Reflection::TypeOf<int32_t>();
+        return pin;
+    }
+
+    bool AnimationPoseNode::EvaluateWeighted(const AnimationNodeContext& context, AnimationPose& pose, const uint32_t firstPin, const float_t* pWeights, const uint32_t count) {
+        SR_TRACY_ZONE;
+
+        float_t accumulated = 0.f;
+        bool hasPose = false;
+        AnimationPose* pTemporary = nullptr;
+
+        for (uint32_t i = 0; i < count; ++i) {
+            const float_t weight = pWeights[i];
+            const uint32_t pin = firstPin + i;
+            if (weight <= 0.f || !context.HasPoseInput(pin)) {
+                continue;
+            }
+
+            if (!hasPose) {
+                hasPose = context.EvaluateInput(pin, pose);
+                accumulated = hasPose ? weight : 0.f;
+                continue;
+            }
+
+            if (!pTemporary) {
+                pTemporary = context.update.pPosePool->Acquire(pose.GetBonesCount());
+            }
+            pTemporary->CopyFrom(*context.update.pReferencePose);
+
+            if (!context.EvaluateInput(pin, *pTemporary)) {
+                continue;
+            }
+
+            accumulated += weight;
+            pose.BlendTo(*pTemporary, weight / accumulated, QuaternionBlendMode::Nlerp);
+        }
+
+        if (pTemporary) {
+            context.update.pPosePool->Release(pTemporary);
+        }
+
+        return hasPose;
     }
 }

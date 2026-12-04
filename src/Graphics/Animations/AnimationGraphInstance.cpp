@@ -4,7 +4,10 @@
 
 #include <Graphics/Animations/AnimationGraphInstance.h>
 #include <Graphics/Animations/AnimationPoseNodes.h>
+#include <Graphics/Animations/AnimationValueNodes.h>
 #include <Graphics/Animations/Skeleton.h>
+
+#include <Utils/Reflection/Method.h>
 
 namespace SR_ANIMATIONS_NS {
     AnimationGraphInstance::AnimationGraphInstance(const AnimationGraph::Ptr& pGraph)
@@ -56,6 +59,8 @@ namespace SR_ANIMATIONS_NS {
 
         m_nodes.clear();
         m_machineNodes.clear();
+        m_values.clear();
+        m_valueRuntimes.clear();
         m_animatedBones.clear();
         m_pProgram = nullptr;
         m_isPrepared = false;
@@ -86,6 +91,45 @@ namespace SR_ANIMATIONS_NS {
             if (dynamic_cast<const AnimationStateMachineNode*>(programNode.pNode)) {
                 m_machineNodes.emplace_back(i);
             }
+        }
+
+        m_values = m_pProgram->GetInitialValues();
+
+        auto&& valueOps = m_pProgram->GetValueOps();
+        m_valueRuntimes.resize(valueOps.size());
+        for (uint32_t i = 0; i < valueOps.size(); ++i) {
+            if (valueOps[i].pNode) {
+                m_valueRuntimes[i] = valueOps[i].pNode->CreateRuntime();
+            }
+        }
+    }
+
+    void AnimationGraphInstance::EvaluateValues(UpdateContext& context) {
+        if (!m_pProgram) {
+            return;
+        }
+
+        auto&& valueOps = m_pProgram->GetValueOps();
+
+        std::array<uint64_t, AnimationValueOp::MaxInputs> arguments = { };
+        std::array<void*, AnimationValueOp::MaxInputs> pArguments = { };
+        uint64_t result = 0;
+
+        for (uint32_t i = 0; i < valueOps.size(); ++i) {
+            auto&& op = valueOps[i];
+
+            if (op.pNode) {
+                m_values[op.output] = op.pNode->Compute(AnimationValueContext(context, op, m_values.data(), m_valueRuntimes[i].Get()));
+                continue;
+            }
+
+            for (uint32_t argument = 0; argument < op.argumentCount; ++argument) {
+                AnimationScalar::Write(op.argumentKinds[argument], m_values[op.inputs[argument]], &arguments[argument]);
+                pArguments[argument] = &arguments[argument];
+            }
+
+            op.pMethod->InvokeRaw(*op.pOwner, pArguments.data(), &result);
+            m_values[op.output] = AnimationScalar::Read(op.resultKind, &result);
         }
     }
 
@@ -170,6 +214,8 @@ namespace SR_ANIMATIONS_NS {
         context.pPosePool = &m_posePool;
         context.pReferencePose = &referencePose;
         context.pAnimatedBones = &m_animatedBones;
+
+        EvaluateValues(context);
 
         const uint32_t output = m_pProgram->GetOutput();
         UpdateNode(context, output, 1.f);

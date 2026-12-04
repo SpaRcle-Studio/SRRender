@@ -4,14 +4,20 @@
 
 #include <Graphics/Animations/AnimationProgram.h>
 #include <Graphics/Animations/AnimationPoseNodes.h>
+#include <Graphics/Animations/AnimationValueNodes.h>
 
 #include <Utils/Flux/Graph/FluxGraph.h>
-#include <Utils/Reflection/ReflectedType.h>
+#include <Utils/Flux/Graph/FluxCompileUtils.h>
+#include <Utils/Common/Singleton.h>
+#include <Utils/Reflection/Method.h>
 
 namespace SR_ANIMATIONS_NS {
     void AnimationProgram::Clear() {
         m_nodes.clear();
+        m_valueOps.clear();
+        m_initialValues.clear();
         m_indices.clear();
+        m_valueSlots.clear();
         m_output = SR_ID_INVALID;
     }
 
@@ -52,9 +58,10 @@ namespace SR_ANIMATIONS_NS {
 
         const uint32_t output = CompileNode(graph, outputId);
         m_indices.clear();
+        m_valueSlots.clear();
 
         if (output == SR_ID_INVALID) {
-            m_nodes.clear();
+            Clear();
             return false;
         }
 
@@ -99,8 +106,8 @@ namespace SR_ANIMATIONS_NS {
             auto&& input = programNode.inputs[pin];
 
             if (inputPins[pin].pTypeInfo != pPoseType) {
-                if (!CompileValue(graph, pLink->GetSourceNode(), input)) {
-                    SR_ERROR("AnimationProgram::Compile() : unsupported value source of pin \"{}\" of node {}!", inputPins[pin].name, nodeId);
+                input.value = CompileValue(graph, pLink->GetSourceNode(), pLink->GetSourcePin());
+                if (input.value == SR_ID_INVALID) {
                     return SR_ID_INVALID;
                 }
                 continue;
@@ -122,53 +129,221 @@ namespace SR_ANIMATIONS_NS {
         return index;
     }
 
-    bool AnimationProgram::CompileValue(const SR_FLUX_NS::FluxGraph& graph, const uint32_t sourceNodeId, AnimationProgramInput& input) const {
-        auto&& pSource = graph.GetNode(sourceNodeId);
-        if (!pSource) {
-            return false;
+    uint32_t AnimationProgram::CompileValue(const SR_FLUX_NS::FluxGraph& graph, const uint32_t nodeId, const uint32_t pin) {
+        const uint64_t key = SR_FLUX_NS::MakeFluxValueKey(nodeId, pin);
+        if (auto&& pIt = m_valueSlots.find(key); pIt != m_valueSlots.end()) {
+            if (pIt->second == SR_ID_INVALID) {
+                SR_ERROR("AnimationProgram::Compile() : values have a cycle through node {}!", nodeId);
+            }
+            return pIt->second;
         }
 
-        const SR_UTILS_NS::Reflection::Value* pValue = nullptr;
+        auto&& pNode = graph.GetNode(nodeId);
+        if (!pNode) {
+            SR_ERROR("AnimationProgram::Compile() : value source {} is not found!", nodeId);
+            return SR_ID_INVALID;
+        }
 
-        switch (pSource->GetType()) {
-            case SR_FLUX_NS::FluxGraphNodeType::Constant:
-                pValue = &pSource->GetConstant();
+        m_valueSlots.emplace(key, SR_ID_INVALID);
+
+        uint32_t slot = SR_ID_INVALID;
+
+        switch (pNode->GetType()) {
+            case SR_FLUX_NS::FluxGraphNodeType::Constant: {
+                float_t value = 0.f;
+                if (ReadConstant(pNode->GetConstant(), value)) {
+                    slot = AddConstant(value);
+                }
+                else {
+                    SR_ERROR("AnimationProgram::Compile() : constant of node {} is not a number or bool!", nodeId);
+                }
                 break;
-            case SR_FLUX_NS::FluxGraphNodeType::ReadVariable:
-                if (auto&& pIt = graph.GetVariables().find(pSource->GetName()); pIt != graph.GetVariables().end()) {
-                    pValue = &pIt->second;
+            }
+            case SR_FLUX_NS::FluxGraphNodeType::ReadVariable: {
+                float_t value = 0.f;
+                auto&& pIt = graph.GetVariables().find(pNode->GetName());
+                if (pIt != graph.GetVariables().end() && ReadConstant(pIt->second, value)) {
+                    slot = AddConstant(value);
+                }
+                else {
+                    SR_ERROR("AnimationProgram::Compile() : variable \"{}\" of node {} is not found or is not a number or bool!", pNode->GetName(), nodeId);
+                }
+                break;
+            }
+            case SR_FLUX_NS::FluxGraphNodeType::Evaluate:
+                if (pin == 0) {
+                    slot = CompileMethod(graph, *pNode);
+                }
+                else {
+                    SR_ERROR("AnimationProgram::Compile() : output arguments of node {} are not supported in Animation domain!", nodeId);
+                }
+                break;
+            case SR_FLUX_NS::FluxGraphNodeType::Native:
+                if (auto&& pValueNode = dynamic_cast<const AnimationValueNode*>(pNode->GetNative().Get()); pValueNode && pin == 0) {
+                    slot = CompileValueNode(graph, *pNode, *pValueNode);
+                }
+                else {
+                    SR_ERROR("AnimationProgram::Compile() : node {} does not produce a value!", nodeId);
                 }
                 break;
             default:
+                SR_ERROR("AnimationProgram::Compile() : node {} can not be a value source in Animation domain!", nodeId);
                 break;
         }
 
-        if (!pValue || !pValue->IsValid()) {
+        if (slot != SR_ID_INVALID) {
+            m_valueSlots.find(key)->second = slot;
+        }
+
+        return slot;
+    }
+
+    uint32_t AnimationProgram::CompileMethod(const SR_FLUX_NS::FluxGraph& graph, const SR_FLUX_NS::FluxGraphNode& node) {
+        const SR_FLUX_NS::FluxCallable callable = node.GetCallable();
+
+        auto&& pOwner = SR_UTILS_NS::GetSingletonManager()->GetSingletonMeta(callable.object.GetHash());
+        auto&& pMethod = callable.FindMethodMeta();
+        if (!pOwner || !pMethod) {
+            SR_ERROR("AnimationProgram::Compile() : method \"{}::{}\" of node {} is not found or its owner is not a singleton!", callable.object, callable.function, node.GetId());
+            return SR_ID_INVALID;
+        }
+
+        const uint32_t count = pMethod->GetParamsCount();
+        if (!SR_FLUX_NS::IsFluxScalarMethod(*pMethod) || count > AnimationValueOp::MaxInputs) {
+            SR_ERROR("AnimationProgram::Compile() : method \"{}::{}\" of node {} must take and return only numbers or bool and have at most {} arguments!",
+                callable.object, callable.function, node.GetId(), AnimationValueOp::MaxInputs);
+            return SR_ID_INVALID;
+        }
+
+        AnimationValueOp op;
+        op.pMethod = pMethod;
+        op.pOwner = pOwner;
+        op.argumentCount = count;
+        op.resultKind = pMethod->GetReturnType()->kind;
+
+        const uint32_t firstPin = SR_FLUX_NS::GetFirstArgumentPin(SR_FLUX_NS::FluxGraphNodeType::Evaluate, callable);
+
+        for (uint32_t i = 0; i < count; ++i) {
+            op.argumentKinds[i] = pMethod->GetParam(i).pTypeInfo->kind;
+
+            if (auto&& pLink = graph.FindInputLink(node.GetId(), firstPin + i)) {
+                op.inputs[i] = CompileValue(graph, pLink->GetSourceNode(), pLink->GetSourcePin());
+                if (op.inputs[i] == SR_ID_INVALID) {
+                    return SR_ID_INVALID;
+                }
+            }
+            else {
+                op.inputs[i] = AddConstant(0.f);
+            }
+        }
+
+        op.output = AddConstant(0.f);
+        m_valueOps.emplace_back(op);
+
+        return op.output;
+    }
+
+    uint32_t AnimationProgram::CompileValueNode(const SR_FLUX_NS::FluxGraph& graph, const SR_FLUX_NS::FluxGraphNode& node, const AnimationValueNode& valueNode) {
+        SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin> inputPins;
+        SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin> outputPins;
+        valueNode.GetPins(inputPins, outputPins);
+
+        if (inputPins.size() > AnimationValueOp::MaxInputs) {
+            SR_ERROR("AnimationProgram::Compile() : value node {} has too many inputs!", node.GetId());
+            return SR_ID_INVALID;
+        }
+
+        AnimationValueOp op;
+        op.pNode = &valueNode;
+
+        for (uint32_t pin = 0; pin < inputPins.size(); ++pin) {
+            if (auto&& pLink = graph.FindInputLink(node.GetId(), pin)) {
+                op.inputs[pin] = CompileValue(graph, pLink->GetSourceNode(), pLink->GetSourcePin());
+                if (op.inputs[pin] == SR_ID_INVALID) {
+                    return SR_ID_INVALID;
+                }
+            }
+        }
+
+        op.output = AddConstant(0.f);
+        m_valueOps.emplace_back(op);
+
+        return op.output;
+    }
+
+    uint32_t AnimationProgram::AddConstant(const float_t value) {
+        m_initialValues.emplace_back(value);
+        return static_cast<uint32_t>(m_initialValues.size() - 1);
+    }
+
+    bool AnimationProgram::ReadConstant(const SR_UTILS_NS::Reflection::Value& value, float_t& result) {
+        if (!value.IsValid() || !SR_FLUX_NS::IsFluxScalarType(&value.GetTypeInfo())) {
             return false;
         }
 
-        double_t value = 0.0;
-        switch (pValue->GetTypeInfo().kind) {
-            case SR_UTILS_NS::Reflection::TypeKind::Bool: value = *pValue->Cast<bool>() ? 1.0 : 0.0; break;
-            case SR_UTILS_NS::Reflection::TypeKind::Int8: value = *pValue->Cast<int8_t>(); break;
-            case SR_UTILS_NS::Reflection::TypeKind::Int16: value = *pValue->Cast<int16_t>(); break;
-            case SR_UTILS_NS::Reflection::TypeKind::Int32: value = *pValue->Cast<int32_t>(); break;
-            case SR_UTILS_NS::Reflection::TypeKind::Int64: value = static_cast<double_t>(*pValue->Cast<int64_t>()); break;
-            case SR_UTILS_NS::Reflection::TypeKind::UInt8: value = *pValue->Cast<uint8_t>(); break;
-            case SR_UTILS_NS::Reflection::TypeKind::UInt16: value = *pValue->Cast<uint16_t>(); break;
-            case SR_UTILS_NS::Reflection::TypeKind::UInt32: value = *pValue->Cast<uint32_t>(); break;
-            case SR_UTILS_NS::Reflection::TypeKind::UInt64: value = static_cast<double_t>(*pValue->Cast<uint64_t>()); break;
-            case SR_UTILS_NS::Reflection::TypeKind::Float: value = *pValue->Cast<float_t>(); break;
-            case SR_UTILS_NS::Reflection::TypeKind::Double: value = *pValue->Cast<double_t>(); break;
-            default:
-                return false;
-        }
-
-        input.hasValue = true;
-        input.floatValue = static_cast<float_t>(value);
-        input.intValue = static_cast<int32_t>(value);
-        input.boolValue = !SR_EQUALS(value, 0.0);
-
+        result = AnimationScalar::Read(value.GetTypeInfo().kind, value.Cast<void>());
         return true;
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    void AnimationScalar::Write(const SR_UTILS_NS::Reflection::TypeKind kind, const float_t value, void* pData) {
+        const float_t rounded = std::round(value);
+
+        switch (kind) {
+            case SR_UTILS_NS::Reflection::TypeKind::Bool:
+                *static_cast<bool*>(pData) = !SR_EQUALS(value, 0.f);
+                break;
+            case SR_UTILS_NS::Reflection::TypeKind::Int8:
+                *static_cast<int8_t*>(pData) = static_cast<int8_t>(rounded);
+                break;
+            case SR_UTILS_NS::Reflection::TypeKind::Int16:
+                *static_cast<int16_t*>(pData) = static_cast<int16_t>(rounded);
+                break;
+            case SR_UTILS_NS::Reflection::TypeKind::Int32:
+                *static_cast<int32_t*>(pData) = static_cast<int32_t>(rounded);
+                break;
+            case SR_UTILS_NS::Reflection::TypeKind::Int64:
+                *static_cast<int64_t*>(pData) = static_cast<int64_t>(rounded);
+                break;
+            case SR_UTILS_NS::Reflection::TypeKind::UInt8:
+                *static_cast<uint8_t*>(pData) = static_cast<uint8_t>(SR_MAX(rounded, 0.f));
+                break;
+            case SR_UTILS_NS::Reflection::TypeKind::UInt16:
+                *static_cast<uint16_t*>(pData) = static_cast<uint16_t>(SR_MAX(rounded, 0.f));
+                break;
+            case SR_UTILS_NS::Reflection::TypeKind::UInt32:
+                *static_cast<uint32_t*>(pData) = static_cast<uint32_t>(SR_MAX(rounded, 0.f));
+                break;
+            case SR_UTILS_NS::Reflection::TypeKind::UInt64:
+                *static_cast<uint64_t*>(pData) = static_cast<uint64_t>(SR_MAX(rounded, 0.f));
+                break;
+            case SR_UTILS_NS::Reflection::TypeKind::Float:
+                *static_cast<float_t*>(pData) = value;
+                break;
+            case SR_UTILS_NS::Reflection::TypeKind::Double:
+                *static_cast<double_t*>(pData) = value;
+                break;
+            default:
+                break;
+        }
+    }
+
+    float_t AnimationScalar::Read(const SR_UTILS_NS::Reflection::TypeKind kind, const void* pData) {
+        switch (kind) {
+            case SR_UTILS_NS::Reflection::TypeKind::Bool: return *static_cast<const bool*>(pData) ? 1.f : 0.f;
+            case SR_UTILS_NS::Reflection::TypeKind::Int8: return *static_cast<const int8_t*>(pData);
+            case SR_UTILS_NS::Reflection::TypeKind::Int16: return *static_cast<const int16_t*>(pData);
+            case SR_UTILS_NS::Reflection::TypeKind::Int32: return static_cast<float_t>(*static_cast<const int32_t*>(pData));
+            case SR_UTILS_NS::Reflection::TypeKind::Int64: return static_cast<float_t>(*static_cast<const int64_t*>(pData));
+            case SR_UTILS_NS::Reflection::TypeKind::UInt8: return *static_cast<const uint8_t*>(pData);
+            case SR_UTILS_NS::Reflection::TypeKind::UInt16: return *static_cast<const uint16_t*>(pData);
+            case SR_UTILS_NS::Reflection::TypeKind::UInt32: return static_cast<float_t>(*static_cast<const uint32_t*>(pData));
+            case SR_UTILS_NS::Reflection::TypeKind::UInt64: return static_cast<float_t>(*static_cast<const uint64_t*>(pData));
+            case SR_UTILS_NS::Reflection::TypeKind::Float: return *static_cast<const float_t*>(pData);
+            case SR_UTILS_NS::Reflection::TypeKind::Double: return static_cast<float_t>(*static_cast<const double_t*>(pData));
+            default:
+                return 0.f;
+        }
     }
 }

@@ -44,6 +44,12 @@ namespace SR_ANIMATIONS_NS {
         void Build(const SR_UTILS_NS::Vector<AnimationParameter>& declarations);
 
         SR_NODISCARD uint32_t Find(SR_UTILS_NS::StringAtom name) const;
+        /// Как Find, но с предупреждением, если параметра нет или его тип другой; Trigger и Bool взаимозаменяемы
+        SR_NODISCARD uint32_t FindReadable(SR_UTILS_NS::StringAtom name, AnimationParameterType type) const;
+        /// Значение любого типа числом: Bool и Trigger - 0 или 1
+        SR_NODISCARD float_t GetNumber(uint32_t id) const noexcept;
+        /// Растёт при каждой пересборке: индексы параметров, найденные раньше, могли устареть
+        SR_NODISCARD uint64_t GetGeneration() const noexcept { return m_generation; }
         SR_NODISCARD uint32_t GetCount() const noexcept { return static_cast<uint32_t>(m_values.size()); }
         SR_NODISCARD AnimationParameterType GetType(uint32_t id) const noexcept { return m_types[id]; }
         SR_NODISCARD SR_UTILS_NS::StringAtom GetName(uint32_t id) const noexcept { return m_names[id]; }
@@ -80,6 +86,7 @@ namespace SR_ANIMATIONS_NS {
         SR_UTILS_NS::Vector<Value> m_values;
         SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, uint32_t> m_indices;
         mutable SR_HTYPES_NS::FlatHashSet<SR_UTILS_NS::StringAtom> m_reportedNames;
+        uint64_t m_generation = 0;
 
     };
 }

@@ -93,13 +93,79 @@ namespace SR_ANIMATIONS_NS {
 
     /// ----------------------------------------------------------------------------------------------------------------
 
+    class SR_GRAPHICS_DLL_API AnimationBlendListRuntime final : public AnimationNodeRuntime {
+    public:
+        SR_UTILS_NS::Vector<float_t> weights;
+        bool isInitialized = false;
+
+    };
+
+    /// Выбор одной из поз по значению пина 0 с плавным переходом за Blend Time. Позы - пины 1..N,
+    /// невыбранные входы обновляются с весом 0
+    /// @abstract
+    class SR_GRAPHICS_DLL_API AnimationBlendListNode : public AnimationPoseNode {
+        SR_CLASS()
+        using Super = AnimationPoseNode;
+    public:
+        SR_NODISCARD AnimationNodeRuntime::Ptr CreateRuntime() const override;
+        void Update(const AnimationNodeContext& context, float_t weight) const override;
+        SR_NODISCARD bool Evaluate(const AnimationNodeContext& context, AnimationPose& pose) const override;
+
+        void SetBlendTime(float_t blendTime) noexcept { m_blendTime = blendTime; }
+
+    protected:
+        SR_NODISCARD virtual uint32_t GetPoseCount() const { return 0; }
+        SR_NODISCARD virtual uint32_t GetActiveIndex(const AnimationNodeContext& context) const { return 0; }
+
+    private:
+        /// @property @drag(0.01f) @range(0.f, 10.f) @tooltip(Длительность перехода между позами в секундах)
+        float_t m_blendTime = 0.2f;
+
+    };
+
+    /// Пин 0 - условие, пин 1 - поза при true, пин 2 - поза при false
+    class SR_GRAPHICS_DLL_API AnimationBlendByBoolNode final : public AnimationBlendListNode {
+        SR_CLASS()
+        using Super = AnimationBlendListNode;
+    public:
+        SR_NODISCARD SR_UTILS_NS::StringAtom GetTitle() const override { return "Blend by Bool"; }
+        void GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const override;
+
+    protected:
+        SR_NODISCARD uint32_t GetPoseCount() const override { return 2; }
+        SR_NODISCARD uint32_t GetActiveIndex(const AnimationNodeContext& context) const override;
+
+    };
+
+    /// Пин 0 - индекс позы (ограничивается числом поз), пины 1..N - позы
+    class SR_GRAPHICS_DLL_API AnimationBlendByIntNode final : public AnimationBlendListNode {
+        SR_CLASS()
+        using Super = AnimationBlendListNode;
+    public:
+        SR_NODISCARD SR_UTILS_NS::StringAtom GetTitle() const override { return "Blend by Int"; }
+        void GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const override;
+
+        void SetPoseCount(uint32_t count) noexcept { m_poseCount = count; }
+
+    protected:
+        SR_NODISCARD uint32_t GetPoseCount() const override { return m_poseCount; }
+        SR_NODISCARD uint32_t GetActiveIndex(const AnimationNodeContext& context) const override;
+
+    private:
+        /// @property @range(1, 16) @onChanged(MarkGraphDirty)
+        uint32_t m_poseCount = 2;
+
+    };
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
     class SR_GRAPHICS_DLL_API AnimationStateMachineNodeRuntime final : public AnimationNodeRuntime {
     public:
         AnimationStateMachineRuntime::Ptr machine;
 
     };
 
-    /// Стейт-машина как узел графа позы. Машина редактируется в AnimatorEditor
+    /// Стейт-машина как узел графа позы
     class SR_GRAPHICS_DLL_API AnimationStateMachineNode final : public AnimationPoseNode {
         SR_CLASS()
         using Super = AnimationPoseNode;
@@ -111,7 +177,7 @@ namespace SR_ANIMATIONS_NS {
         void OnPostLoad() override;
         void CloneTo(SR_UTILS_NS::SRClass& clone) const override;
 
-        SR_NODISCARD SR_UTILS_NS::StringAtom GetTitle() const override { return "State Machine"; }
+        SR_NODISCARD SR_UTILS_NS::StringAtom GetTitle() const override;
         void GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const override;
 
         SR_NODISCARD AnimationNodeRuntime::Ptr CreateRuntime() const override;
@@ -123,6 +189,8 @@ namespace SR_ANIMATIONS_NS {
         void SetMachine(const AnimationStateMachine::Ptr& pMachine);
 
     private:
+        /// @property
+        SR_UTILS_NS::StringAtom m_name;
         /// @property @notNull @dontInitNull @hidden
         AnimationStateMachine::Ptr m_stateMachine;
 

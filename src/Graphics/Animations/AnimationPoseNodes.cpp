@@ -119,6 +119,75 @@ namespace SR_ANIMATIONS_NS {
 
     /// ----------------------------------------------------------------------------------------------------------------
 
+    AnimationNodeRuntime::Ptr AnimationBlendListNode::CreateRuntime() const {
+        return AnimationNodeRuntime::Ptr(new AnimationBlendListRuntime());
+    }
+
+    void AnimationBlendListNode::Update(const AnimationNodeContext& context, float_t weight) const {
+        auto&& runtime = context.GetRuntime<AnimationBlendListRuntime>();
+
+        const uint32_t count = GetPoseCount();
+        if (runtime.weights.size() != count) {
+            runtime.weights.resize(count);
+            runtime.isInitialized = false;
+        }
+
+        if (count == 0) {
+            return;
+        }
+
+        const uint32_t active = SR_MIN(GetActiveIndex(context), count - 1);
+
+        if (!runtime.isInitialized || m_blendTime <= 0.f) {
+            runtime.isInitialized = true;
+            for (uint32_t i = 0; i < count; ++i) {
+                runtime.weights[i] = i == active ? 1.f : 0.f;
+            }
+        }
+        else {
+            const float_t step = context.update.dt / m_blendTime;
+            for (uint32_t i = 0; i < count; ++i) {
+                const float_t target = i == active ? 1.f : 0.f;
+                const float_t delta = SR_CLAMP(target - runtime.weights[i], -step, step);
+                runtime.weights[i] += delta;
+            }
+        }
+
+        for (uint32_t i = 0; i < count; ++i) {
+            context.UpdateInput(i + 1, weight * runtime.weights[i]);
+        }
+    }
+
+    bool AnimationBlendListNode::Evaluate(const AnimationNodeContext& context, AnimationPose& pose) const {
+        auto&& runtime = context.GetRuntime<AnimationBlendListRuntime>();
+        return EvaluateWeighted(context, pose, 1, runtime.weights.data(), static_cast<uint32_t>(runtime.weights.size()));
+    }
+
+    void AnimationBlendByBoolNode::GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const {
+        inputs.emplace_back(MakeBoolPin("Active"));
+        inputs.emplace_back(MakePosePin("True"));
+        inputs.emplace_back(MakePosePin("False"));
+        outputs.emplace_back(MakePosePin("Pose"));
+    }
+
+    uint32_t AnimationBlendByBoolNode::GetActiveIndex(const AnimationNodeContext& context) const {
+        return context.GetBool(0, false) ? 0 : 1;
+    }
+
+    void AnimationBlendByIntNode::GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const {
+        inputs.emplace_back(MakeIntPin("Active Index"));
+        for (uint32_t i = 0; i < m_poseCount; ++i) {
+            inputs.emplace_back(MakePosePin(SR_FORMAT("Pose {}", i)));
+        }
+        outputs.emplace_back(MakePosePin("Pose"));
+    }
+
+    uint32_t AnimationBlendByIntNode::GetActiveIndex(const AnimationNodeContext& context) const {
+        return static_cast<uint32_t>(SR_MAX(context.GetInt(0, 0), 0));
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
     AnimationStateMachineNode::AnimationStateMachineNode()
         : Super()
     {
@@ -156,6 +225,11 @@ namespace SR_ANIMATIONS_NS {
             m_stateMachine->SetNode(this);
         }
         MarkGraphDirty();
+    }
+
+    SR_UTILS_NS::StringAtom AnimationStateMachineNode::GetTitle() const {
+        static const SR_UTILS_NS::StringAtom title = "State Machine";
+        return m_name.empty() ? title : m_name;
     }
 
     void AnimationStateMachineNode::GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const {

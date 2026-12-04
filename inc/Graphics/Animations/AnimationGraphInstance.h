@@ -25,6 +25,10 @@ namespace SR_ANIMATIONS_NS {
     public:
         void Update(UpdateContext& context);
 
+        /// Значения всех ячеек программы на этот кадр; вызывается до фазы обновления узлов позы
+        void EvaluateValues(UpdateContext& context);
+        SR_NODISCARD float_t GetValue(uint32_t slot) const noexcept { return m_values[slot]; }
+
         /// Фаза обновления узла программы; повторный вызов в том же кадре узел не обновляет
         void UpdateNode(UpdateContext& context, uint32_t nodeIndex, float_t weight);
         /// Фаза позы узла программы; поза узла с несколькими потребителями вычисляется один раз за кадр
@@ -86,6 +90,9 @@ namespace SR_ANIMATIONS_NS {
         SR_UTILS_NS::Vector<NodeState> m_nodes;
         /// индексы узлов программы со стейт-машинами в порядке программы
         SR_UTILS_NS::Vector<uint32_t> m_machineNodes;
+        SR_UTILS_NS::Vector<float_t> m_values;
+        /// выровнен по операциям значений программы
+        SR_UTILS_NS::Vector<AnimationNodeRuntime::Ptr> m_valueRuntimes;
 
         AnimationPose m_pose;
         AnimationPosePool m_posePool;

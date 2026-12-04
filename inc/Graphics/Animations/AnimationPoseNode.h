@@ -72,6 +72,10 @@ namespace SR_ANIMATIONS_NS {
     protected:
         SR_NODISCARD static SR_FLUX_NS::FluxNativePin MakePosePin(SR_UTILS_NS::StringAtom name);
         SR_NODISCARD static SR_FLUX_NS::FluxNativePin MakeFloatPin(SR_UTILS_NS::StringAtom name);
+        SR_NODISCARD static SR_FLUX_NS::FluxNativePin MakeBoolPin(SR_UTILS_NS::StringAtom name);
+        SR_NODISCARD static SR_FLUX_NS::FluxNativePin MakeIntPin(SR_UTILS_NS::StringAtom name);
+        /// Смешивает в pose входы firstPin..firstPin + count - 1 с весами pWeights; веса нормализуются
+        SR_NODISCARD static bool EvaluateWeighted(const AnimationNodeContext& context, AnimationPose& pose, uint32_t firstPin, const float_t* pWeights, uint32_t count);
 
     };
 }
