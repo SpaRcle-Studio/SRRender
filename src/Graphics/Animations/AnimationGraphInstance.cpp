@@ -5,9 +5,8 @@
 #include <Graphics/Animations/AnimationGraphInstance.h>
 #include <Graphics/Animations/AnimationPoseNodes.h>
 #include <Graphics/Animations/AnimationValueNodes.h>
+#include <Graphics/Animations/AnimationSlotNode.h>
 #include <Graphics/Animations/Skeleton.h>
-
-#include <Utils/Reflection/Method.h>
 
 namespace SR_ANIMATIONS_NS {
     AnimationGraphInstance::AnimationGraphInstance(const AnimationGraph::Ptr& pGraph)
@@ -17,7 +16,7 @@ namespace SR_ANIMATIONS_NS {
     }
 
     AnimationGraphInstance::~AnimationGraphInstance() {
-        m_nodes.clear();
+        m_root.Clear();
     }
 
     AnimationParameterValues& AnimationGraphInstance::GetParameters() {
@@ -29,18 +28,6 @@ namespace SR_ANIMATIONS_NS {
         if (m_graph && m_parametersRevision != m_graph->GetParametersRevision()) {
             m_parametersRevision = m_graph->GetParametersRevision();
             m_parameters.Build(m_graph->GetParameters());
-        }
-    }
-
-    void AnimationGraphInstance::PrepareNodes(const UpdateContext& context) const {
-        SR_TRACY_ZONE;
-
-        if (!m_pProgram) {
-            return;
-        }
-
-        for (auto&& node : m_pProgram->GetNodes()) {
-            node.pNode->Prepare(context);
         }
     }
 
@@ -57,10 +44,9 @@ namespace SR_ANIMATIONS_NS {
     void AnimationGraphInstance::Rebuild() {
         SR_TRACY_ZONE;
 
-        m_nodes.clear();
+        m_root.Clear();
         m_machineNodes.clear();
-        m_values.clear();
-        m_valueRuntimes.clear();
+        m_slotNodes.clear();
         m_syncGroups.clear();
         m_animatedBones.clear();
         m_pProgram = nullptr;
@@ -78,98 +64,17 @@ namespace SR_ANIMATIONS_NS {
             return;
         }
 
+        m_root.Build(m_pProgram);
+
         auto&& programNodes = m_pProgram->GetNodes();
-        m_nodes.resize(programNodes.size());
-
         for (uint32_t i = 0; i < programNodes.size(); ++i) {
-            auto&& programNode = programNodes[i];
-            m_nodes[i].pRuntime = programNode.pNode->CreateRuntime();
-
-            if (programNode.consumers > 1) {
-                m_nodes[i].pCachedPose = new AnimationPose();
-            }
-
-            if (dynamic_cast<const AnimationStateMachineNode*>(programNode.pNode)) {
+            if (dynamic_cast<const AnimationStateMachineNode*>(programNodes[i].pNode)) {
                 m_machineNodes.emplace_back(i);
             }
-        }
-
-        m_values = m_pProgram->GetInitialValues();
-
-        auto&& valueOps = m_pProgram->GetValueOps();
-        m_valueRuntimes.resize(valueOps.size());
-        for (uint32_t i = 0; i < valueOps.size(); ++i) {
-            if (valueOps[i].pNode) {
-                m_valueRuntimes[i] = valueOps[i].pNode->CreateRuntime();
+            else if (dynamic_cast<const AnimationSlotNode*>(programNodes[i].pNode)) {
+                m_slotNodes.emplace_back(i);
             }
         }
-    }
-
-    void AnimationGraphInstance::EvaluateValues(UpdateContext& context) {
-        if (!m_pProgram) {
-            return;
-        }
-
-        auto&& valueOps = m_pProgram->GetValueOps();
-
-        std::array<uint64_t, AnimationValueOp::MaxInputs> arguments = { };
-        std::array<void*, AnimationValueOp::MaxInputs> pArguments = { };
-        uint64_t result = 0;
-
-        for (uint32_t i = 0; i < valueOps.size(); ++i) {
-            auto&& op = valueOps[i];
-
-            if (op.pNode) {
-                m_values[op.output] = op.pNode->Compute(AnimationValueContext(context, op, m_values.data(), m_valueRuntimes[i].Get()));
-                continue;
-            }
-
-            for (uint32_t argument = 0; argument < op.argumentCount; ++argument) {
-                AnimationScalar::Write(op.argumentKinds[argument], m_values[op.inputs[argument]], &arguments[argument]);
-                pArguments[argument] = &arguments[argument];
-            }
-
-            op.pMethod->InvokeRaw(*op.pOwner, pArguments.data(), &result);
-            m_values[op.output] = AnimationScalar::Read(op.resultKind, &result);
-        }
-    }
-
-    void AnimationGraphInstance::UpdateNode(UpdateContext& context, const uint32_t nodeIndex, const float_t weight) {
-        auto&& state = m_nodes[nodeIndex];
-        if (state.updatedFrame == context.frame) {
-            return;
-        }
-        state.updatedFrame = context.frame;
-
-        auto&& programNode = m_pProgram->GetNodes()[nodeIndex];
-        programNode.pNode->Update(AnimationNodeContext(context, *this, programNode, state.pRuntime.Get()), weight);
-    }
-
-    bool AnimationGraphInstance::EvaluateNode(UpdateContext& context, const uint32_t nodeIndex, AnimationPose& pose) {
-        auto&& state = m_nodes[nodeIndex];
-
-        if (state.pCachedPose && state.evaluatedFrame == context.frame) {
-            if (state.cachedResult) {
-                pose.CopyFrom(*state.pCachedPose);
-            }
-            return state.cachedResult;
-        }
-
-        /// узел, вход которого не обновил потребитель, обновляется перед вычислением позы
-        UpdateNode(context, nodeIndex, 1.f);
-
-        auto&& programNode = m_pProgram->GetNodes()[nodeIndex];
-        const bool result = programNode.pNode->Evaluate(AnimationNodeContext(context, *this, programNode, state.pRuntime.Get()), pose);
-
-        if (state.pCachedPose) {
-            state.evaluatedFrame = context.frame;
-            state.cachedResult = result;
-            if (result) {
-                state.pCachedPose->CopyFrom(pose);
-            }
-        }
-
-        return result;
     }
 
     void AnimationGraphInstance::ProposeSyncLeader(const UpdateContext& context, const SR_UTILS_NS::StringAtom group, const AnimationProgramNode* pNode, const float_t weight, const float_t phase) {
@@ -209,7 +114,7 @@ namespace SR_ANIMATIONS_NS {
         }
 
         if (!m_isPrepared) {
-            PrepareNodes(context);
+            m_root.Prepare(context);
             m_isPrepared = true;
         }
 
@@ -234,6 +139,7 @@ namespace SR_ANIMATIONS_NS {
         context.pPosePool = &m_posePool;
         context.pReferencePose = &referencePose;
         context.pAnimatedBones = &m_animatedBones;
+        context.pBoneHierarchy = &context.pSkeleton->GetBoneHierarchy();
 
         EvaluateValues(context);
 
@@ -257,7 +163,7 @@ namespace SR_ANIMATIONS_NS {
         if (machineIndex >= m_machineNodes.size()) {
             return nullptr;
         }
-        auto&& pRuntime = static_cast<AnimationStateMachineNodeRuntime*>(m_nodes[m_machineNodes[machineIndex]].pRuntime.Get());
+        auto&& pRuntime = static_cast<AnimationStateMachineNodeRuntime*>(m_root.GetNodeRuntime(m_machineNodes[machineIndex]));
         return pRuntime ? pRuntime->machine.Get() : nullptr;
     }
 
@@ -337,6 +243,54 @@ namespace SR_ANIMATIONS_NS {
         auto&& pMachine = GetMachine(0);
         auto&& pRuntime = GetMachineRuntime(0);
         return pMachine && pRuntime ? pMachine->GetCurrentStateRuntime(*pRuntime) : nullptr;
+    }
+
+    bool AnimationGraphInstance::PlayOneShot(const SR_UTILS_NS::StringAtom slotName, const SR_UTILS_NS::Path& clipPath) {
+        if (!IsActual()) {
+            Rebuild();
+        }
+
+        bool isPlayed = false;
+
+        for (const uint32_t nodeIndex : m_slotNodes) {
+            auto&& pNode = static_cast<const AnimationSlotNode*>(m_pProgram->GetNodes()[nodeIndex].pNode);
+            auto&& pRuntime = static_cast<AnimationSlotRuntime*>(m_root.GetNodeRuntime(nodeIndex));
+            if (pRuntime && pNode->GetSlotName() == slotName && pNode->Play(*pRuntime, clipPath)) {
+                isPlayed = true;
+            }
+        }
+
+        return isPlayed;
+    }
+
+    void AnimationGraphInstance::StopSlot(const SR_UTILS_NS::StringAtom slotName) {
+        if (!IsActual()) {
+            return;
+        }
+
+        for (const uint32_t nodeIndex : m_slotNodes) {
+            auto&& pNode = static_cast<const AnimationSlotNode*>(m_pProgram->GetNodes()[nodeIndex].pNode);
+            auto&& pRuntime = static_cast<AnimationSlotRuntime*>(m_root.GetNodeRuntime(nodeIndex));
+            if (pRuntime && pNode->GetSlotName() == slotName) {
+                pNode->Stop(*pRuntime);
+            }
+        }
+    }
+
+    bool AnimationGraphInstance::IsSlotPlaying(const SR_UTILS_NS::StringAtom slotName) const {
+        if (!IsActual()) {
+            return false;
+        }
+
+        for (const uint32_t nodeIndex : m_slotNodes) {
+            auto&& pNode = static_cast<const AnimationSlotNode*>(m_pProgram->GetNodes()[nodeIndex].pNode);
+            auto&& pRuntime = static_cast<const AnimationSlotRuntime*>(m_root.GetNodeRuntime(nodeIndex));
+            if (pRuntime && pNode->GetSlotName() == slotName && pRuntime->isPlaying) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     AnimationStateMachineRuntime* AnimationGraphInstance::FindStateMachineRuntime(const AnimationStateMachine* pMachine) const {

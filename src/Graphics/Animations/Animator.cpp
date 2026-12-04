@@ -373,4 +373,26 @@ namespace SR_ANIMATIONS_NS {
     bool Animator::IsStateActive(SR_UTILS_NS::StringAtom name) const {
         return m_instance && m_instance->IsStateActive(name);
     }
+
+    bool Animator::PlayOneShot(SR_UTILS_NS::StringAtom slotName, const SR_UTILS_NS::Path& clipPath) {
+        SyncSources();
+        if (!m_instance) {
+            return false;
+        }
+        if (!m_instance->PlayOneShot(slotName, clipPath)) {
+            SR_WARN("Animator::PlayOneShot() : failed to play \"{}\" in slot \"{}\"!", clipPath, slotName);
+            return false;
+        }
+        return true;
+    }
+
+    void Animator::StopSlot(SR_UTILS_NS::StringAtom slotName) {
+        if (m_instance) {
+            m_instance->StopSlot(slotName);
+        }
+    }
+
+    bool Animator::IsSlotPlaying(SR_UTILS_NS::StringAtom slotName) const {
+        return m_instance && m_instance->IsSlotPlaying(slotName);
+    }
 }

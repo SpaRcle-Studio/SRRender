@@ -89,6 +89,7 @@ namespace SR_ANIMATIONS_NS {
         m_bonesByName.clear();
         m_animationBones.clear();
         m_animationBoneIndices.clear();
+        m_boneHierarchy.Clear();
         m_isReferencePoseDirty = true;
 
         SR_HTYPES_NS::RawMesh::Ptr pRawMesh = GetSkeletonRawMesh().GetRawMesh();
@@ -108,7 +109,7 @@ namespace SR_ANIMATIONS_NS {
 
         m_bonesByName.reserve(SR_HUMANOID_MAX_BONES);
 
-        const SR_HTYPES_NS::Function<void(SR_ANIMATIONS_NS::Bone*)> processBone = [&](SR_ANIMATIONS_NS::Bone* pBone) {
+        const SR_HTYPES_NS::Function<void(SR_ANIMATIONS_NS::Bone*, uint16_t)> processBone = [&](SR_ANIMATIONS_NS::Bone* pBone, uint16_t parent) {
             if (!pBone) {
                 SRHalt0();
                 return;
@@ -122,17 +123,20 @@ namespace SR_ANIMATIONS_NS {
 
             m_bonesByName.emplace(pBone->name, pBone);
 
+            uint16_t index = SR_UINT16_MAX;
             if (m_animationBones.size() < SR_UINT16_MAX) {
-                m_animationBoneIndices.emplace(pBone->name, static_cast<uint16_t>(m_animationBones.size()));
+                index = static_cast<uint16_t>(m_animationBones.size());
+                m_animationBoneIndices.emplace(pBone->name, index);
                 m_animationBones.emplace_back(pBone);
+                m_boneHierarchy.AddBone(pBone->name, parent);
             }
 
             for (auto&& pSubBone : pBone->bones) {
-                processBone(pSubBone.Get());
+                processBone(pSubBone.Get(), index);
             }
         };
 
-        processBone(GetRootBone().Get());
+        processBone(GetRootBone().Get(), SR_UINT16_MAX);
 
         return true;
     }

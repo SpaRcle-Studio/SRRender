@@ -62,6 +62,14 @@ namespace SR_ANIMATIONS_NS {
         /// Плавный переход в стейт: duration в секундах при fixedDuration, иначе в долях длительности текущего стейта
         /// @method
         bool CrossFade(SR_UTILS_NS::StringAtom name, float_t duration, bool fixedDuration);
+        /// Клип поверх входной позы узлов Slot с этим именем, с их маской костей и временем входа и выхода
+        /// @method
+        bool PlayOneShot(SR_UTILS_NS::StringAtom slotName, const SR_UTILS_NS::Path& clipPath);
+        /// Плавный выход клипа слота за время выхода узла
+        /// @method
+        void StopSlot(SR_UTILS_NS::StringAtom slotName);
+        /// @method @evaluate
+        SR_NODISCARD bool IsSlotPlaying(SR_UTILS_NS::StringAtom slotName) const;
         /// @method
         void SetSpeed(float_t speed) { m_speed = speed; }
 

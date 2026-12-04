@@ -12,6 +12,7 @@
 
 namespace SR_ANIMATIONS_NS {
     class AnimationGraphInstance;
+    class AnimationProgramRuntime;
     class AnimationPose;
     struct AnimationProgramNode;
 
@@ -27,9 +28,10 @@ namespace SR_ANIMATIONS_NS {
 
     /// Вызов узла в экземпляре графа: входы узла, их значения и состояние узла
     struct SR_GRAPHICS_DLL_API AnimationNodeContext {
-        AnimationNodeContext(UpdateContext& update, AnimationGraphInstance& instance, const AnimationProgramNode& node, AnimationNodeRuntime* pRuntime)
+        AnimationNodeContext(UpdateContext& update, AnimationProgramRuntime& program, AnimationGraphInstance* pInstance, const AnimationProgramNode& node, AnimationNodeRuntime* pRuntime)
             : update(update)
-            , instance(instance)
+            , program(program)
+            , pInstance(pInstance)
             , node(node)
             , pRuntime(pRuntime)
         { }
@@ -52,7 +54,10 @@ namespace SR_ANIMATIONS_NS {
         template<typename T> SR_NODISCARD T& GetRuntime() const { return *static_cast<T*>(pRuntime); }
 
         UpdateContext& update;
-        AnimationGraphInstance& instance;
+        /// программа графа, которому принадлежит узел: корневого или вложенного
+        AnimationProgramRuntime& program;
+        /// nullptr - граф исполняется без экземпляра, группы синхронизации не работают
+        AnimationGraphInstance* pInstance = nullptr;
         const AnimationProgramNode& node;
         AnimationNodeRuntime* pRuntime = nullptr;
     };

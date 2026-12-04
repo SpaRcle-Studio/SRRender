@@ -8,6 +8,7 @@
 #include <Graphics/Memory/SSBO.h>
 #include <Graphics/Animations/Bone.h>
 #include <Graphics/Animations/AnimationPose.h>
+#include <Graphics/Animations/AnimationBoneMask.h>
 #include <Utils/Animations/SkeletonRig.h>
 
 #include <Utils/ECS/Component.h>
@@ -61,6 +62,7 @@ namespace SR_ANIMATIONS_NS {
         /// Кости в порядке обхода дерева от корня; индекс в этом списке - индекс кости в AnimationPose
         SR_NODISCARD uint16_t GetAnimationBonesCount() const noexcept { return static_cast<uint16_t>(m_animationBones.size()); }
         SR_NODISCARD uint16_t GetAnimationBoneIndex(SR_UTILS_NS::StringAtom name) const;
+        SR_NODISCARD const AnimationBoneHierarchy& GetBoneHierarchy() const noexcept { return m_boneHierarchy; }
         /// Локальные трансформы костей до первого применения анимации
         SR_NODISCARD const AnimationPose& GetReferencePose();
         /// Записывает в трансформы костей компоненты позы по маске AnimationPoseComponent.
@@ -106,6 +108,7 @@ namespace SR_ANIMATIONS_NS {
 
         SR_UTILS_NS::Vector<Bone*> m_animationBones;
         SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, uint16_t> m_animationBoneIndices;
+        AnimationBoneHierarchy m_boneHierarchy;
         AnimationPose m_referencePose;
         SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> m_referencePoseBones;
         bool m_isReferencePoseDirty = true;

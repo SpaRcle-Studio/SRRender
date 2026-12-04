@@ -109,7 +109,7 @@ namespace SR_ANIMATIONS_NS {
                 continue;
             }
 
-            const float_t time = runtime.phase * sampleRuntime.duration;
+            const float_t time = std::fmod(runtime.phase + m_samples[i].phaseOffset, 1.f) * sampleRuntime.duration;
 
             if (!hasPose) {
                 AnimationClipPlayback::Sample(context.update, sampleRuntime, *pChannels, time, pose);

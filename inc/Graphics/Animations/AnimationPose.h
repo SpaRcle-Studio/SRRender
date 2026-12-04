@@ -30,6 +30,12 @@ namespace SR_ANIMATIONS_NS {
         void CopyFrom(const AnimationPose& other);
         /// this = this * (1 - factor) + other * factor
         void BlendTo(const AnimationPose& other, float_t factor, QuaternionBlendMode quaternionBlendMode);
+        /// Как BlendTo, но фактор кости умножается на её вес; кости за пределами весов не меняются
+        void BlendTo(const AnimationPose& other, float_t factor, const SR_UTILS_NS::Vector<float_t>& boneWeights, QuaternionBlendMode quaternionBlendMode);
+        /// this = разница this относительно base: translation - разность, rotation - inverse(base) * this, scale - отношение
+        void MakeAdditive(const AnimationPose& base);
+        /// this = this + additive * alpha в тех же величинах, что даёт MakeAdditive
+        void ApplyAdditive(const AnimationPose& additive, float_t alpha);
 
         SR_NODISCARD uint16_t GetBonesCount() const noexcept { return static_cast<uint16_t>(m_translations.size()); }
 

@@ -20,6 +20,12 @@ namespace SR_ANIMATIONS_NS {
 
     /// ----------------------------------------------------------------------------------------------------------------
 
+    void AnimationReferencePoseNode::GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const {
+        outputs.emplace_back(MakePosePin("Pose"));
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
     AnimationClipPlayerNode::AnimationClipPlayerNode()
         : Super()
         , m_clip(AnimationClip::GetClassStaticName(), AnimationClipData::GetClassStaticName())

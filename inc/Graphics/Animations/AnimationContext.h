@@ -12,6 +12,7 @@ namespace SR_ANIMATIONS_NS {
     class AnimationPosePool;
     class AnimationGraph;
     class AnimationGraphInstance;
+    class AnimationBoneHierarchy;
     class Skeleton;
     class SkeletonRig;
     struct AnimationStateEvent;
@@ -30,6 +31,8 @@ namespace SR_ANIMATIONS_NS {
         const AnimationPose* pReferencePose = nullptr;
         /// Маска AnimationPoseComponent по костям: какие компоненты записываются в трансформы
         SR_UTILS_NS::Vector<uint8_t>* pAnimatedBones = nullptr;
+        /// Иерархия костей позы для масок костей; nullptr - маски не применяются
+        const AnimationBoneHierarchy* pBoneHierarchy = nullptr;
 
         AnimationGraph* pGraph = nullptr;
         AnimationGraphInstance* pInstance = nullptr;

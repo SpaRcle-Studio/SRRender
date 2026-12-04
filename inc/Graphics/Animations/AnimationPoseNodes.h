@@ -26,6 +26,19 @@ namespace SR_ANIMATIONS_NS {
 
     /// ----------------------------------------------------------------------------------------------------------------
 
+    /// @category(Pose)
+    class SR_GRAPHICS_DLL_API AnimationReferencePoseNode final : public AnimationPoseNode {
+        SR_CLASS()
+        using Super = AnimationPoseNode;
+    public:
+        SR_NODISCARD SR_UTILS_NS::StringAtom GetTitle() const override { return "Reference Pose"; }
+        void GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const override;
+        SR_NODISCARD bool Evaluate(const AnimationNodeContext& context, AnimationPose& pose) const override { return true; }
+
+    };
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
     class SR_GRAPHICS_DLL_API AnimationClipPlayerRuntime final : public AnimationNodeRuntime {
     public:
         AnimationClipStateRuntime playback;

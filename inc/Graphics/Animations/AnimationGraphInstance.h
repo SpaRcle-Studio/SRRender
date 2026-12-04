@@ -8,6 +8,7 @@
 #include <Graphics/Animations/AnimationGraph.h>
 #include <Graphics/Animations/AnimationStateMachine.h>
 #include <Graphics/Animations/AnimationPose.h>
+#include <Graphics/Animations/AnimationProgramRuntime.h>
 
 namespace SR_ANIMATIONS_NS {
     class AnimationStateMachineNode;
@@ -25,14 +26,12 @@ namespace SR_ANIMATIONS_NS {
     public:
         void Update(UpdateContext& context);
 
-        /// Значения всех ячеек программы на этот кадр; вызывается до фазы обновления узлов позы
-        void EvaluateValues(UpdateContext& context);
-        SR_NODISCARD float_t GetValue(uint32_t slot) const noexcept { return m_values[slot]; }
-
-        /// Фаза обновления узла программы; повторный вызов в том же кадре узел не обновляет
-        void UpdateNode(UpdateContext& context, uint32_t nodeIndex, float_t weight);
-        /// Фаза позы узла программы; поза узла с несколькими потребителями вычисляется один раз за кадр
-        SR_NODISCARD bool EvaluateNode(UpdateContext& context, uint32_t nodeIndex, AnimationPose& pose);
+        /// Значения всех ячеек корневой программы на этот кадр; вызывается до фазы обновления узлов позы
+        void EvaluateValues(UpdateContext& context) { m_root.EvaluateValues(context); }
+        /// Фаза обновления узла корневой программы; повторный вызов в том же кадре узел не обновляет
+        void UpdateNode(UpdateContext& context, uint32_t nodeIndex, float_t weight) { m_root.UpdateNode(context, this, nodeIndex, weight); }
+        /// Фаза позы узла корневой программы; поза узла с несколькими потребителями вычисляется один раз за кадр
+        SR_NODISCARD bool EvaluateNode(UpdateContext& context, uint32_t nodeIndex, AnimationPose& pose) { return m_root.EvaluateNode(context, this, nodeIndex, pose); }
 
         /// Фаза обновления: узел предлагает себя лидером группы синхронизации, лидером кадра становится узел с наибольшим весом
         void ProposeSyncLeader(const UpdateContext& context, SR_UTILS_NS::StringAtom group, const AnimationProgramNode* pNode, float_t weight, float_t phase);
@@ -47,6 +46,11 @@ namespace SR_ANIMATIONS_NS {
         /// Текущий стейт первой стейт-машины графа
         SR_NODISCARD const AnimationState* GetCurrentState() const;
         SR_NODISCARD const AnimationStateRuntime* GetCurrentStateRuntime() const;
+
+        /// Запускает клип во всех узлах Slot с этим именем; false - слота нет или клип не загрузился
+        bool PlayOneShot(SR_UTILS_NS::StringAtom slotName, const SR_UTILS_NS::Path& clipPath);
+        void StopSlot(SR_UTILS_NS::StringAtom slotName);
+        SR_NODISCARD bool IsSlotPlaying(SR_UTILS_NS::StringAtom slotName) const;
 
         /// События входа и выхода стейтов последнего обновления и вызовов Play/CrossFade после него
         SR_NODISCARD const SR_UTILS_NS::Vector<AnimationStateEvent>& GetStateEvents() const noexcept { return m_stateEvents; }
@@ -64,15 +68,6 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD AnimationStateMachineRuntime* FindStateMachineRuntime(const AnimationStateMachine* pMachine) const;
 
     private:
-        struct NodeState {
-            AnimationNodeRuntime::Ptr pRuntime;
-            /// поза за кадр evaluatedFrame, только у узла с несколькими потребителями
-            SR_UTILS_NS::RawPointerHolder<AnimationPose> pCachedPose;
-            uint64_t updatedFrame = SR_UINT64_MAX;
-            uint64_t evaluatedFrame = SR_UINT64_MAX;
-            bool cachedResult = false;
-        };
-
         struct SyncGroup {
             const AnimationProgramNode* pLeader = nullptr;
             uint64_t frame = SR_UINT64_MAX;
@@ -82,8 +77,6 @@ namespace SR_ANIMATIONS_NS {
 
         void Rebuild();
         void SyncParameters();
-        /// Узлы запускают фоновую подготовку (ретаргет) до того, как их начнут проигрывать
-        void PrepareNodes(const UpdateContext& context) const;
         SR_NODISCARD bool IsActual() const noexcept;
         SR_NODISCARD const AnimationStateMachine* GetMachine(uint32_t machineIndex) const;
         SR_NODISCARD AnimationStateMachineRuntime* GetMachineRuntime(uint32_t machineIndex) const;
@@ -98,14 +91,11 @@ namespace SR_ANIMATIONS_NS {
         bool m_isPrepared = false;
 
         AnimationParameterValues m_parameters;
-        /// выровнен по узлам программы
-        SR_UTILS_NS::Vector<NodeState> m_nodes;
-        /// индексы узлов программы со стейт-машинами в порядке программы
+        AnimationProgramRuntime m_root;
+        /// индексы узлов корневой программы со стейт-машинами в порядке программы
         SR_UTILS_NS::Vector<uint32_t> m_machineNodes;
-        SR_UTILS_NS::Vector<float_t> m_values;
+        SR_UTILS_NS::Vector<uint32_t> m_slotNodes;
         SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, SyncGroup> m_syncGroups;
-        /// выровнен по операциям значений программы
-        SR_UTILS_NS::Vector<AnimationNodeRuntime::Ptr> m_valueRuntimes;
 
         AnimationPose m_pose;
         AnimationPosePool m_posePool;

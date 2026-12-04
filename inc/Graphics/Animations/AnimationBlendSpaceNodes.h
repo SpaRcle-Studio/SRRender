@@ -18,10 +18,12 @@ namespace SR_ANIMATIONS_NS {
         AnimationBlendSample();
 
     public:
-        /// @property
+        /// @property @hideAssetData
         SR_UTILS_NS::AssetSlot clip;
         /// @property @tooltip(Координаты точки; Y используется только в 2D)
         SR_MATH_NS::FVector2 position;
+        /// @property @drag(0.01f) @range(0.f, 1.f) @tooltip(Сдвиг нормализованного времени клипа относительно общей фазы: выравнивает опорную ногу разных клипов)
+        float_t phaseOffset = 0.f;
 
     };
 

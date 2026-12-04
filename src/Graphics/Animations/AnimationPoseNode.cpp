@@ -5,6 +5,7 @@
 #include <Graphics/Animations/AnimationPoseNode.h>
 #include <Graphics/Animations/AnimationProgram.h>
 #include <Graphics/Animations/AnimationGraphInstance.h>
+#include <Graphics/Animations/AnimationProgramRuntime.h>
 
 #include <Utils/Reflection/ReflectedType.h>
 
@@ -17,43 +18,43 @@ namespace SR_ANIMATIONS_NS {
 
     void AnimationNodeContext::UpdateInput(const uint32_t pin, const float_t weight) const {
         if (HasPoseInput(pin)) {
-            instance.UpdateNode(update, node.inputs[pin].node, weight);
+            program.UpdateNode(update, pInstance, node.inputs[pin].node, weight);
         }
     }
 
     bool AnimationNodeContext::EvaluateInput(const uint32_t pin, AnimationPose& pose) const {
-        return HasPoseInput(pin) && instance.EvaluateNode(update, node.inputs[pin].node, pose);
+        return HasPoseInput(pin) && program.EvaluateNode(update, pInstance, node.inputs[pin].node, pose);
     }
 
     void AnimationNodeContext::ProposeSyncLeader(const SR_UTILS_NS::StringAtom group, const float_t weight, const float_t phase) const {
-        if (!group.empty()) {
-            instance.ProposeSyncLeader(update, group, &node, weight, phase);
+        if (!group.empty() && pInstance) {
+            pInstance->ProposeSyncLeader(update, group, &node, weight, phase);
         }
     }
 
     bool AnimationNodeContext::GetSyncLeaderPhase(const SR_UTILS_NS::StringAtom group, float_t& phase) const {
-        return !group.empty() && instance.GetSyncLeaderPhase(update, group, &node, phase);
+        return !group.empty() && pInstance && pInstance->GetSyncLeaderPhase(update, group, &node, phase);
     }
 
     float_t AnimationNodeContext::GetFloat(const uint32_t pin, const float_t fallback) const {
         if (pin >= node.inputs.size() || node.inputs[pin].value == SR_ID_INVALID) {
             return fallback;
         }
-        return instance.GetValue(node.inputs[pin].value);
+        return program.GetValue(node.inputs[pin].value);
     }
 
     int32_t AnimationNodeContext::GetInt(const uint32_t pin, const int32_t fallback) const {
         if (pin >= node.inputs.size() || node.inputs[pin].value == SR_ID_INVALID) {
             return fallback;
         }
-        return static_cast<int32_t>(std::round(instance.GetValue(node.inputs[pin].value)));
+        return static_cast<int32_t>(std::round(program.GetValue(node.inputs[pin].value)));
     }
 
     bool AnimationNodeContext::GetBool(const uint32_t pin, const bool fallback) const {
         if (pin >= node.inputs.size() || node.inputs[pin].value == SR_ID_INVALID) {
             return fallback;
         }
-        return !SR_EQUALS(instance.GetValue(node.inputs[pin].value), 0.f);
+        return !SR_EQUALS(program.GetValue(node.inputs[pin].value), 0.f);
     }
 
     /// ----------------------------------------------------------------------------------------------------------------
