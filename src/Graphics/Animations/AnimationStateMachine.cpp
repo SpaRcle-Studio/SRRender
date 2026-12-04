@@ -3,8 +3,9 @@
 //
 
 #include <Graphics/Animations/AnimationStateMachine.h>
-#include <Graphics/Animations/AnimationGraphNode.h>
 #include <Graphics/Animations/AnimationPose.h>
+
+#include <Utils/Flux/Graph/FluxNativeNode.h>
 
 #include <Codegen/AnimationStateMachine.generated.hpp>
 
@@ -84,8 +85,8 @@ namespace SR_ANIMATIONS_NS {
     }
 
     void AnimationStateMachine::MarkDirty() {
-        if (m_node) {
-            m_node->MarkGraphDirty();
+        if (m_pNode) {
+            m_pNode->MarkGraphDirty();
         }
         else if (m_ownerState) {
             if (auto&& pParent = m_ownerState->GetMachine()) {
@@ -198,7 +199,37 @@ namespace SR_ANIMATIONS_NS {
             }
         }
 
-        EvaluatePose(context, runtime);
+        AdvanceTransition(context, runtime);
+
+        AnimationPose* const pPose = context.pPose;
+        context.pPose = nullptr;
+
+        if (runtime.HasTransition() && !runtime.isSourceSnapshot) {
+            UpdateState(context, runtime, runtime.currentState);
+        }
+        UpdateState(context, runtime, runtime.HasTransition() ? runtime.transitionDestination : runtime.currentState);
+
+        context.pPose = pPose;
+    }
+
+    void AnimationStateMachine::AdvanceTransition(UpdateContext& context, AnimationStateMachineRuntime& runtime) const {
+        if (!runtime.HasTransition()) {
+            return;
+        }
+
+        runtime.transitionTime += context.dt;
+
+        if (runtime.transitionOwner < runtime.transitions.size() && runtime.transitionIndex < runtime.transitions[runtime.transitionOwner].size()) {
+            runtime.transitions[runtime.transitionOwner][runtime.transitionIndex].dtCapacity = runtime.transitionTime;
+        }
+
+        if (GetTransitionProgress(runtime) >= 1.f) {
+            CompleteTransition(runtime, context.pStateEvents);
+        }
+    }
+
+    float_t AnimationStateMachine::GetTransitionProgress(const AnimationStateMachineRuntime& runtime) const {
+        return runtime.transitionDuration > 0.f ? SR_CLAMP(runtime.transitionTime / runtime.transitionDuration, 0.f, 1.f) : 1.f;
     }
 
     AnimationStateMachine::StepResult AnimationStateMachine::Step(UpdateContext& context, AnimationStateMachineRuntime& runtime) const {
@@ -430,26 +461,19 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    void AnimationStateMachine::EvaluatePose(UpdateContext& context, AnimationStateMachineRuntime& runtime) const {
+    void AnimationStateMachine::Evaluate(UpdateContext& context, AnimationStateMachineRuntime& runtime) const {
+        SR_TRACY_ZONE;
+
+        if (!context.pPose || runtime.states.size() != m_states.size()) SR_UNLIKELY_ATTRIBUTE {
+            return;
+        }
+
         if (!runtime.HasTransition()) {
             UpdateState(context, runtime, runtime.currentState);
             return;
         }
 
-        runtime.transitionTime += context.dt;
-
-        const float_t progress = runtime.transitionDuration > 0.f ? SR_CLAMP(runtime.transitionTime / runtime.transitionDuration, 0.f, 1.f) : 1.f;
-
-        if (runtime.transitionOwner < runtime.transitions.size() && runtime.transitionIndex < runtime.transitions[runtime.transitionOwner].size()) {
-            runtime.transitions[runtime.transitionOwner][runtime.transitionIndex].dtCapacity = runtime.transitionTime;
-        }
-
-        if (progress >= 1.f) {
-            const uint32_t destination = runtime.transitionDestination;
-            CompleteTransition(runtime, context.pStateEvents);
-            UpdateState(context, runtime, destination);
-            return;
-        }
+        const float_t progress = GetTransitionProgress(runtime);
 
         AnimationPose* const pPose = context.pPose;
 
@@ -936,7 +960,14 @@ namespace SR_ANIMATIONS_NS {
 
     void AnimationSubStateMachineState::Update(UpdateContext& context, AnimationStateRuntime& runtime) const {
         auto&& subRuntime = static_cast<AnimationSubStateMachineRuntime&>(runtime);
-        if (m_subMachine && subRuntime.machine) {
+        if (!m_subMachine || !subRuntime.machine) {
+            return;
+        }
+
+        if (context.pPose) {
+            m_subMachine->Evaluate(context, *subRuntime.machine);
+        }
+        else {
             m_subMachine->Update(context, *subRuntime.machine);
         }
     }

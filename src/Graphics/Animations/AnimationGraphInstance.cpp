@@ -3,6 +3,7 @@
 //
 
 #include <Graphics/Animations/AnimationGraphInstance.h>
+#include <Graphics/Animations/AnimationPoseNodes.h>
 #include <Graphics/Animations/Skeleton.h>
 
 namespace SR_ANIMATIONS_NS {
@@ -13,7 +14,7 @@ namespace SR_ANIMATIONS_NS {
     }
 
     AnimationGraphInstance::~AnimationGraphInstance() {
-        m_stateMachines.clear();
+        m_nodes.clear();
     }
 
     AnimationParameterValues& AnimationGraphInstance::GetParameters() {
@@ -28,17 +29,15 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    void AnimationGraphInstance::PrepareStates(const UpdateContext& context) const {
+    void AnimationGraphInstance::PrepareNodes(const UpdateContext& context) const {
         SR_TRACY_ZONE;
 
-        for (auto&& pNode : m_graph->GetNodes()) {
-            if (!pNode || pNode->GetMeta() != AnimationGraphNodeStateMachine::GetMetaStatic()) {
-                continue;
-            }
+        if (!m_pProgram) {
+            return;
+        }
 
-            if (auto&& pMachine = pNode.StaticCast<AnimationGraphNodeStateMachine>()->GetMachine()) {
-                pMachine->Prepare(context);
-            }
+        for (auto&& node : m_pProgram->GetNodes()) {
+            node.pNode->Prepare(context);
         }
     }
 
@@ -55,8 +54,10 @@ namespace SR_ANIMATIONS_NS {
     void AnimationGraphInstance::Rebuild() {
         SR_TRACY_ZONE;
 
-        m_stateMachines.clear();
+        m_nodes.clear();
+        m_machineNodes.clear();
         m_animatedBones.clear();
+        m_pProgram = nullptr;
         m_isPrepared = false;
 
         if (!m_graph) {
@@ -66,19 +67,64 @@ namespace SR_ANIMATIONS_NS {
         m_revision = m_graph->GetRevision();
         SyncParameters();
 
-        auto&& nodes = m_graph->GetNodes();
-        m_stateMachines.resize(nodes.size());
+        m_pProgram = m_graph->GetProgram();
+        if (!m_pProgram) {
+            return;
+        }
 
-        for (uint32_t i = 0; i < nodes.size(); ++i) {
-            if (!nodes[i] || nodes[i]->GetMeta() != AnimationGraphNodeStateMachine::GetMetaStatic()) {
-                continue;
+        auto&& programNodes = m_pProgram->GetNodes();
+        m_nodes.resize(programNodes.size());
+
+        for (uint32_t i = 0; i < programNodes.size(); ++i) {
+            auto&& programNode = programNodes[i];
+            m_nodes[i].pRuntime = programNode.pNode->CreateRuntime();
+
+            if (programNode.consumers > 1) {
+                m_nodes[i].pCachedPose = new AnimationPose();
             }
 
-            auto&& pMachine = nodes[i].StaticCast<AnimationGraphNodeStateMachine>()->GetMachine();
-            if (pMachine) {
-                m_stateMachines[i] = pMachine->CreateRuntime(true);
+            if (dynamic_cast<const AnimationStateMachineNode*>(programNode.pNode)) {
+                m_machineNodes.emplace_back(i);
             }
         }
+    }
+
+    void AnimationGraphInstance::UpdateNode(UpdateContext& context, const uint32_t nodeIndex, const float_t weight) {
+        auto&& state = m_nodes[nodeIndex];
+        if (state.updatedFrame == context.frame) {
+            return;
+        }
+        state.updatedFrame = context.frame;
+
+        auto&& programNode = m_pProgram->GetNodes()[nodeIndex];
+        programNode.pNode->Update(AnimationNodeContext(context, *this, programNode, state.pRuntime.Get()), weight);
+    }
+
+    bool AnimationGraphInstance::EvaluateNode(UpdateContext& context, const uint32_t nodeIndex, AnimationPose& pose) {
+        auto&& state = m_nodes[nodeIndex];
+
+        if (state.pCachedPose && state.evaluatedFrame == context.frame) {
+            if (state.cachedResult) {
+                pose.CopyFrom(*state.pCachedPose);
+            }
+            return state.cachedResult;
+        }
+
+        /// узел, вход которого не обновил потребитель, обновляется перед вычислением позы
+        UpdateNode(context, nodeIndex, 1.f);
+
+        auto&& programNode = m_pProgram->GetNodes()[nodeIndex];
+        const bool result = programNode.pNode->Evaluate(AnimationNodeContext(context, *this, programNode, state.pRuntime.Get()), pose);
+
+        if (state.pCachedPose) {
+            state.evaluatedFrame = context.frame;
+            state.cachedResult = result;
+            if (result) {
+                state.pCachedPose->CopyFrom(pose);
+            }
+        }
+
+        return result;
     }
 
     void AnimationGraphInstance::Update(UpdateContext& context) {
@@ -94,14 +140,13 @@ namespace SR_ANIMATIONS_NS {
 
         SyncParameters();
 
-        if (!m_isPrepared) {
-            PrepareStates(context);
-            m_isPrepared = true;
+        if (!m_pProgram) {
+            return;
         }
 
-        auto&& pFinal = m_graph->GetFinal();
-        if (!pFinal) {
-            return;
+        if (!m_isPrepared) {
+            PrepareNodes(context);
+            m_isPrepared = true;
         }
 
         auto&& referencePose = context.pSkeleton->GetReferencePose();
@@ -121,21 +166,33 @@ namespace SR_ANIMATIONS_NS {
         context.pGraph = m_graph.Get();
         context.pParameters = &m_parameters;
         context.pStateEvents = &m_stateEvents;
-        context.pPose = &m_pose;
+        context.pPose = nullptr;
         context.pPosePool = &m_posePool;
         context.pReferencePose = &referencePose;
         context.pAnimatedBones = &m_animatedBones;
 
-        if (pFinal->Update(context)) {
+        const uint32_t output = m_pProgram->GetOutput();
+        UpdateNode(context, output, 1.f);
+
+        if (EvaluateNode(context, output, m_pose)) {
             context.pSkeleton->ApplyPose(m_pose, m_animatedBones, context.tolerance);
         }
     }
 
-    const AnimationStateMachine* AnimationGraphInstance::GetMachine(uint32_t nodeIndex) const {
-        if (!m_graph || nodeIndex >= m_stateMachines.size() || !m_stateMachines[nodeIndex]) {
+    const AnimationStateMachine* AnimationGraphInstance::GetMachine(const uint32_t machineIndex) const {
+        if (!m_pProgram || machineIndex >= m_machineNodes.size()) {
             return nullptr;
         }
-        return m_graph->GetNodes()[nodeIndex].StaticCast<AnimationGraphNodeStateMachine>()->GetMachine().Get();
+        auto&& pNode = static_cast<const AnimationStateMachineNode*>(m_pProgram->GetNodes()[m_machineNodes[machineIndex]].pNode);
+        return pNode->GetMachine().Get();
+    }
+
+    AnimationStateMachineRuntime* AnimationGraphInstance::GetMachineRuntime(const uint32_t machineIndex) const {
+        if (machineIndex >= m_machineNodes.size()) {
+            return nullptr;
+        }
+        auto&& pRuntime = static_cast<AnimationStateMachineNodeRuntime*>(m_nodes[m_machineNodes[machineIndex]].pRuntime.Get());
+        return pRuntime ? pRuntime->machine.Get() : nullptr;
     }
 
     bool AnimationGraphInstance::Play(SR_UTILS_NS::StringAtom stateName, float_t normalizedTime) {
@@ -143,10 +200,11 @@ namespace SR_ANIMATIONS_NS {
             Rebuild();
         }
 
-        for (uint32_t i = 0; i < m_stateMachines.size(); ++i) {
+        for (uint32_t i = 0; i < m_machineNodes.size(); ++i) {
             auto&& pMachine = GetMachine(i);
-            if (pMachine && pMachine->HasState(stateName)) {
-                return pMachine->Play(stateName, normalizedTime, *m_stateMachines[i], &m_stateEvents);
+            auto&& pRuntime = GetMachineRuntime(i);
+            if (pMachine && pRuntime && pMachine->HasState(stateName)) {
+                return pMachine->Play(stateName, normalizedTime, *pRuntime, &m_stateEvents);
             }
         }
 
@@ -158,10 +216,11 @@ namespace SR_ANIMATIONS_NS {
             Rebuild();
         }
 
-        for (uint32_t i = 0; i < m_stateMachines.size(); ++i) {
+        for (uint32_t i = 0; i < m_machineNodes.size(); ++i) {
             auto&& pMachine = GetMachine(i);
-            if (pMachine && pMachine->HasState(stateName)) {
-                return pMachine->CrossFade(stateName, duration, fixedDuration, *m_stateMachines[i], &m_stateEvents);
+            auto&& pRuntime = GetMachineRuntime(i);
+            if (pMachine && pRuntime && pMachine->HasState(stateName)) {
+                return pMachine->CrossFade(stateName, duration, fixedDuration, *pRuntime, &m_stateEvents);
             }
         }
 
@@ -173,9 +232,10 @@ namespace SR_ANIMATIONS_NS {
             return false;
         }
 
-        for (uint32_t i = 0; i < m_stateMachines.size(); ++i) {
+        for (uint32_t i = 0; i < m_machineNodes.size(); ++i) {
             auto&& pMachine = GetMachine(i);
-            if (pMachine && pMachine->IsStateActive(stateName, *m_stateMachines[i])) {
+            auto&& pRuntime = GetMachineRuntime(i);
+            if (pMachine && pRuntime && pMachine->IsStateActive(stateName, *pRuntime)) {
                 return true;
             }
         }
@@ -188,13 +248,9 @@ namespace SR_ANIMATIONS_NS {
             return false;
         }
 
-        for (uint32_t i = 0; i < m_stateMachines.size(); ++i) {
-            if (auto&& pMachine = GetMachine(i)) {
-                return pMachine->IsInTransition(*m_stateMachines[i]);
-            }
-        }
-
-        return false;
+        auto&& pMachine = GetMachine(0);
+        auto&& pRuntime = GetMachineRuntime(0);
+        return pMachine && pRuntime && pMachine->IsInTransition(*pRuntime);
     }
 
     const AnimationState* AnimationGraphInstance::GetCurrentState() const {
@@ -202,13 +258,9 @@ namespace SR_ANIMATIONS_NS {
             return nullptr;
         }
 
-        for (uint32_t i = 0; i < m_stateMachines.size(); ++i) {
-            if (auto&& pMachine = GetMachine(i)) {
-                return pMachine->GetCurrentState(*m_stateMachines[i]);
-            }
-        }
-
-        return nullptr;
+        auto&& pMachine = GetMachine(0);
+        auto&& pRuntime = GetMachineRuntime(0);
+        return pMachine && pRuntime ? pMachine->GetCurrentState(*pRuntime) : nullptr;
     }
 
     const AnimationStateRuntime* AnimationGraphInstance::GetCurrentStateRuntime() const {
@@ -216,20 +268,9 @@ namespace SR_ANIMATIONS_NS {
             return nullptr;
         }
 
-        for (uint32_t i = 0; i < m_stateMachines.size(); ++i) {
-            if (auto&& pMachine = GetMachine(i)) {
-                return pMachine->GetCurrentStateRuntime(*m_stateMachines[i]);
-            }
-        }
-
-        return nullptr;
-    }
-
-    AnimationStateMachineRuntime* AnimationGraphInstance::GetStateMachineRuntime(uint64_t nodeIndex) const {
-        if (nodeIndex >= m_stateMachines.size()) {
-            return nullptr;
-        }
-        return m_stateMachines[nodeIndex].Get();
+        auto&& pMachine = GetMachine(0);
+        auto&& pRuntime = GetMachineRuntime(0);
+        return pMachine && pRuntime ? pMachine->GetCurrentStateRuntime(*pRuntime) : nullptr;
     }
 
     AnimationStateMachineRuntime* AnimationGraphInstance::FindStateMachineRuntime(const AnimationStateMachine* pMachine) const {
@@ -237,13 +278,9 @@ namespace SR_ANIMATIONS_NS {
             return nullptr;
         }
 
-        auto&& nodes = m_graph->GetNodes();
-        for (uint32_t i = 0; i < nodes.size() && i < m_stateMachines.size(); ++i) {
-            if (!m_stateMachines[i]) {
-                continue;
-            }
-            if (nodes[i].StaticCast<AnimationGraphNodeStateMachine>()->GetMachine().Get() == pMachine) {
-                return m_stateMachines[i].Get();
+        for (uint32_t i = 0; i < m_machineNodes.size(); ++i) {
+            if (GetMachine(i) == pMachine) {
+                return GetMachineRuntime(i);
             }
         }
 

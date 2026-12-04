@@ -1,0 +1,79 @@
+//
+// Created by Monika on 04.12.2026.
+//
+
+#ifndef SR_ENGINE_GRAPHICS_ANIMATION_POSE_NODE_H
+#define SR_ENGINE_GRAPHICS_ANIMATION_POSE_NODE_H
+
+#include <Graphics/Animations/AnimationContext.h>
+
+#include <Utils/Flux/Graph/FluxNativeNode.h>
+#include <Utils/Types/RawPointerHolder.h>
+
+namespace SR_ANIMATIONS_NS {
+    class AnimationGraphInstance;
+    class AnimationPose;
+    struct AnimationProgramNode;
+
+    /// Состояние узла в экземпляре графа
+    class SR_GRAPHICS_DLL_API AnimationNodeRuntime : public SR_UTILS_NS::NonCopyable {
+    public:
+        using Ptr = SR_UTILS_NS::RawPointerHolder<AnimationNodeRuntime>;
+
+    public:
+        ~AnimationNodeRuntime() override = default;
+
+    };
+
+    /// Вызов узла в экземпляре графа: входы узла, их значения и состояние узла
+    struct SR_GRAPHICS_DLL_API AnimationNodeContext {
+        AnimationNodeContext(UpdateContext& update, AnimationGraphInstance& instance, const AnimationProgramNode& node, AnimationNodeRuntime* pRuntime)
+            : update(update)
+            , instance(instance)
+            , node(node)
+            , pRuntime(pRuntime)
+        { }
+
+        SR_NODISCARD bool HasPoseInput(uint32_t pin) const;
+        void UpdateInput(uint32_t pin, float_t weight) const;
+        /// Поза входа в pose; false - вход не подключен или позы не дал, pose тогда не меняется
+        SR_NODISCARD bool EvaluateInput(uint32_t pin, AnimationPose& pose) const;
+
+        /// Значение подключенного входа, fallback - если пин не подключен
+        SR_NODISCARD float_t GetFloat(uint32_t pin, float_t fallback) const;
+        SR_NODISCARD int32_t GetInt(uint32_t pin, int32_t fallback) const;
+        SR_NODISCARD bool GetBool(uint32_t pin, bool fallback) const;
+
+        template<typename T> SR_NODISCARD T& GetRuntime() const { return *static_cast<T*>(pRuntime); }
+
+        UpdateContext& update;
+        AnimationGraphInstance& instance;
+        const AnimationProgramNode& node;
+        AnimationNodeRuntime* pRuntime = nullptr;
+    };
+
+    /// Узел графа позы. Исполняется анимационным бэкендом в две фазы за кадр: Update - время, логика
+    /// и веса входов, Evaluate - запись позы. Входы с нулевым весом обновляются, но не вычисляются.
+    /// @abstract
+    class SR_GRAPHICS_DLL_API AnimationPoseNode : public SR_FLUX_NS::FluxNativeNode {
+        SR_CLASS()
+        using Super = SR_FLUX_NS::FluxNativeNode;
+    public:
+        SR_NODISCARD bool SupportsDomain(SR_FLUX_NS::FluxGraphDomain domain) const override;
+
+        SR_NODISCARD virtual AnimationNodeRuntime::Ptr CreateRuntime() const;
+        /// Запускает подготовку данных под скелет экземпляра (фоновый ретаргет) до первого проигрывания
+        virtual void Prepare(const UpdateContext& context) const { }
+        /// Один раз за кадр, даже если выход узла подключен к нескольким входам. По умолчанию обновляет все входы позы с тем же весом
+        virtual void Update(const AnimationNodeContext& context, float_t weight) const;
+        /// pose содержит reference pose; false - узел позы не дал
+        SR_NODISCARD virtual bool Evaluate(const AnimationNodeContext& context, AnimationPose& pose) const { return false; }
+
+    protected:
+        SR_NODISCARD static SR_FLUX_NS::FluxNativePin MakePosePin(SR_UTILS_NS::StringAtom name);
+        SR_NODISCARD static SR_FLUX_NS::FluxNativePin MakeFloatPin(SR_UTILS_NS::StringAtom name);
+
+    };
+}
+
+#endif //SR_ENGINE_GRAPHICS_ANIMATION_POSE_NODE_H

@@ -71,7 +71,8 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD SR_UTILS_NS::StringAtom GetStateName() const noexcept;
 
         SR_NODISCARD virtual AnimationStateRuntime::Ptr CreateRuntime() const;
-        /// Записывает позу стейта в context.pPose. Повторный вызов в том же context.frame не продвигает время
+        /// Записывает позу стейта в context.pPose; без позы только продвигает время и логику.
+        /// Повторный вызов в том же context.frame время не продвигает
         virtual void Update(UpdateContext& context, AnimationStateRuntime& runtime) const { }
         /// Запускает подготовку данных под скелет экземпляра (фоновый ретаргет) до первого проигрывания
         virtual void Prepare(const UpdateContext& context) const { }
@@ -173,10 +174,6 @@ namespace SR_ANIMATIONS_NS {
 
         SR_NODISCARD const SR_UTILS_NS::AssetSlot& GetClipSlot() const noexcept { return m_clip; }
         SR_NODISCARD SR_UTILS_NS::StringAtom GetDefaultStateName() const noexcept override;
-
-    private:
-        bool Compile(UpdateContext& context, AnimationClipStateRuntime& runtime, const SR_UTILS_NS::Vector<AnimationChannel>& channels) const;
-        void AdvanceTime(const UpdateContext& context, AnimationClipStateRuntime& runtime, const AnimationClipData& clip) const;
 
     protected:
         /// @property

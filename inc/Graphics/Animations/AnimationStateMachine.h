@@ -9,6 +9,10 @@
 #include <Graphics/Animations/AnimationParameters.h>
 #include <Graphics/Animations/AnimationPose.h>
 
+namespace SR_FLUX_NS {
+    class FluxNativeNode;
+}
+
 namespace SR_ANIMATIONS_NS {
     class AnimationGraph;
 
@@ -89,8 +93,11 @@ namespace SR_ANIMATIONS_NS {
         void ForEachState(const SR_HTYPES_NS::Function<void(AnimationState&)>& callback);
 
         SR_NODISCARD AnimationStateMachineRuntime::Ptr CreateRuntime(bool isRoot = true) const;
-        /// Параметры и сбор событий берутся из context.pParameters и context.pStateEvents
+        /// Переходы, время стейтов и перехода; поза не пишется. Параметры и сбор событий берутся из
+        /// context.pParameters и context.pStateEvents
         void Update(UpdateContext& context, AnimationStateMachineRuntime& runtime) const;
+        /// Записывает позу в context.pPose по состоянию после Update этого же context.frame
+        void Evaluate(UpdateContext& context, AnimationStateMachineRuntime& runtime) const;
         void Prepare(const UpdateContext& context) const;
 
         /// Мгновенно переводит машину в стейт (ищется и во вложенных машинах) с нормализованного времени
@@ -126,7 +133,8 @@ namespace SR_ANIMATIONS_NS {
             return pState;
         }
 
-        void SetNode(AnimationGraphNode* pNode) { m_node = pNode; }
+        /// Узел графа, в котором лежит машина: изменение её структуры поднимает ревизию графа
+        void SetNode(const SR_FLUX_NS::FluxNativeNode* pNode) { m_pNode = pNode; }
         /// Стейт родительской машины, внутри которого эта машина вложена
         void SetOwnerState(AnimationState* pState) { m_ownerState = pState; }
         /// Структура машины изменилась: экземпляры графа пересоздадут её рантайм
@@ -154,12 +162,13 @@ namespace SR_ANIMATIONS_NS {
         void CompleteTransition(AnimationStateMachineRuntime& runtime, SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents) const;
         void PlayIndex(uint32_t stateIndex, float_t normalizedTime, bool resetState, AnimationStateMachineRuntime& runtime, SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents) const;
         void ResetStateTransitions(AnimationStateMachineRuntime& runtime, uint32_t stateIndex) const;
-        void EvaluatePose(UpdateContext& context, AnimationStateMachineRuntime& runtime) const;
+        void AdvanceTransition(UpdateContext& context, AnimationStateMachineRuntime& runtime) const;
+        SR_NODISCARD float_t GetTransitionProgress(const AnimationStateMachineRuntime& runtime) const;
         void UpdateState(UpdateContext& context, AnimationStateMachineRuntime& runtime, uint32_t stateIndex) const;
         void PushEvent(SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents, AnimationStateEventType type, uint32_t stateIndex) const;
 
     private:
-        AnimationGraphNode* m_node = nullptr;
+        const SR_FLUX_NS::FluxNativeNode* m_pNode = nullptr;
         AnimationState* m_ownerState = nullptr;
 
         /// @property @hidden

@@ -1,0 +1,30 @@
+//
+// Created by Monika on 04.12.2026.
+//
+
+#ifndef SR_ENGINE_GRAPHICS_ANIMATION_CLIP_PLAYBACK_H
+#define SR_ENGINE_GRAPHICS_ANIMATION_CLIP_PLAYBACK_H
+
+#include <Graphics/Animations/AnimationState.h>
+
+namespace SR_ANIMATIONS_NS {
+    /// Проигрывание клипа из AssetSlot: привязка каналов к костям скелета, время и сэмплинг
+    class SR_GRAPHICS_DLL_API AnimationClipPlayback final {
+    public:
+        AnimationClipPlayback() = delete;
+
+    public:
+        /// Без позы в context.pPose только продвигает время. Время продвигается один раз за context.frame,
+        /// speed умножается на скорость клипа
+        static void Update(UpdateContext& context, AnimationClipStateRuntime& runtime, const SR_UTILS_NS::AssetSlot& clip, float_t speed, AnimationStateLoopMode loopMode);
+        static void Prepare(const UpdateContext& context, const SR_UTILS_NS::AssetSlot& clip);
+        static void AssignClip(SR_UTILS_NS::AssetSlot& target, const SR_UTILS_NS::AssetSlot& source);
+
+    private:
+        static bool Compile(UpdateContext& context, AnimationClipStateRuntime& runtime, const SR_UTILS_NS::Vector<AnimationChannel>& channels);
+        static void AdvanceTime(const UpdateContext& context, AnimationClipStateRuntime& runtime, const AnimationClipData& clip, float_t speed, AnimationStateLoopMode loopMode);
+
+    };
+}
+
+#endif //SR_ENGINE_GRAPHICS_ANIMATION_CLIP_PLAYBACK_H

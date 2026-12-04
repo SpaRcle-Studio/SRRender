@@ -3,10 +3,7 @@
 //
 
 #include <Graphics/Animations/AnimationGraph.h>
-#include <Graphics/Animations/Animator.h>
-
-#include <Utils/ECS/Transform.h>
-#include <Utils/ECS/GameObject.h>
+#include <Graphics/Animations/AnimationPoseNodes.h>
 
 #include <Codegen/AnimationGraph.generated.hpp>
 
@@ -14,61 +11,52 @@ namespace SR_ANIMATIONS_NS {
     AnimationGraph::AnimationGraph()
         : Super()
     {
-        m_nodes.emplace_back(SRNew<AnimationGraphNodeFinal>());
+        EnsurePoseGraph();
+        AddNode(new AnimationOutputNode());
     }
 
-    AnimationGraph::~AnimationGraph() {
-        m_nodes.clear();
-    }
+    AnimationGraph::~AnimationGraph() = default;
 
-    uint64_t AnimationGraph::GetNodeIndex(const AnimationGraphNode* pNode) const {
-        for (uint32_t i = 0; i < m_nodes.size(); ++i) {
-            if (m_nodes[i] == pNode) {
-                return i;
-            }
+    void AnimationGraph::EnsurePoseGraph() {
+        if (!m_graph) {
+            m_graph = new SR_FLUX_NS::FluxGraph();
         }
-
-        SRHalt("Node not found!");
-        return SR_ID_INVALID;
-    }
-
-    AnimationGraphNode* AnimationGraph::GetFinal() const {
-        if (m_nodes.empty()) {
-            SRHaltOnce("AnimationGraph::GetFinal() : no nodes in graph!");
-            return nullptr;
-        }
-        if (m_nodes.front()->GetMeta() != AnimationGraphNodeFinal::GetMetaStatic()) {
-            SRHaltOnce("AnimationGraph::GetFinal() : first node is not final!");
-            return nullptr;
-        }
-        return const_cast<AnimationGraphNode*>(m_nodes.front().Get());
-    }
-
-    AnimationGraphNode* AnimationGraph::GetNode(uint64_t index) const {
-        if (index < m_nodes.size()) {
-            return const_cast<AnimationGraphNode*>(m_nodes.at(index).Get());
-        }
-
-        SRHaltOnce("Out of range!");
-
-        return nullptr;
+        m_graph->SetDomain(SR_FLUX_NS::FluxGraphDomain::Animation);
     }
 
     void AnimationGraph::OnPostLoad() {
         Super::OnPostLoad();
-
-        if (m_nodes.empty() || m_nodes.front()->GetMeta() != AnimationGraphNodeFinal::GetMetaStatic()) {
-            SR_ERROR("AnimationGraph::OnPostLoad() : broken graph! Final node is nullptr! Trying to fix...");
-            RemoveNodes(AnimationGraphNodeFinal::GetMetaStatic()->GetFactoryName());
-            m_nodes.insert(m_nodes.begin(), SRNew<AnimationGraphNodeFinal>());
-        }
-
-        for (auto&& pNode : m_nodes) {
-            pNode->SetGraph(this);
-        }
-
+        EnsurePoseGraph();
         IncrementRevision();
         MarkParametersDirty();
+    }
+
+    void AnimationGraph::CloneTo(SR_UTILS_NS::SRClass& clone) const {
+        Super::CloneTo(clone);
+        auto&& cloneGraph = static_cast<AnimationGraph&>(clone);
+        cloneGraph.EnsurePoseGraph();
+        cloneGraph.IncrementRevision();
+        cloneGraph.MarkParametersDirty();
+    }
+
+    uint64_t AnimationGraph::GetRevision() const noexcept {
+        const uint64_t poseGraphRevision = m_graph ? m_graph->GetRevision() : 0;
+        if (poseGraphRevision != m_poseGraphRevision) {
+            m_poseGraphRevision = poseGraphRevision;
+            ++m_revision;
+        }
+        return m_revision;
+    }
+
+    const AnimationProgram* AnimationGraph::GetProgram() const {
+        const uint64_t revision = GetRevision();
+        if (m_programRevision != revision) {
+            m_programRevision = revision;
+            if (!m_graph || !m_program.Compile(*m_graph)) {
+                m_program.Clear();
+            }
+        }
+        return m_program.IsValid() ? &m_program : nullptr;
     }
 
     void AnimationGraph::AddParameter(const AnimationParameter& parameter) {
@@ -76,110 +64,50 @@ namespace SR_ANIMATIONS_NS {
         MarkParametersDirty();
     }
 
-    void AnimationGraph::ForEachNode(const SR_HTYPES_NS::Function<void(AnimationGraphNode&)>& callback) {
-        SR_TRACY_ZONE;
-        for (auto&& pNode : m_nodes) {
-            if (!pNode) {
-                continue;
-            }
-            callback(*pNode);
-        }
+    uint32_t AnimationGraph::AddNode(const SR_FLUX_NS::FluxNativeNode::Ptr& pNode, const SR_MATH_NS::FVector2& position) {
+        SR_FLUX_NS::FluxGraphNode node;
+        node.SetType(SR_FLUX_NS::FluxGraphNodeType::Native);
+        node.SetNative(pNode);
+        node.SetPosition(position);
+        return m_graph->AddNode(node);
     }
 
-    void AnimationGraph::ForEachNode(const SR_HTYPES_NS::Function<void(const AnimationGraphNode&)>& callback) const {
-        for (auto&& pNode : m_nodes) {
-            if (!pNode) {
-                continue;
+    void AnimationGraph::Link(const uint32_t sourceNode, const uint32_t targetNode, const uint32_t targetPin) {
+        SR_FLUX_NS::FluxGraphLink link;
+        link.SetSourceNode(sourceNode);
+        link.SetSourcePin(0);
+        link.SetTargetNode(targetNode);
+        link.SetTargetPin(targetPin);
+        m_graph->AddLink(link);
+    }
+
+    uint32_t AnimationGraph::FindOutputNode() const {
+        for (auto&& node : m_graph->GetNodes()) {
+            if (dynamic_cast<const AnimationOutputNode*>(node.GetNative().Get())) {
+                return node.GetId();
             }
-            callback(*pNode);
         }
+        return SR_ID_INVALID;
     }
 
     void AnimationGraph::SetSimpleClip(const SR_UTILS_NS::AssetSlot& clip) {
         SR_TRACY_ZONE;
 
-        if (m_nodes.empty()) {
-            m_nodes.emplace_back(SRNew<AnimationGraphNodeFinal>());
-        }
-
-        if (m_nodes.size() < 2) {
-            m_nodes.emplace_back(SRNew<AnimationGraphNodeStateMachine>());
-        }
-
-        if (m_nodes[1]->GetMeta() != AnimationGraphNodeStateMachine::GetMetaStatic()) {
-            m_nodes[1] = SRNew<AnimationGraphNodeStateMachine>();
-        }
-
-        m_nodes.resize(2);
-
-        m_nodes[0]->SetGraph(this);
-        m_nodes[1]->SetGraph(this);
-
-        m_nodes[1].StaticCast<AnimationGraphNodeStateMachine>()->SetSimpleClip(clip);
-
-        m_nodes[0]->ClearInputPins();
-        m_nodes[0]->ClearOutputPins();
-
-        m_nodes[1]->ClearInputPins();
-        m_nodes[1]->ClearOutputPins();
-
-        m_nodes[0]->AddInputPin(AnimationLink(1, 0));
-
-        IncrementRevision();
-    }
-
-    void AnimationGraph::CloneTo(SR_UTILS_NS::SRClass& clone) const {
-        Super::CloneTo(clone);
-        auto&& cloneGraph = static_cast<AnimationGraph&>(clone);
-        for (auto&& pNode : cloneGraph.m_nodes) {
-            pNode->SetGraph(&cloneGraph);
-        }
-        cloneGraph.IncrementRevision();
-        cloneGraph.MarkParametersDirty();
-    }
-
-    bool AnimationGraph::RemoveNode(uint64_t index) {
-        if (index >= m_nodes.size()) {
-            SRHalt("AnimationGraph::RemoveNode() : index out of range!");
-            return true;
-        }
-
-        if (GetFinal() == m_nodes[index].Get()) {
-            return false;
-        }
-
-        /// remove links to this node
-        for (auto&& pNode : m_nodes) {
-            if (pNode == m_nodes[index]) {
-                continue;
-            }
-            pNode->OnNodeRemoved(m_nodes[index].Get());
-        }
-
-        m_nodes.erase(m_nodes.begin() + index);
-        IncrementRevision();
-
-        return true;
-    }
-
-    bool AnimationGraph::RemoveNode(AnimationGraphNode* pNode) {
-        if (!SRVerify(pNode)) {
-            return false;
-        }
-        return RemoveNode(GetNodeIndex(pNode));
-    }
-
-    bool AnimationGraph::RemoveNodes(SR_UTILS_NS::StringAtom name) {
-        SR_UTILS_NS::SmallVector<AnimationGraphNode*, 16> nodesToRemove;
-        for (auto&& pNode : m_nodes) {
-            if (pNode->GetMeta()->GetFactoryName() == name) {
-                nodesToRemove.emplace_back(pNode.Get());
+        for (auto&& node : m_graph->GetNodes()) {
+            if (auto&& pPlayer = dynamic_cast<AnimationClipPlayerNode*>(const_cast<SR_FLUX_NS::FluxNativeNode*>(node.GetNative().Get()))) {
+                pPlayer->SetClip(clip);
+                return;
             }
         }
-        for (auto&& pNode : nodesToRemove) {
-            RemoveNode(pNode);
+
+        const uint32_t output = FindOutputNode();
+        if (output == SR_ID_INVALID) {
+            return;
         }
-        return !nodesToRemove.empty();
+
+        auto&& pPlayer = new AnimationClipPlayerNode();
+        pPlayer->SetClip(clip);
+        Link(AddNode(pPlayer), output, 0);
     }
 
     void AnimationGraphAsset::OnAssetLoaded() {

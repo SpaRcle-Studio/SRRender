@@ -3,5 +3,3 @@
 //
 
 #include <Graphics/Animations/AnimationCommon.h>
-
-#include <Codegen/AnimationCommon.generated.hpp>

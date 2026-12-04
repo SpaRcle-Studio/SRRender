@@ -1,0 +1,199 @@
+//
+// Created by Monika on 04.12.2026.
+//
+
+#include <Graphics/Animations/AnimationPoseNodes.h>
+#include <Graphics/Animations/AnimationClipPlayback.h>
+#include <Graphics/Animations/AnimationClip.h>
+#include <Graphics/Animations/AnimationPose.h>
+
+#include <Codegen/AnimationPoseNodes.generated.hpp>
+
+namespace SR_ANIMATIONS_NS {
+    void AnimationOutputNode::GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const {
+        inputs.emplace_back(MakePosePin("Pose"));
+    }
+
+    bool AnimationOutputNode::Evaluate(const AnimationNodeContext& context, AnimationPose& pose) const {
+        return context.EvaluateInput(0, pose);
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    AnimationClipPlayerNode::AnimationClipPlayerNode()
+        : Super()
+        , m_clip(AnimationClip::GetClassStaticName(), AnimationClipData::GetClassStaticName())
+    { }
+
+    void AnimationClipPlayerNode::GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const {
+        inputs.emplace_back(MakeFloatPin("Play Rate"));
+        outputs.emplace_back(MakePosePin("Pose"));
+    }
+
+    AnimationNodeRuntime::Ptr AnimationClipPlayerNode::CreateRuntime() const {
+        auto&& pRuntime = new AnimationClipPlayerRuntime();
+        pRuntime->playback.cycleOffset = m_startPosition;
+        pRuntime->playback.Reset();
+        return AnimationNodeRuntime::Ptr(pRuntime);
+    }
+
+    void AnimationClipPlayerNode::Prepare(const UpdateContext& context) const {
+        AnimationClipPlayback::Prepare(context, m_clip);
+    }
+
+    float_t AnimationClipPlayerNode::GetSpeed(const AnimationNodeContext& context) const {
+        return m_speed * context.GetFloat(0, 1.f);
+    }
+
+    void AnimationClipPlayerNode::Update(const AnimationNodeContext& context, float_t weight) const {
+        auto&& runtime = context.GetRuntime<AnimationClipPlayerRuntime>();
+
+        AnimationPose* const pPose = context.update.pPose;
+        context.update.pPose = nullptr;
+        AnimationClipPlayback::Update(context.update, runtime.playback, m_clip, GetSpeed(context), m_loopMode);
+        context.update.pPose = pPose;
+    }
+
+    bool AnimationClipPlayerNode::Evaluate(const AnimationNodeContext& context, AnimationPose& pose) const {
+        auto&& runtime = context.GetRuntime<AnimationClipPlayerRuntime>();
+
+        AnimationPose* const pPose = context.update.pPose;
+        context.update.pPose = &pose;
+        AnimationClipPlayback::Update(context.update, runtime.playback, m_clip, GetSpeed(context), m_loopMode);
+        context.update.pPose = pPose;
+
+        return runtime.playback.compiled;
+    }
+
+    void AnimationClipPlayerNode::SetClip(const SR_UTILS_NS::AssetSlot& source) {
+        AnimationClipPlayback::AssignClip(m_clip, source);
+        MarkGraphDirty();
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    void AnimationBlendNode::GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const {
+        inputs.emplace_back(MakePosePin("A"));
+        inputs.emplace_back(MakePosePin("B"));
+        inputs.emplace_back(MakeFloatPin("Alpha"));
+        outputs.emplace_back(MakePosePin("Pose"));
+    }
+
+    float_t AnimationBlendNode::GetAlpha(const AnimationNodeContext& context) const {
+        return SR_CLAMP(context.GetFloat(2, m_alpha), 0.f, 1.f);
+    }
+
+    void AnimationBlendNode::Update(const AnimationNodeContext& context, float_t weight) const {
+        const float_t alpha = GetAlpha(context);
+        context.UpdateInput(0, weight * (1.f - alpha));
+        context.UpdateInput(1, weight * alpha);
+    }
+
+    bool AnimationBlendNode::Evaluate(const AnimationNodeContext& context, AnimationPose& pose) const {
+        SR_TRACY_ZONE;
+
+        const float_t alpha = GetAlpha(context);
+
+        if (SR_EQUALS(alpha, 0.f) || !context.HasPoseInput(1)) {
+            return context.EvaluateInput(0, pose);
+        }
+
+        if (SR_EQUALS(alpha, 1.f) || !context.HasPoseInput(0)) {
+            return context.EvaluateInput(1, pose);
+        }
+
+        const bool hasFirst = context.EvaluateInput(0, pose);
+
+        auto&& pSecond = context.update.pPosePool->Acquire(pose.GetBonesCount());
+        pSecond->CopyFrom(*context.update.pReferencePose);
+        const bool hasSecond = context.EvaluateInput(1, *pSecond);
+
+        if (hasSecond) {
+            pose.BlendTo(*pSecond, alpha, m_blendMode);
+        }
+
+        context.update.pPosePool->Release(pSecond);
+
+        return hasFirst || hasSecond;
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    AnimationStateMachineNode::AnimationStateMachineNode()
+        : Super()
+    {
+        SetMachine(new AnimationStateMachine());
+    }
+
+    AnimationStateMachineNode::~AnimationStateMachineNode() {
+        if (m_stateMachine) {
+            m_stateMachine->SetNode(nullptr);
+        }
+    }
+
+    void AnimationStateMachineNode::OnPostLoad() {
+        Super::OnPostLoad();
+        if (!m_stateMachine) {
+            m_stateMachine = new AnimationStateMachine();
+        }
+        m_stateMachine->SetNode(this);
+    }
+
+    void AnimationStateMachineNode::CloneTo(SR_UTILS_NS::SRClass& clone) const {
+        Super::CloneTo(clone);
+        auto&& cloneNode = static_cast<AnimationStateMachineNode&>(clone);
+        if (cloneNode.m_stateMachine) {
+            cloneNode.m_stateMachine->SetNode(&cloneNode);
+        }
+    }
+
+    void AnimationStateMachineNode::SetMachine(const AnimationStateMachine::Ptr& pMachine) {
+        if (m_stateMachine) {
+            m_stateMachine->SetNode(nullptr);
+        }
+        m_stateMachine = pMachine;
+        if (m_stateMachine) {
+            m_stateMachine->SetNode(this);
+        }
+        MarkGraphDirty();
+    }
+
+    void AnimationStateMachineNode::GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const {
+        outputs.emplace_back(MakePosePin("Pose"));
+    }
+
+    AnimationNodeRuntime::Ptr AnimationStateMachineNode::CreateRuntime() const {
+        auto&& pRuntime = new AnimationStateMachineNodeRuntime();
+        if (m_stateMachine) {
+            pRuntime->machine = m_stateMachine->CreateRuntime(true);
+        }
+        return AnimationNodeRuntime::Ptr(pRuntime);
+    }
+
+    void AnimationStateMachineNode::Prepare(const UpdateContext& context) const {
+        if (m_stateMachine) {
+            m_stateMachine->Prepare(context);
+        }
+    }
+
+    void AnimationStateMachineNode::Update(const AnimationNodeContext& context, float_t weight) const {
+        auto&& runtime = context.GetRuntime<AnimationStateMachineNodeRuntime>();
+        if (m_stateMachine && runtime.machine) {
+            m_stateMachine->Update(context.update, *runtime.machine);
+        }
+    }
+
+    bool AnimationStateMachineNode::Evaluate(const AnimationNodeContext& context, AnimationPose& pose) const {
+        auto&& runtime = context.GetRuntime<AnimationStateMachineNodeRuntime>();
+        if (!m_stateMachine || !runtime.machine) {
+            return false;
+        }
+
+        AnimationPose* const pPose = context.update.pPose;
+        context.update.pPose = &pose;
+        m_stateMachine->Evaluate(context.update, *runtime.machine);
+        context.update.pPose = pPose;
+
+        return true;
+    }
+}

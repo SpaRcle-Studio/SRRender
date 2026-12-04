@@ -5,18 +5,18 @@
 #ifndef SR_ENGINE_ANIMATIONGRAPH_H
 #define SR_ENGINE_ANIMATIONGRAPH_H
 
-#include <Graphics/Animations/AnimationGraphNode.h>
+#include <Graphics/Animations/AnimationProgram.h>
 #include <Graphics/Animations/AnimationParameters.h>
 
+#include <Utils/Flux/Graph/FluxGraph.h>
 #include <Utils/Resources/DataAsset.h>
 
 namespace SR_ANIMATIONS_NS {
-    /// Определение графа. Общее для всех Animator, которые его используют: состояние проигрывания
-    /// хранится в AnimationGraphInstance
+    /// Определение графа: параметры и граф позы (Flux-граф домена Animation). Общее для всех Animator,
+    /// которые его используют: состояние проигрывания хранится в AnimationGraphInstance
     /// @noCopyable @noMovable @dontScript
     class SR_GRAPHICS_DLL_API AnimationGraph : public SR_UTILS_NS::AssetData, public SR_UTILS_NS::NonCopyable {
         SR_CLASS()
-        using Hash = uint64_t;
         using Super = SR_UTILS_NS::AssetData;
     public:
         using Ptr = SR_HTYPES_NS::Ref<AnimationGraph>;
@@ -28,16 +28,15 @@ namespace SR_ANIMATIONS_NS {
     public:
         void OnPostLoad() override;
         void CloneTo(SR_UTILS_NS::SRClass& clone) const override;
+        /// Граф позы Output <- Clip Player с этим клипом
         void SetSimpleClip(const SR_UTILS_NS::AssetSlot& clip);
 
-        SR_NODISCARD AnimationGraphNode* GetNode(uint64_t index) const;
-        SR_NODISCARD uint64_t GetNodeIndex(const AnimationGraphNode* pNode) const;
-        SR_NODISCARD AnimationGraphNode* GetFinal() const;
-        SR_NODISCARD uint32_t GetNodesCount() const noexcept { return static_cast<uint32_t>(m_nodes.size()); }
-        SR_NODISCARD const SR_UTILS_NS::Vector<AnimationGraphNode::Ptr>& GetNodes() const noexcept { return m_nodes; }
+        SR_NODISCARD SR_FLUX_NS::FluxGraph* GetPoseGraph() const noexcept { return const_cast<SR_FLUX_NS::FluxGraph*>(m_graph.Get()); }
+        /// Собирается при первом обращении после изменения графа позы; nullptr, если граф с ошибками
+        SR_NODISCARD const AnimationProgram* GetProgram() const;
 
-        /// Растёт при изменении структуры графа (ноды, стейты, переходы), экземпляры по ней пересоздают рантайм
-        SR_NODISCARD uint64_t GetRevision() const noexcept { return m_revision; }
+        /// Растёт при изменении графа позы и машин в его узлах, экземпляры по ней пересоздают рантайм
+        SR_NODISCARD uint64_t GetRevision() const noexcept;
         void IncrementRevision() noexcept { ++m_revision; }
 
         SR_NODISCARD const SR_UTILS_NS::Vector<AnimationParameter>& GetParameters() const noexcept { return m_parameters; }
@@ -45,37 +44,28 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD uint64_t GetParametersRevision() const noexcept { return m_parametersRevision; }
         void AddParameter(const AnimationParameter& parameter);
 
-        void ForEachNode(const SR_HTYPES_NS::Function<void(AnimationGraphNode&)>& callback);
-        void ForEachNode(const SR_HTYPES_NS::Function<void(const AnimationGraphNode&)>& callback) const;
-
-        template<class T, typename... Args> T* CreateNode(Args&& ...args) {
-            return AddNode(new T(std::forward<Args>(args)...));
-        }
-
-        template<class T> T* AddNode(T* pNode) {
-            SR_STATIC_ASSERT2((std::is_base_of_v<AnimationGraphNode, T>), "T must be derived from AnimationGraphNode");
-            m_nodes.emplace_back(pNode);
-            pNode->SetGraph(this);
-            IncrementRevision();
-            return pNode;
-        }
-
-        bool RemoveNode(uint64_t index);
-        bool RemoveNode(AnimationGraphNode* pNode);
-        bool RemoveNodes(SR_UTILS_NS::StringAtom name);
+        /// Создаёт узел в графе позы, возвращает его идентификатор
+        uint32_t AddNode(const SR_FLUX_NS::FluxNativeNode::Ptr& pNode, const SR_MATH_NS::FVector2& position = SR_MATH_NS::FVector2());
+        void Link(uint32_t sourceNode, uint32_t targetNode, uint32_t targetPin);
+        SR_NODISCARD uint32_t FindOutputNode() const;
 
     private:
         void MarkParametersDirty() noexcept { ++m_parametersRevision; }
+        void EnsurePoseGraph();
 
     private:
-        uint64_t m_revision = 0;
+        mutable uint64_t m_revision = 0;
+        mutable uint64_t m_poseGraphRevision = SR_UINT64_MAX;
         uint64_t m_parametersRevision = 0;
+
+        mutable AnimationProgram m_program;
+        mutable uint64_t m_programRevision = SR_UINT64_MAX;
 
     private:
         /// @property @onChanged(MarkParametersDirty)
         SR_UTILS_NS::Vector<AnimationParameter> m_parameters;
-        /// @property @hidden
-        SR_UTILS_NS::Vector<AnimationGraphNode::Ptr> m_nodes;
+        /// @property @hidden @notNull @dontInitNull
+        SR_FLUX_NS::FluxGraph::Ptr m_graph;
 
     };
 
