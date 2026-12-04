@@ -293,6 +293,21 @@ namespace SR_ANIMATIONS_NS {
         return false;
     }
 
+    AnimationNodeRuntime* AnimationGraphInstance::FindNodeRuntime(const uint32_t graphNodeId) const {
+        if (!IsActual() || !m_pProgram) {
+            return nullptr;
+        }
+
+        auto&& nodes = m_pProgram->GetNodes();
+        for (uint32_t i = 0; i < nodes.size(); ++i) {
+            if (nodes[i].graphNodeId == graphNodeId) {
+                return m_root.GetNodeRuntime(i);
+            }
+        }
+
+        return nullptr;
+    }
+
     AnimationStateMachineRuntime* AnimationGraphInstance::FindStateMachineRuntime(const AnimationStateMachine* pMachine) const {
         if (!pMachine || !IsActual()) {
             return nullptr;

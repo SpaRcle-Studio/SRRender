@@ -7,6 +7,8 @@
 
 #include <Graphics/Animations/AnimationStateCondition.h>
 
+#include <Utils/Flux/Graph/FluxGraph.h>
+
 namespace SR_ANIMATIONS_NS {
     class AnimationState;
     class AnimationStateMachine;
@@ -45,6 +47,12 @@ namespace SR_ANIMATIONS_NS {
         void ResetCondition() { m_condition.Reset(); }
         void SetCondition(const AnimationStateCondition::Ptr& pCondition) { m_condition = pCondition; }
 
+        /// Граф правила: переход возможен, только если и условие, и правило выполнены. nullptr - правила нет
+        SR_NODISCARD SR_FLUX_NS::FluxGraph* GetRuleGraph() const noexcept { return const_cast<SR_FLUX_NS::FluxGraph*>(m_ruleGraph.Get()); }
+        /// Граф с узлом Transition Result
+        void CreateRuleGraph();
+        void RemoveRuleGraph() { m_ruleGraph.Reset(); }
+
         SR_NODISCARD AnimationTransitionExitTime& GetExitTime() noexcept { return m_exitTime; }
         SR_NODISCARD const AnimationTransitionExitTime& GetExitTime() const noexcept { return m_exitTime; }
 
@@ -57,6 +65,9 @@ namespace SR_ANIMATIONS_NS {
         void SetInterruptionSource(AnimationInterruptionSource source) noexcept { m_interruptionSource = source; }
         void SetOrderedInterruption(bool ordered) noexcept { m_orderedInterruption = ordered; }
         void SetCanTransitionToSelf(bool value) noexcept { m_canTransitionToSelf = value; }
+
+    private:
+        SR_NODISCARD bool EvaluateRule(const StateConditionContext& context, AnimationTransitionRuntime& runtime) const;
 
     protected:
         /// @property @hidden
@@ -73,6 +84,10 @@ namespace SR_ANIMATIONS_NS {
         bool m_orderedInterruption = true;
         /// @property @tooltip(Только для переходов Any State: можно ли перейти в уже текущий стейт)
         bool m_canTransitionToSelf = true;
+        /// @property @hidden
+        SR_FLUX_NS::FluxGraph::Ptr m_ruleGraph;
+
+        mutable AnimationProgramCache m_ruleProgram = AnimationProgramCache(AnimationProgramKind::Rule);
 
     };
 }

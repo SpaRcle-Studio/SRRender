@@ -63,7 +63,7 @@ namespace SR_ANIMATIONS_NS {
                 continue;
             }
 
-            if (auto&& pBoneWeights = runtime.masks[i].Get(m_layers[i], context.update.pBoneHierarchy)) {
+            if (auto&& pBoneWeights = runtime.masks[i].Get(m_layers[i], context.update)) {
                 pose.BlendTo(*pLayer, layerWeight, *pBoneWeights, m_blendMode);
             }
             else {

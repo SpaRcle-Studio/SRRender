@@ -81,6 +81,16 @@ namespace SR_ANIMATIONS_NS {
         m_graph->AddLink(link);
     }
 
+    void AnimationGraph::CreateEventGraph() {
+        m_eventGraph = new SR_FLUX_NS::FluxGraph();
+        m_eventGraph->SetDomain(SR_FLUX_NS::FluxGraphDomain::Logic);
+
+        SR_FLUX_NS::FluxGraphNode update;
+        update.SetType(SR_FLUX_NS::FluxGraphNodeType::Event);
+        update.SetName("Update");
+        SR_MAYBE_UNUSED const uint32_t updateId = m_eventGraph->AddNode(update);
+    }
+
     uint32_t AnimationGraph::FindOutputNode() const {
         for (auto&& node : m_graph->GetNodes()) {
             if (dynamic_cast<const AnimationOutputNode*>(node.GetNative().Get())) {

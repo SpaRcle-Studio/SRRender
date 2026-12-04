@@ -12,20 +12,6 @@
 #include <Utils/Flux/Graph/FluxGraph.h>
 
 namespace SR_ANIMATIONS_NS {
-    /// Исполнение вложенного графа позы в экземпляре: пересобирается, когда программа графа собрана заново
-    class SR_GRAPHICS_DLL_API AnimationNestedGraphRuntime final : public SR_UTILS_NS::NonCopyable {
-    public:
-        /// nullptr - граф с ошибками
-        SR_NODISCARD AnimationProgramRuntime* Sync(AnimationProgramCache& cache, const SR_FLUX_NS::FluxGraph* pGraph, const UpdateContext& context);
-        /// Следующий Sync создаст рантайм узлов заново
-        void Reset() noexcept { m_buildId = SR_UINT64_MAX; }
-
-    private:
-        AnimationProgramRuntime m_program;
-        uint64_t m_buildId = SR_UINT64_MAX;
-
-    };
-
     /// Вложенный граф позы домена Animation с узлом Output Pose
     class SR_GRAPHICS_DLL_API AnimationNestedGraph final {
     public:

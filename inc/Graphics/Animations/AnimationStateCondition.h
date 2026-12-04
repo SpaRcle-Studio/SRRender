@@ -7,6 +7,7 @@
 
 #include <Graphics/Animations/AnimationContext.h>
 #include <Graphics/Animations/AnimationParameters.h>
+#include <Graphics/Animations/AnimationProgramRuntime.h>
 
 namespace SR_ANIMATIONS_NS {
     SR_ENUM_NS_CLASS_T(CompareType, uint8_t,
@@ -124,6 +125,12 @@ namespace SR_ANIMATIONS_NS {
         float_t lastSourceProgress = -1.f;
         uint32_t sourceLoops = 0;
         bool exitTimeReached = false;
+
+        /// граф правила перехода в этом экземпляре; создаётся при первой проверке
+        SR_UTILS_NS::RawPointerHolder<AnimationNestedGraphRuntime> pRule;
+        /// результат правила за кадр ruleFrame: переход проверяется несколько раз за кадр при прерываниях
+        bool isRuleSuitable = false;
+        uint64_t ruleFrame = SR_UINT64_MAX;
     };
 
     /**

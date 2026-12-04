@@ -4,6 +4,8 @@
 
 #include <Graphics/Animations/AnimationBoneMask.h>
 
+#include <Utils/Animations/SkeletonRig.h>
+
 #include <Codegen/AnimationBoneMask.generated.hpp>
 
 namespace SR_ANIMATIONS_NS {
@@ -31,14 +33,20 @@ namespace SR_ANIMATIONS_NS {
 
     /// ----------------------------------------------------------------------------------------------------------------
 
-    void AnimationBoneMask::Build(const AnimationBoneHierarchy& hierarchy, SR_UTILS_NS::Vector<float_t>& weights) const {
+    void AnimationBoneMask::Build(const AnimationBoneHierarchy& hierarchy, const SkeletonRig* pRig, SR_UTILS_NS::Vector<float_t>& weights) const {
         const uint16_t count = hierarchy.GetBonesCount();
         weights.resize(count);
 
         SR_UTILS_NS::Vector<uint16_t> branchBones;
         branchBones.reserve(branches.size());
         for (auto&& branch : branches) {
-            branchBones.emplace_back(hierarchy.Find(branch.bone));
+            uint16_t bone = hierarchy.Find(branch.bone);
+            if (bone == SR_UINT16_MAX && pRig) {
+                if (const SR_UTILS_NS::StringAtom rigBone = pRig->GetBoneName(branch.bone); !rigBone.empty()) {
+                    bone = hierarchy.Find(rigBone);
+                }
+            }
+            branchBones.emplace_back(bone);
         }
 
         for (uint16_t bone = 0; bone < count; ++bone) {
@@ -77,14 +85,16 @@ namespace SR_ANIMATIONS_NS {
 
     /// ----------------------------------------------------------------------------------------------------------------
 
-    const SR_UTILS_NS::Vector<float_t>* AnimationBoneMaskCache::Get(const AnimationBoneMask& mask, const AnimationBoneHierarchy* pHierarchy) {
+    const SR_UTILS_NS::Vector<float_t>* AnimationBoneMaskCache::Get(const AnimationBoneMask& mask, const UpdateContext& context) {
+        auto&& pHierarchy = context.pBoneHierarchy;
         if (mask.IsEmpty() || !pHierarchy) {
             return nullptr;
         }
 
-        if (hierarchyId != pHierarchy->GetId()) {
+        if (hierarchyId != pHierarchy->GetId() || pRig != context.pRig) {
             hierarchyId = pHierarchy->GetId();
-            mask.Build(*pHierarchy, weights);
+            pRig = context.pRig;
+            mask.Build(*pHierarchy, pRig, weights);
         }
 
         return &weights;

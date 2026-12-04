@@ -115,6 +115,10 @@ namespace SR_ANIMATIONS_NS {
         SR_UTILS_NS::ResourceRef<SkeletonRig> m_rig;
         /// @property @onChanged(MarkDirty) @condition(!This.m_rig.IsValid())
         SR_HTYPES_NS::RawMeshHolder m_skeleton;
+        /// @property @onChanged(MarkDirty) @tooltip(Префикс имён костей в файле, который при загрузке заменяется на Bone Prefix To)
+        SR_UTILS_NS::StringAtom m_bonePrefixFrom;
+        /// @property @onChanged(MarkDirty)
+        SR_UTILS_NS::StringAtom m_bonePrefixTo;
         /// @property @onChanged(MarkDirty)
         SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, ExcludeBoneTransforms> m_excludedBones;
         /// @property @onChanged(MarkDirty)

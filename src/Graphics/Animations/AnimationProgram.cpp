@@ -21,13 +21,13 @@ namespace SR_ANIMATIONS_NS {
         m_output = SR_ID_INVALID;
     }
 
-    bool AnimationProgram::Compile(const SR_FLUX_NS::FluxGraph& graph) {
+    bool AnimationProgram::Compile(const SR_FLUX_NS::FluxGraph& graph, const AnimationProgramKind kind) {
         SR_TRACY_ZONE;
 
         Clear();
 
         if (graph.GetDomain() != SR_FLUX_NS::FluxGraphDomain::Animation) {
-            SR_ERROR("AnimationProgram::Compile() : pose graph must be in Animation domain!");
+            SR_ERROR("AnimationProgram::Compile() : graph must be in Animation domain!");
             return false;
         }
 
@@ -39,20 +39,26 @@ namespace SR_ANIMATIONS_NS {
             return false;
         }
 
+        const SR_UTILS_NS::StringView outputName = kind == AnimationProgramKind::Rule ? "Transition Result" : "Output Pose";
+
         uint32_t outputId = SR_ID_INVALID;
         for (auto&& node : graph.GetNodes()) {
-            if (!dynamic_cast<const AnimationOutputNode*>(node.GetNative().Get())) {
+            auto&& pNative = node.GetNative().Get();
+            const bool isOutput = kind == AnimationProgramKind::Rule
+                ? dynamic_cast<const AnimationTransitionResultNode*>(pNative) != nullptr
+                : dynamic_cast<const AnimationOutputNode*>(pNative) != nullptr;
+            if (!isOutput) {
                 continue;
             }
             if (outputId != SR_ID_INVALID) {
-                SR_ERROR("AnimationProgram::Compile() : pose graph has more than one Output node!");
+                SR_ERROR("AnimationProgram::Compile() : graph has more than one {} node!", outputName);
                 return false;
             }
             outputId = node.GetId();
         }
 
         if (outputId == SR_ID_INVALID) {
-            SR_ERROR("AnimationProgram::Compile() : pose graph has no Output node!");
+            SR_ERROR("AnimationProgram::Compile() : graph has no {} node!", outputName);
             return false;
         }
 

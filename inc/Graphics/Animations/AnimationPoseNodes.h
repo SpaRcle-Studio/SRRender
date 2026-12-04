@@ -24,6 +24,18 @@ namespace SR_ANIMATIONS_NS {
 
     };
 
+    /// Результат правила перехода. В графе правила ровно один такой узел; неподключенный вход - переход запрещён
+    /// @category(Rules)
+    class SR_GRAPHICS_DLL_API AnimationTransitionResultNode final : public AnimationPoseNode {
+        SR_CLASS()
+        using Super = AnimationPoseNode;
+    public:
+        SR_NODISCARD SR_UTILS_NS::StringAtom GetTitle() const override { return "Transition Result"; }
+        void GetPins(SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& inputs, SR_UTILS_NS::Vector<SR_FLUX_NS::FluxNativePin>& outputs) const override;
+        void Update(const AnimationNodeContext& context, float_t weight) const override { }
+
+    };
+
     /// ----------------------------------------------------------------------------------------------------------------
 
     /// @category(Pose)

@@ -83,7 +83,8 @@ namespace SR_ANIMATIONS_NS {
             uint32_t meshId = SR_ID_INVALID;
         };
 
-        SR_NODISCARD static LoadSlot PrepareLoad(const aiNodeAnim* pChannel, const Excluded& excluded, uint32_t& channelsCount, uint32_t& keysCount);
+        /// Имя канала, начинающееся с prefixFrom, получает вместо него prefixTo; excluded ищется по новому имени
+        SR_NODISCARD static LoadSlot PrepareLoad(const aiNodeAnim* pChannel, const Excluded& excluded, SR_UTILS_NS::StringView prefixFrom, SR_UTILS_NS::StringView prefixTo, uint32_t& channelsCount, uint32_t& keysCount);
         static void Load(const aiNodeAnim* pChannel, const LoadSlot& slot, const LoadContext& context);
 
         void SetName(SR_UTILS_NS::StringAtom name);

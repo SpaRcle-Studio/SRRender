@@ -64,7 +64,7 @@ namespace SR_ANIMATIONS_NS {
             SR_TRACY_ZONE_N("Prepare channel slots");
             slots.resize(pAnimation->mNumChannels);
             for (uint32_t channelIndex = 0; channelIndex < pAnimation->mNumChannels; ++channelIndex) {
-                slots[channelIndex] = AnimationChannel::PrepareLoad(pAnimation->mChannels[channelIndex], m_excludedBones, totalChannels, totalKeys);
+                slots[channelIndex] = AnimationChannel::PrepareLoad(pAnimation->mChannels[channelIndex], m_excludedBones, m_bonePrefixFrom.ToStringView(), m_bonePrefixTo.ToStringView(), totalChannels, totalKeys);
             }
             m_data.channels.resize(totalChannels);
         }

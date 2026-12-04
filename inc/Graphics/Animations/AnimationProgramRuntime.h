@@ -64,12 +64,23 @@ namespace SR_ANIMATIONS_NS {
 
     };
 
-    /// Программа вложенного графа позы, собранная по его ревизии. Копия кэша пустая
+    /// Программа вложенного графа, собранная по его ревизии. Копия кэша пустая
     class SR_GRAPHICS_DLL_API AnimationProgramCache final {
     public:
-        AnimationProgramCache() = default;
-        AnimationProgramCache(const AnimationProgramCache&) { }
-        AnimationProgramCache& operator=(const AnimationProgramCache&) { return *this; }
+        explicit AnimationProgramCache(AnimationProgramKind kind = AnimationProgramKind::Pose)
+            : m_kind(kind)
+        { }
+
+        AnimationProgramCache(const AnimationProgramCache& other)
+            : m_kind(other.m_kind)
+        { }
+
+        AnimationProgramCache& operator=(const AnimationProgramCache& other) {
+            m_kind = other.m_kind;
+            m_pGraph = nullptr;
+            m_graphRevision = SR_UINT64_MAX;
+            return *this;
+        }
 
     public:
         /// nullptr, если граф с ошибками
@@ -79,9 +90,24 @@ namespace SR_ANIMATIONS_NS {
 
     private:
         AnimationProgram m_program;
+        AnimationProgramKind m_kind = AnimationProgramKind::Pose;
         const SR_FLUX_NS::FluxGraph* m_pGraph = nullptr;
         uint64_t m_graphRevision = SR_UINT64_MAX;
         uint64_t m_buildId = 0;
+
+    };
+
+    /// Исполнение вложенного графа в экземпляре: пересобирается, когда программа графа собрана заново
+    class SR_GRAPHICS_DLL_API AnimationNestedGraphRuntime final : public SR_UTILS_NS::NonCopyable {
+    public:
+        /// nullptr - граф с ошибками
+        SR_NODISCARD AnimationProgramRuntime* Sync(AnimationProgramCache& cache, const SR_FLUX_NS::FluxGraph* pGraph, const UpdateContext& context);
+        /// Следующий Sync создаст рантайм узлов заново
+        void Reset() noexcept { m_buildId = SR_UINT64_MAX; }
+
+    private:
+        AnimationProgramRuntime m_program;
+        uint64_t m_buildId = SR_UINT64_MAX;
 
     };
 }

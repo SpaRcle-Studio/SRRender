@@ -16,6 +16,7 @@
 #include <Utils/Animations/PosePostProcessor.h>
 #include <Utils/ECS/EntityRef.h>
 #include <Utils/ECS/Component.h>
+#include <Utils/Flux/Runtime/FluxRuntime.h>
 
 namespace SR_ANIMATIONS_NS {
     class AnimationClip;
@@ -122,6 +123,8 @@ namespace SR_ANIMATIONS_NS {
 
     private:
         void UpdateInternal(float_t dt);
+        /// Event Graph графа до обновления позы: параметры, заданные в нём, действуют в этом же кадре
+        void UpdateEventGraph(float_t dt);
         void SetGraphInternal(const AnimationGraph::Ptr& pGraph);
         void DispatchStateEvents();
 
@@ -152,6 +155,11 @@ namespace SR_ANIMATIONS_NS {
         uint64_t m_syncedRevision = SR_UINT64_MAX;
         bool m_isSimpleClipGraph = false;
         uint64_t m_frame = 0;
+
+        SR_HTYPES_NS::Ref<SR_FLUX_NS::FluxRuntime> m_eventRuntime;
+        const SR_FLUX_NS::FluxGraph* m_pEventGraph = nullptr;
+        uint64_t m_eventProgramRevision = SR_UINT64_MAX;
+        SR_UTILS_NS::Vector<SR_UTILS_NS::Reflection::Value> m_eventArguments;
 
     };
 }

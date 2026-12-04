@@ -66,6 +66,8 @@ namespace SR_ANIMATIONS_NS {
 
         /// nullptr, если рантайм ещё не пересоздан после изменения структуры графа
         SR_NODISCARD AnimationStateMachineRuntime* FindStateMachineRuntime(const AnimationStateMachine* pMachine) const;
+        /// Рантайм узла корневого графа позы по идентификатору узла Flux-графа; nullptr - узел не в программе или рантайм устарел
+        SR_NODISCARD AnimationNodeRuntime* FindNodeRuntime(uint32_t graphNodeId) const;
 
     private:
         struct SyncGroup {

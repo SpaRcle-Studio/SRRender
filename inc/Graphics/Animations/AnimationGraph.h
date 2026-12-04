@@ -44,6 +44,11 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD uint64_t GetParametersRevision() const noexcept { return m_parametersRevision; }
         void AddParameter(const AnimationParameter& parameter);
 
+        /// Logic-граф, который Animator исполняет каждый кадр перед обновлением позы (события Start, Update); nullptr - графа нет
+        SR_NODISCARD SR_FLUX_NS::FluxGraph* GetEventGraph() const noexcept { return const_cast<SR_FLUX_NS::FluxGraph*>(m_eventGraph.Get()); }
+        void CreateEventGraph();
+        void RemoveEventGraph() { m_eventGraph.Reset(); }
+
         /// Создаёт узел в графе позы, возвращает его идентификатор
         uint32_t AddNode(const SR_FLUX_NS::FluxNativeNode::Ptr& pNode, const SR_MATH_NS::FVector2& position = SR_MATH_NS::FVector2());
         void Link(uint32_t sourceNode, uint32_t targetNode, uint32_t targetPin);
@@ -66,6 +71,8 @@ namespace SR_ANIMATIONS_NS {
         SR_UTILS_NS::Vector<AnimationParameter> m_parameters;
         /// @property @hidden @notNull @dontInitNull
         SR_FLUX_NS::FluxGraph::Ptr m_graph;
+        /// @property @hidden
+        SR_FLUX_NS::FluxGraph::Ptr m_eventGraph;
 
     };
 

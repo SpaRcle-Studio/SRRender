@@ -141,11 +141,30 @@ namespace SR_ANIMATIONS_NS {
             m_pGraph = pGraph;
             m_graphRevision = pGraph->GetRevision();
             ++m_buildId;
-            if (!m_program.Compile(*pGraph)) {
+            if (!m_program.Compile(*pGraph, m_kind)) {
                 m_program.Clear();
             }
         }
 
         return m_program.IsValid() ? &m_program : nullptr;
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    AnimationProgramRuntime* AnimationNestedGraphRuntime::Sync(AnimationProgramCache& cache, const SR_FLUX_NS::FluxGraph* pGraph, const UpdateContext& context) {
+        auto&& pProgram = cache.Get(pGraph);
+        if (!pProgram) {
+            m_program.Clear();
+            m_buildId = SR_UINT64_MAX;
+            return nullptr;
+        }
+
+        if (m_buildId != cache.GetBuildId() || m_program.GetProgram() != pProgram) {
+            m_buildId = cache.GetBuildId();
+            m_program.Build(pProgram);
+            m_program.Prepare(context);
+        }
+
+        return &m_program;
     }
 }

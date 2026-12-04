@@ -22,6 +22,12 @@ namespace SR_UTILS_NS::Reflection {
 namespace SR_ANIMATIONS_NS {
     class AnimationValueNode;
 
+    /// Pose - выход графа Output Pose, Rule - Transition Result (правило перехода)
+    enum class AnimationProgramKind : uint8_t {
+        Pose,
+        Rule
+    };
+
     struct AnimationProgramInput {
         /// индекс узла программы для пина позы, SR_ID_INVALID - не подключен
         uint32_t node = SR_ID_INVALID;
@@ -75,7 +81,7 @@ namespace SR_ANIMATIONS_NS {
     class SR_GRAPHICS_DLL_API AnimationProgram final : public SR_UTILS_NS::NonCopyable {
     public:
         /// Ошибки пишутся в лог; при ошибке программа пустая
-        bool Compile(const SR_FLUX_NS::FluxGraph& graph);
+        bool Compile(const SR_FLUX_NS::FluxGraph& graph, AnimationProgramKind kind = AnimationProgramKind::Pose);
         void Clear();
 
         SR_NODISCARD bool IsValid() const noexcept { return m_output != SR_ID_INVALID; }

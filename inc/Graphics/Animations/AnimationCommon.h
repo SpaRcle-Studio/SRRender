@@ -41,12 +41,15 @@ namespace SR_ANIMATIONS_NS {
     class AnimationStateRuntime;
     class AnimationStateMachine;
     class AnimationPose;
+    struct UpdateContext;
 
     struct StateConditionContext {
         float_t dt = 0.f;
         const AnimationParameterValues* pParameters = nullptr;
         /// рантайм исходного стейта перехода
         const AnimationStateRuntime* pStateRuntime = nullptr;
+        /// обновление машины, в котором проверяются переходы: в нём считается граф правила; nullptr - правила не выполняются
+        UpdateContext* pUpdate = nullptr;
     };
 }
 

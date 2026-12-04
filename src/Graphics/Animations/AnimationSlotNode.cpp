@@ -123,7 +123,7 @@ namespace SR_ANIMATIONS_NS {
 
         const bool hasClip = runtime.playback.compiled;
         if (hasClip) {
-            if (auto&& pBoneWeights = runtime.mask.Get(m_boneMask, context.update.pBoneHierarchy)) {
+            if (auto&& pBoneWeights = runtime.mask.Get(m_boneMask, context.update)) {
                 pose.BlendTo(*pClipPose, runtime.weight, *pBoneWeights, QuaternionBlendMode::Nlerp);
             }
             else {

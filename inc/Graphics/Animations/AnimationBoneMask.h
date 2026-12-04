@@ -5,7 +5,7 @@
 #ifndef SR_ENGINE_GRAPHICS_ANIMATION_BONE_MASK_H
 #define SR_ENGINE_GRAPHICS_ANIMATION_BONE_MASK_H
 
-#include <Graphics/Animations/AnimationCommon.h>
+#include <Graphics/Animations/AnimationContext.h>
 
 namespace SR_ANIMATIONS_NS {
     /// Имена и родители костей в порядке AnimationPose: родитель всегда раньше потомков
@@ -30,7 +30,7 @@ namespace SR_ANIMATIONS_NS {
     struct SR_GRAPHICS_DLL_API AnimationBoneMaskBranch : public SR_UTILS_NS::Serializable {
         SR_STRUCT()
     public:
-        /// @property
+        /// @property @tooltip(Имя кости скелета или гуманоидной кости rig (Hips, Spine, Chest, Neck, LeftUpperArm...))
         SR_UTILS_NS::StringAtom bone;
         /// @property @tooltip(0 - кость и все потомки целиком; N - вес нарастает на N костей вглубь; меньше 0 - ветка исключается)
         int32_t blendDepth = 0;
@@ -42,7 +42,8 @@ namespace SR_ANIMATIONS_NS {
         SR_STRUCT()
     public:
         SR_NODISCARD bool IsEmpty() const noexcept { return branches.empty(); }
-        void Build(const AnimationBoneHierarchy& hierarchy, SR_UTILS_NS::Vector<float_t>& weights) const;
+        /// Кость ветки, которой нет в иерархии, ищется как гуманоидная кость pRig
+        void Build(const AnimationBoneHierarchy& hierarchy, const SkeletonRig* pRig, SR_UTILS_NS::Vector<float_t>& weights) const;
 
     public:
         /// @property
@@ -53,10 +54,11 @@ namespace SR_ANIMATIONS_NS {
     /// Веса маски, построенные под иерархию экземпляра; перестраиваются при смене её состава
     struct SR_GRAPHICS_DLL_API AnimationBoneMaskCache {
         /// nullptr - маска пустая или иерархии нет: все кости с весом 1
-        SR_NODISCARD const SR_UTILS_NS::Vector<float_t>* Get(const AnimationBoneMask& mask, const AnimationBoneHierarchy* pHierarchy);
+        SR_NODISCARD const SR_UTILS_NS::Vector<float_t>* Get(const AnimationBoneMask& mask, const UpdateContext& context);
 
         SR_UTILS_NS::Vector<float_t> weights;
         uint64_t hierarchyId = SR_UINT64_MAX;
+        const SkeletonRig* pRig = nullptr;
     };
 }
 

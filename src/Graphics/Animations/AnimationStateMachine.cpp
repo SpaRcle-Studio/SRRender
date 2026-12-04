@@ -276,6 +276,7 @@ namespace SR_ANIMATIONS_NS {
         conditionContext.dt = context.dt;
         conditionContext.pParameters = context.pParameters;
         conditionContext.pStateRuntime = runtime.states[source].Get();
+        conditionContext.pUpdate = &context;
 
         const bool isAnyState = owner == runtime.anyStateIndex;
         auto&& transitions = pOwner->GetTransitions();

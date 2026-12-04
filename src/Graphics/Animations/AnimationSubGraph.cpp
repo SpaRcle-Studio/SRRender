@@ -9,25 +9,6 @@
 #include <Codegen/AnimationSubGraph.generated.hpp>
 
 namespace SR_ANIMATIONS_NS {
-    AnimationProgramRuntime* AnimationNestedGraphRuntime::Sync(AnimationProgramCache& cache, const SR_FLUX_NS::FluxGraph* pGraph, const UpdateContext& context) {
-        auto&& pProgram = cache.Get(pGraph);
-        if (!pProgram) {
-            m_program.Clear();
-            m_buildId = SR_UINT64_MAX;
-            return nullptr;
-        }
-
-        if (m_buildId != cache.GetBuildId() || m_program.GetProgram() != pProgram) {
-            m_buildId = cache.GetBuildId();
-            m_program.Build(pProgram);
-            m_program.Prepare(context);
-        }
-
-        return &m_program;
-    }
-
-    /// ----------------------------------------------------------------------------------------------------------------
-
     SR_FLUX_NS::FluxGraph::Ptr AnimationNestedGraph::Create() {
         SR_FLUX_NS::FluxGraph::Ptr pGraph = new SR_FLUX_NS::FluxGraph();
         pGraph->SetDomain(SR_FLUX_NS::FluxGraphDomain::Animation);

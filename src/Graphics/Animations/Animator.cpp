@@ -83,6 +83,8 @@ namespace SR_ANIMATIONS_NS {
         context.dt = dt * m_speed;
         context.frame = ++m_frame;
 
+        UpdateEventGraph(dt);
+
         m_instance->Update(context);
 
         for (auto&& pIK : m_IKSystems) {
@@ -101,6 +103,40 @@ namespace SR_ANIMATIONS_NS {
         }
 
         DispatchStateEvents();
+    }
+
+    void Animator::UpdateEventGraph(const float_t dt) {
+        auto&& pGraph = m_graph && !m_isSimpleClipGraph ? m_graph->GetEventGraph() : nullptr;
+        /// ревизия берётся после GetProgram: он пересобирает программу изменённого графа
+        auto&& pProgram = pGraph ? pGraph->GetProgram() : nullptr;
+        const uint64_t programRevision = pGraph ? pGraph->GetProgramRevision() : 0;
+
+        /// программа графа пересобирается на месте, поэтому рантайм со старой программой исполнять нельзя
+        if (m_pEventGraph != pGraph || m_eventProgramRevision != programRevision) {
+            SR_TRACY_ZONE_N("Create event graph runtime");
+
+            m_eventRuntime.Reset();
+            m_pEventGraph = pGraph;
+            m_eventProgramRevision = programRevision;
+
+            if (!pProgram) {
+                return;
+            }
+
+            m_eventRuntime = new SR_FLUX_NS::FluxRuntime(pProgram);
+            m_eventRuntime->SetOwner(this);
+            SR_MAYBE_UNUSED const bool isStarted = m_eventRuntime->RunToCompletion("Start", { });
+        }
+
+        if (!m_eventRuntime) {
+            return;
+        }
+
+        SR_TRACY_ZONE;
+
+        m_eventArguments.resize(1);
+        m_eventArguments[0] = SR_UTILS_NS::Reflection::Value::Create(dt);
+        SR_MAYBE_UNUSED const bool isUpdated = m_eventRuntime->RunToCompletion("Update", m_eventArguments);
     }
 
     void Animator::DispatchStateEvents() {

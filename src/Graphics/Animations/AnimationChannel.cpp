@@ -123,11 +123,19 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    AnimationChannel::LoadSlot AnimationChannel::PrepareLoad(const aiNodeAnim* pChannel, const Excluded& excluded, uint32_t& channelsCount, uint32_t& keysCount) {
+    AnimationChannel::LoadSlot AnimationChannel::PrepareLoad(const aiNodeAnim* pChannel, const Excluded& excluded, const SR_UTILS_NS::StringView prefixFrom, const SR_UTILS_NS::StringView prefixTo, uint32_t& channelsCount, uint32_t& keysCount) {
         LoadSlot slot;
 
     #ifdef SR_UTILS_ASSIMP
-        slot.name = SR_UTILS_NS::StringAtom(SR_UTILS_NS::StringView(pChannel->mNodeName.C_Str(), pChannel->mNodeName.length));
+        const SR_UTILS_NS::StringView channelName(pChannel->mNodeName.C_Str(), pChannel->mNodeName.length);
+        if (!prefixFrom.empty() && channelName.starts_with(prefixFrom)) {
+            SR_UTILS_NS::String renamed(prefixTo);
+            renamed += channelName.substr(prefixFrom.size());
+            slot.name = SR_UTILS_NS::StringAtom(renamed);
+        }
+        else {
+            slot.name = SR_UTILS_NS::StringAtom(channelName);
+        }
 
         const ExcludeBoneTransforms* pExcludeInfo = nullptr;
         if (auto&& pIt = excluded.find(slot.name); pIt != excluded.end()) {
