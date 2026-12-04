@@ -109,6 +109,11 @@ namespace SR_ANIMATIONS_NS {
         const SkeletonRig& sourceRig;
         const SkeletonRig& targetRig;
         const Channels& sourceChannels;
+        /// Локальный rest костей с каналами из скелета, с которого снят клип, по именам костей rig источника.
+        /// Ключи каналов абсолютны относительно этого скелета, а его rest и длины костей могут отличаться от скелета rig источника.
+        /// Трансляции в единицах ключей (с масштабом трансляции клипа)
+        SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, SR_MATH_NS::Quaternion> sourceRestRotations;
+        SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, SR_MATH_NS::FVector3> sourceRestTranslations;
 
         SR_UTILS_NS::GameObject::Ptr pSourceSkeletonHierarchy;
         SR_UTILS_NS::GameObject::Ptr pTargetSkeletonHierarchy;

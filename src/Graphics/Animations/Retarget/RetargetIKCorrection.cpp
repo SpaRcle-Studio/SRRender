@@ -417,33 +417,23 @@ namespace SR_ANIMATIONS_NS {
             SR_MATH_NS::FVector3 srcTipWorldPos;
             SR_MATH_NS::FVector3 desiredTipWorldPos;
 
-            if (stateKey.ToStringView().contains("Leg")) {
-                /// Ноги обычно имеют +- схожие позиции, и расхождение длин не так заметно, как у рук.
-                srcTipWorldPos = pSrcTipT->GetGlobalTranslation() + tipOffset;
-                desiredTipWorldPos = srcTipWorldPos;
+            srcTipWorldPos = pSrcTipT->GetGlobalTranslation();
+
+            /// Абсолютная позиция конца цепочки источника недостижима при других пропорциях: переносится смещение от корня цепочки в масштабе длин
+            const float srcUpperLen = SR_MATH_NS::FVector3::Distance(srcRootWorldPos, srcMidWorldPos);
+            const float srcLowerLen = SR_MATH_NS::FVector3::Distance(srcMidWorldPos, srcTipWorldPos);
+            const float tgtUpperLen = SR_MATH_NS::FVector3::Distance(tgtRootWorldPos, pTgtMidT->GetGlobalTranslation());
+            const float tgtLowerLen = SR_MATH_NS::FVector3::Distance(pTgtMidT->GetGlobalTranslation(), pTgtTipT->GetGlobalTranslation());
+
+            const float srcChainLen = srcUpperLen + srcLowerLen;
+            const float tgtChainLen = tgtUpperLen + tgtLowerLen;
+
+            float chainScale = 1.f;
+            if (srcChainLen > 0.0001f) {
+                chainScale = tgtChainLen / srcChainLen;
             }
-            else {
-                srcTipWorldPos = pSrcTipT->GetGlobalTranslation();
 
-                /// Scale the source chain displacement to match the target skeleton.
-                const float srcUpperLen = SR_MATH_NS::FVector3::Distance(srcRootWorldPos, srcMidWorldPos);
-                const float srcLowerLen = SR_MATH_NS::FVector3::Distance(srcMidWorldPos, pSrcTipT->GetGlobalTranslation());
-                const float tgtUpperLen = SR_MATH_NS::FVector3::Distance(tgtRootWorldPos, pTgtMidT->GetGlobalTranslation());
-                const float tgtLowerLen = SR_MATH_NS::FVector3::Distance(pTgtMidT->GetGlobalTranslation(), pTgtTipT->GetGlobalTranslation());
-
-                const float srcChainLen = srcUpperLen + srcLowerLen;
-                const float tgtChainLen = tgtUpperLen + tgtLowerLen;
-
-                float chainScale = 1.f;
-                if (srcChainLen > 0.0001f) {
-                    chainScale = tgtChainLen / srcChainLen;
-                }
-
-                desiredTipWorldPos =
-                    tgtRootWorldPos
-                    + (srcTipWorldPos - srcRootWorldPos) * chainScale
-                    + tipOffset;
-            }
+            desiredTipWorldPos = tgtRootWorldPos + (srcTipWorldPos - srcRootWorldPos) * chainScale + tipOffset;
 
             const SR_MATH_NS::Quaternion& desiredTipWorldRot = srcTipWorldRot;
 
@@ -486,70 +476,8 @@ namespace SR_ANIMATIONS_NS {
             );
         };
 
-        /// Spine IK (CCD) to improve torso alignment (WORLD space goal).
-        {
-            const SR_UTILS_NS::StringAtom srcHeadName = pickMappedBoneName(*pSourceRig, *pSourceRawMesh, srcMeshId, srcNodeDepth, "Head");
-            const SR_UTILS_NS::StringAtom tgtHeadName = pickMappedBoneName(*pTargetRig, *pTargetRawMesh, tgtMeshId, tgtNodeDepth, "Head");
-
-            auto&& pSrcHead = pSourceSkeleton->GetBone(srcHeadName);
-            auto&& pTgtHead = pTargetSkeleton->GetBone(tgtHeadName);
-
-            if (pSrcHead && pTgtHead) {
-                auto&& pSrcHeadT = pSrcHead->GetGameObject()->GetTransform();
-                auto&& pTgtHeadT = pTgtHead->GetGameObject()->GetTransform();
-
-                if (pSrcHeadT && pTgtHeadT) {
-                    const SR_MATH_NS::FVector3 srcHeadWorldPos = pSrcHeadT->GetGlobalTranslation();
-                    const SR_MATH_NS::FVector3 desiredHeadWorldPos = srcHeadWorldPos;
-
-                    SR_UTILS_NS::Vector<SR_UTILS_NS::Transform*> spineChain;
-                    spineChain.reserve(4);
-
-                    auto pushIf = [&](SR_UTILS_NS::StringAtom humanoidKey) {
-                        const SR_UTILS_NS::StringAtom tgtName = pickMappedBoneName(*pTargetRig, *pTargetRawMesh, tgtMeshId, tgtNodeDepth, humanoidKey);
-                        if (auto&& pBone = pTargetSkeleton->GetBone(tgtName)) {
-                            if (auto&& pT = pBone->GetGameObject()->GetTransform()) {
-                                spineChain.emplace_back(const_cast<SR_UTILS_NS::Transform*>(pT.Get()));
-                            }
-                        }
-                    };
-
-                    /// From upper to lower will be handled by CCD loop; we store in order root->... (Spine is root-most in chain list).
-                    pushIf("Spine");
-                    pushIf("Chest");
-                    pushIf("UpperChest");
-                    pushIf("Neck");
-
-                    if (!spineChain.empty()) {
-                        auto ccdStep = [&](SR_UTILS_NS::Transform& joint, const SR_MATH_NS::FVector3& targetPos, float weight) {
-                            const SR_MATH_NS::FVector3 jointPos = joint.GetGlobalTranslation();
-                            const SR_MATH_NS::FVector3 endPos = pTgtHeadT->GetGlobalTranslation();
-                            SR_MATH_NS::FVector3 toEnd = endPos - jointPos;
-                            SR_MATH_NS::FVector3 toTarget = targetPos - jointPos;
-
-                            const float a = toEnd.Magnitude();
-                            const float b = toTarget.Magnitude();
-                            if (a < 0.0001f || b < 0.0001f) {
-                                return;
-                            }
-
-                            toEnd /= a;
-                            toTarget /= b;
-
-                            SR_MATH_NS::Quaternion delta = SR_MATH_NS::Quaternion::FromToRotation(toEnd, toTarget).NormalizeSafe();
-                            const SR_MATH_NS::Quaternion current = joint.GetGlobalRotation().NormalizeSafe();
-                            const SR_MATH_NS::Quaternion next = (delta * current).NormalizeSafe();
-                            joint.SetGlobalRotation(SR_MATH_NS::Quaternion::Slerp(current, next, weight).NormalizeSafe());
-                        };
-
-                        for (uint32_t iter = 0; iter < m_ccdIterations; ++iter) {
-                            for (int32_t i = static_cast<int32_t>(spineChain.size()) - 1; i >= 0; --i) {
-                                ccdStep(*spineChain[i], desiredHeadWorldPos, m_ccdWeight);
-                            }
-                        }
-                    }
-                }
-            }
+        if (!m_twoBoneIKEnabled) {
+            return;
         }
 
         TwoBoneIKParams ikParams;

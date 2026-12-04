@@ -99,10 +99,6 @@ namespace SR_ANIMATIONS_NS {
         /// @property
         uint8_t m_twoBoneIterations = 32;
         /// @property
-        float m_ccdWeight = 0.35f;
-        /// @property
-        uint8_t m_ccdIterations = 6;
-        /// @property
         bool m_twoBoneIKEnabled = true;
         /// @property
         bool m_handTipRotationFromTarget = false;

@@ -21,16 +21,24 @@ namespace SR_ANIMATIONS_NS {
         };
         using RotationFollowStateMap = SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, RotationFollowState>;
 
-        /// Соответствие узлов скелетов и их reference-повороты: зависит только от rig и их скелетов, не от кадра
+        /// Соответствие узлов скелетов и их reference-повороты: зависит только от rig, их скелетов и положения скелетов в мире, не от кадра
         struct RetargetFrameMapping {
+            /// в пространстве скелета без локального трансформа корневого узла: его заменяет трансформ GameObject скелета
             SR_UTILS_NS::Vector<SR_MATH_NS::Quaternion> sourceReferenceRotations;
             SR_UTILS_NS::Vector<SR_MATH_NS::Quaternion> targetReferenceRotations;
+            /// мировой поворот, совмещающий направления кости цели в rest с направлениями соответствующей кости источника в rest
+            SR_UTILS_NS::Vector<SR_MATH_NS::Quaternion> targetAlignments;
             /// индекс узла источника для каждого узла цели, SR_UINT16_MAX - узел не ретаргетится
             SR_UTILS_NS::Vector<uint16_t> targetToSourceNode;
             const SR_HTYPES_NS::MeshSceneStructure* pSourceScene = nullptr;
             const SR_HTYPES_NS::MeshSceneStructure* pTargetScene = nullptr;
             /// узел цели, которому переносится трансляция (корень бёдер)
             uint16_t translationNode = SR_UINT16_MAX;
+            /// мировые позиции бёдер в rest: переносится смещение от rest, а не абсолютная позиция
+            SR_MATH_NS::FVector3 sourceRestTranslation;
+            SR_MATH_NS::FVector3 targetRestTranslation;
+            /// отношение длины ног цели к длине ног источника
+            float_t translationScale = 1.f;
         };
 
         struct RetargetFrameContext {
@@ -66,11 +74,30 @@ namespace SR_ANIMATIONS_NS {
         bool Retarget(RetargetAnimationContext& context) const override;
 
         static void RetargetFrame(RetargetReferencePoseDeltaAlgorithmState::RetargetFrameContext& context, uint32_t frame);
-        /// false - у скелетов нет rig или данных скелета: mapping пустой, RetargetFrame ничего не меняет
-        static bool BuildFrameMapping(const Skeleton& sourceSkeleton, const Skeleton& targetSkeleton, RetargetReferencePoseDeltaAlgorithmState::RetargetFrameMapping& mapping);
+        /// false - у скелетов нет rig или данных скелета: mapping пустой, RetargetFrame ничего не меняет.
+        /// pSourceContext - rest скелета клипа, заменяющий rest скелета rig источника
+        static bool BuildFrameMapping(
+            const Skeleton& sourceSkeleton,
+            const Skeleton& targetSkeleton,
+            RetargetReferencePoseDeltaAlgorithmState::RetargetFrameMapping& mapping,
+            const RetargetAnimationContext* pSourceContext = nullptr
+        );
+
+        /// Поворот, переводящий направления from в направления to по наименьшим квадратам; для одного направления - кратчайший
+        SR_NODISCARD static SR_MATH_NS::Quaternion FitAlignment(const SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& from, const SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& to);
 
     private:
         static void ApplyFrame(RetargetReferencePoseDeltaAlgorithmState::RetargetFrameContext& context, const RetargetReferencePoseDeltaAlgorithmState::RetargetFrameMapping& mapping);
+
+        /// Для каждой сопоставленной кости цели направления на ближайших сопоставленных потомков совмещаются в rest с направлениями источника.
+        /// Кость без таких потомков наследует выравнивание ближайшего сопоставленного предка
+        static void BuildAlignments(
+            const SR_HTYPES_NS::MeshSceneStructure& sourceScene,
+            const SR_HTYPES_NS::MeshSceneStructure& targetScene,
+            const SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& sourceRestPositions,
+            const SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& targetRestPositions,
+            RetargetReferencePoseDeltaAlgorithmState::RetargetFrameMapping& mapping
+        );
 
         void PrepareState(const RetargetAnimationContext& context) const;
         void AnimateSourceObject(const RetargetAnimationContext& context, float_t animationTime) const;

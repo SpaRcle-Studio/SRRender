@@ -182,6 +182,42 @@ namespace SR_ANIMATIONS_NS {
 
         pBake->context.pProfile = &pBake->profile;
 
+        if (auto&& pClipRawMesh = m_rawMesh.GetResource()) {
+            SR_HTYPES_NS::FlatHashSet<SR_UTILS_NS::StringAtom> animatedBones;
+            SR_HTYPES_NS::FlatHashSet<SR_UTILS_NS::StringAtom> rotatedBones;
+            for (auto&& channel : m_data.channels) {
+                animatedBones.insert(channel.GetChannelName());
+                if (channel.GetType() == AnimationChannelType::Rotation) {
+                    rotatedBones.insert(channel.GetChannelName());
+                }
+            }
+
+            const SR_UTILS_NS::StringView prefixFrom = m_bonePrefixFrom.ToStringView();
+            const SR_UTILS_NS::StringView prefixTo = m_bonePrefixTo.ToStringView();
+
+            /// узлы без каналов стоят в скелете источника как в rig: корень несёт worldSettings rig.
+            /// Поворот без канала не берётся: в позе источника он остаётся из rig, и reference должен с ним совпадать
+            pClipRawMesh->GetSceneStructure().ForEachNode(false, [&](const SR_HTYPES_NS::MeshSceneStructure::SceneNode& node) {
+                SR_UTILS_NS::StringAtom boneName = node.name;
+                const SR_UTILS_NS::StringView nodeName = node.name.ToStringView();
+                if (!prefixFrom.empty() && nodeName.starts_with(prefixFrom)) {
+                    SR_UTILS_NS::String renamed(prefixTo);
+                    renamed += nodeName.substr(prefixFrom.size());
+                    boneName = SR_UTILS_NS::StringAtom(renamed);
+                }
+
+                if (!animatedBones.contains(boneName)) {
+                    return;
+                }
+
+                pBake->context.sourceRestTranslations[boneName] = node.localTransform.translation * m_translationScale;
+
+                if (rotatedBones.contains(boneName)) {
+                    pBake->context.sourceRestRotations[boneName] = node.localTransform.rotation;
+                }
+            });
+        }
+
         if (!RetargetAnimationSystem::Instance().Prepare(pBake->context)) {
             SR_ERROR("AnimationClipData::StartRetargetBake() : failed to prepare retarget of animation \"{}\" ({}) to rig \"{}\"", m_clipName, m_clipPath, targetRigName);
             RetargetAnimationSystem::Instance().Release(pBake->context);

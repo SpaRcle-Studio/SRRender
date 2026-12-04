@@ -58,7 +58,7 @@ namespace SR_ANIMATIONS_NS {
         }
 
         auto&& state = GetState();
-        BuildFrameMapping(*context.pSourceSkeleton, *context.pTargetSkeleton, state.mapping);
+        BuildFrameMapping(*context.pSourceSkeleton, *context.pTargetSkeleton, state.mapping, &context);
 
         RetargetReferencePoseDeltaAlgorithmState::RetargetFrameContext frameContext(state.rotationFollowStates);
         frameContext.pSourceSkeleton = context.pSourceSkeleton;
@@ -180,6 +180,17 @@ namespace SR_ANIMATIONS_NS {
         state.animatedBones.resize(bonesCount);
         memset(state.animatedBones.data(), AnimationPoseComponent::None, bonesCount * sizeof(uint8_t));
 
+        /// длины костей скелета клипа: позиции костей источника должны соответствовать ключам трансляции клипа
+        auto&& translations = state.pose.GetTranslations();
+        for (auto&& [boneName, translation] : context.sourceRestTranslations) {
+            const uint16_t boneIndex = pSkeleton->GetAnimationBoneIndex(boneName);
+            if (boneIndex >= bonesCount) {
+                continue;
+            }
+            translations[boneIndex] = translation;
+            state.animatedBones[boneIndex] |= AnimationPoseComponent::Translation;
+        }
+
         state.channelBones.resize(channels.size());
         state.channelHints.resize(channels.size());
 
@@ -237,13 +248,20 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    bool RetargetReferencePoseDeltaAlgorithm::BuildFrameMapping(const Skeleton& sourceSkeleton, const Skeleton& targetSkeleton, RetargetReferencePoseDeltaAlgorithmState::RetargetFrameMapping& mapping) {
+    bool RetargetReferencePoseDeltaAlgorithm::BuildFrameMapping(
+        const Skeleton& sourceSkeleton,
+        const Skeleton& targetSkeleton,
+        RetargetReferencePoseDeltaAlgorithmState::RetargetFrameMapping& mapping,
+        const RetargetAnimationContext* pSourceContext
+    ) {
         SR_TRACY_ZONE;
 
         mapping.targetToSourceNode.clear();
+        mapping.targetAlignments.clear();
         mapping.pSourceScene = nullptr;
         mapping.pTargetScene = nullptr;
         mapping.translationNode = SR_UINT16_MAX;
+        mapping.translationScale = 1.f;
 
         auto&& pSourceRig = sourceSkeleton.GetRig();
         auto&& pTargetRig = targetSkeleton.GetRig();
@@ -278,38 +296,61 @@ namespace SR_ANIMATIONS_NS {
             return false;
         }
 
-        const SR_MATH_NS::Quaternion rigSkeletonRotation = SR_MATH_NS::Quaternion().NormalizeSafe();
-
-        auto buildRefCSRot = [&rigSkeletonRotation](
+        /// Корневой узел скелета - GameObject скелета: его локальный трансформ из файла заменён трансформом GameObject (worldSettings rig)
+        auto buildRest = [](
             const SR_ANIMATIONS_NS::SkeletonRig& rig,
             const SR_HTYPES_NS::MeshSceneStructure& scene,
-            SR_UTILS_NS::Vector<SR_MATH_NS::Quaternion>& refCSRot
+            const RetargetAnimationContext* pContext,
+            const SR_MATH_NS::Matrix4x4& skeletonMatrix,
+            SR_UTILS_NS::Vector<SR_MATH_NS::Quaternion>& rotations,
+            SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& worldPositions
         ) {
             const uint16_t nodesCount = scene.GetNodesCount();
-            refCSRot.resize(nodesCount);
+            rotations.resize(nodesCount);
+            worldPositions.resize(nodesCount);
+
+            SR_UTILS_NS::Vector<SR_MATH_NS::Matrix4x4> worldMatrices;
+            worldMatrices.resize(nodesCount);
 
             for (uint16_t i = 0; i < nodesCount; ++i) {
                 auto&& node = scene.GetNodeByIndex(i);
 
-                SR_MATH_NS::Quaternion refLocalR = node.localTransform.rotation;
+                if (!node.parent.has_value()) {
+                    rotations[i] = SR_MATH_NS::Quaternion::Identity();
+                    worldMatrices[i] = skeletonMatrix;
+                    worldPositions[i] = skeletonMatrix.GetTranslation();
+                    continue;
+                }
+
+                SR_MATH_NS::Quaternion localRotation = node.localTransform.rotation;
+                SR_MATH_NS::FVector3 localTranslation = node.localTransform.translation;
 
                 SR_MATH_NS::DecomposedMatrix poseOverride;
                 if (rig.TryGetRetargetPoseLocal(node.name, poseOverride)) {
-                    refLocalR = poseOverride.rotation;
+                    localRotation = poseOverride.rotation;
                 }
 
-                if (node.parent.has_value()) {
-                    const uint16_t parent = node.parent.value();
-                    refCSRot[i] = (refCSRot[parent] * refLocalR).NormalizeSafe();
+                if (pContext) {
+                    if (auto&& pIt = pContext->sourceRestRotations.find(node.name); pIt != pContext->sourceRestRotations.end()) {
+                        localRotation = pIt->second;
+                    }
+                    if (auto&& pIt = pContext->sourceRestTranslations.find(node.name); pIt != pContext->sourceRestTranslations.end()) {
+                        localTranslation = pIt->second;
+                    }
                 }
-                else {
-                    refCSRot[i] = (rigSkeletonRotation * refLocalR).NormalizeSafe();
-                }
+
+                const uint16_t parent = node.parent.value();
+                rotations[i] = (rotations[parent] * localRotation).NormalizeSafe();
+                worldMatrices[i] = worldMatrices[parent] * SR_MATH_NS::Matrix4x4(localTranslation, localRotation, node.localTransform.scale);
+                worldPositions[i] = worldMatrices[i].GetTranslation();
             }
         };
 
-        buildRefCSRot(sourceRig, srcScene, mapping.sourceReferenceRotations);
-        buildRefCSRot(targetRig, tgtScene, mapping.targetReferenceRotations);
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> srcRestPositions;
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> tgtRestPositions;
+
+        buildRest(sourceRig, srcScene, pSourceContext, sourceSkeleton.GetGameObject()->GetTransform()->GetMatrix(), mapping.sourceReferenceRotations, srcRestPositions);
+        buildRest(targetRig, tgtScene, nullptr, targetSkeleton.GetGameObject()->GetTransform()->GetMatrix(), mapping.targetReferenceRotations, tgtRestPositions);
 
         /// Precompute node depths for chain ordering (import order guarantees parent < child).
         auto buildNodeDepth = [](const SR_HTYPES_NS::MeshSceneStructure& scene) -> SR_UTILS_NS::Vector<uint32_t> {
@@ -394,19 +435,252 @@ namespace SR_ANIMATIONS_NS {
             }
         });
 
+        BuildAlignments(srcScene, tgtScene, srcRestPositions, tgtRestPositions, mapping);
+
         /// Translation retarget only for hips root (avoid stretching).
         static const auto hipsKey = SR_UTILS_NS::EnumReflector::ToStringAtom(SR_ANIMATIONS_NS::HumanoidBoneType::Hips);
         if (auto&& pTgtHips = targetRig.GetBoneChain(hipsKey)) {
             auto tgtNodes = orderChainNodesByDepth(*pTargetRawMesh, targetMeshId, tgtNodeDepth, *pTgtHips);
-            if (!tgtNodes.empty()) {
+            if (!tgtNodes.empty() && mapping.targetToSourceNode[tgtNodes.front()] != SR_UINT16_MAX) {
                 mapping.translationNode = tgtNodes.front();
+                mapping.targetRestTranslation = tgtRestPositions[mapping.translationNode];
+                mapping.sourceRestTranslation = srcRestPositions[mapping.targetToSourceNode[mapping.translationNode]];
             }
+        }
+
+        /// Смещение бёдер масштабируется длиной ног: от неё зависит высота бёдер над опорой
+        auto calculateLegLength = [&](
+            const SR_ANIMATIONS_NS::SkeletonRig& rig,
+            const SR_HTYPES_NS::RawMesh& rawMesh,
+            uint32_t meshId,
+            const SR_UTILS_NS::Vector<uint32_t>& nodeDepth,
+            const SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& restPositions
+        ) -> float_t {
+            static const std::array<std::array<SR_ANIMATIONS_NS::HumanoidBoneType, 3>, 2> legs = {{
+                { SR_ANIMATIONS_NS::HumanoidBoneType::LeftUpperLeg, SR_ANIMATIONS_NS::HumanoidBoneType::LeftLowerLeg, SR_ANIMATIONS_NS::HumanoidBoneType::LeftFoot },
+                { SR_ANIMATIONS_NS::HumanoidBoneType::RightUpperLeg, SR_ANIMATIONS_NS::HumanoidBoneType::RightLowerLeg, SR_ANIMATIONS_NS::HumanoidBoneType::RightFoot }
+            }};
+
+            for (auto&& leg : legs) {
+                std::array<uint16_t, 3> nodes = { SR_UINT16_MAX, SR_UINT16_MAX, SR_UINT16_MAX };
+                for (uint32_t i = 0; i < leg.size(); ++i) {
+                    if (auto&& pChain = rig.GetBoneChain(SR_UTILS_NS::EnumReflector::ToStringAtom(leg[i]))) {
+                        auto&& chainNodes = orderChainNodesByDepth(rawMesh, meshId, nodeDepth, *pChain);
+                        if (!chainNodes.empty()) {
+                            nodes[i] = chainNodes.front();
+                        }
+                    }
+                }
+
+                if (nodes[0] == SR_UINT16_MAX || nodes[1] == SR_UINT16_MAX || nodes[2] == SR_UINT16_MAX) {
+                    continue;
+                }
+
+                return (restPositions[nodes[1]] - restPositions[nodes[0]]).Magnitude() + (restPositions[nodes[2]] - restPositions[nodes[1]]).Magnitude();
+            }
+
+            return 0.f;
+        };
+
+        const float_t sourceLegLength = calculateLegLength(sourceRig, *pSourceRawMesh, sourceMeshId, srcNodeDepth, srcRestPositions);
+        const float_t targetLegLength = calculateLegLength(targetRig, *pTargetRawMesh, targetMeshId, tgtNodeDepth, tgtRestPositions);
+        if (sourceLegLength > SR_BIG_EPSILON && targetLegLength > SR_BIG_EPSILON) {
+            mapping.translationScale = targetLegLength / sourceLegLength;
         }
 
         mapping.pSourceScene = &srcScene;
         mapping.pTargetScene = &tgtScene;
 
         return true;
+    }
+
+    void RetargetReferencePoseDeltaAlgorithm::BuildAlignments(
+        const SR_HTYPES_NS::MeshSceneStructure& sourceScene,
+        const SR_HTYPES_NS::MeshSceneStructure& targetScene,
+        const SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& sourceRestPositions,
+        const SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& targetRestPositions,
+        RetargetReferencePoseDeltaAlgorithmState::RetargetFrameMapping& mapping
+    ) {
+        SR_TRACY_ZONE;
+
+        const auto targetNodesCount = static_cast<uint16_t>(mapping.targetToSourceNode.size());
+        mapping.targetAlignments.assign(targetNodesCount, SR_MATH_NS::Quaternion::Identity());
+
+        SR_UTILS_NS::Vector<SR_UTILS_NS::Vector<uint16_t>> targetChildren;
+        targetChildren.resize(targetNodesCount);
+        for (uint16_t i = 0; i < targetNodesCount; ++i) {
+            auto&& node = targetScene.GetNodeByIndex(i);
+            if (node.parent.has_value() && node.parent.value() < targetNodesCount) {
+                targetChildren[node.parent.value()].emplace_back(i);
+            }
+        }
+
+        auto isSourceDescendant = [&sourceScene](uint16_t node, uint16_t ancestor) {
+            uint16_t current = node;
+            while (true) {
+                auto&& sceneNode = sourceScene.GetNodeByIndex(current);
+                if (!sceneNode.parent.has_value()) {
+                    return false;
+                }
+                current = sceneNode.parent.value();
+                if (current == ancestor) {
+                    return true;
+                }
+            }
+        };
+
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> fromDirections;
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> toDirections;
+        SR_UTILS_NS::Vector<uint16_t> stack;
+
+        /// родитель импортирован раньше потомка: выравнивание предка уже посчитано
+        for (uint16_t targetNode = 0; targetNode < targetNodesCount; ++targetNode) {
+            const uint16_t sourceNode = mapping.targetToSourceNode[targetNode];
+            if (sourceNode == SR_UINT16_MAX) {
+                continue;
+            }
+
+            fromDirections.clear();
+            toDirections.clear();
+            stack.clear();
+            for (auto&& child : targetChildren[targetNode]) {
+                stack.emplace_back(child);
+            }
+
+            /// несопоставленные узлы и узлы, сопоставленные той же кости источника, прозрачны
+            while (!stack.empty()) {
+                const uint16_t node = stack.back();
+                stack.pop_back();
+
+                const uint16_t mappedSource = mapping.targetToSourceNode[node];
+                if (mappedSource != SR_UINT16_MAX && mappedSource != sourceNode) {
+                    if (isSourceDescendant(mappedSource, sourceNode)) {
+                        const SR_MATH_NS::FVector3 from = targetRestPositions[node] - targetRestPositions[targetNode];
+                        const SR_MATH_NS::FVector3 to = sourceRestPositions[mappedSource] - sourceRestPositions[sourceNode];
+                        if (from.SqrMagnitude() > SR_EPSILON && to.SqrMagnitude() > SR_EPSILON) {
+                            fromDirections.emplace_back(from.Normalized());
+                            toDirections.emplace_back(to.Normalized());
+                        }
+                    }
+                    continue;
+                }
+
+                for (auto&& child : targetChildren[node]) {
+                    stack.emplace_back(child);
+                }
+            }
+
+            if (!fromDirections.empty()) {
+                mapping.targetAlignments[targetNode] = FitAlignment(fromDirections, toDirections);
+                continue;
+            }
+
+            uint16_t current = targetNode;
+            while (targetScene.GetNodeByIndex(current).parent.has_value()) {
+                current = targetScene.GetNodeByIndex(current).parent.value();
+                if (mapping.targetToSourceNode[current] != SR_UINT16_MAX) {
+                    mapping.targetAlignments[targetNode] = mapping.targetAlignments[current];
+                    break;
+                }
+            }
+        }
+    }
+
+    SR_MATH_NS::Quaternion RetargetReferencePoseDeltaAlgorithm::FitAlignment(const SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& from, const SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& to) {
+        SR_MATH_NS::FVector3 fromSum = SR_MATH_NS::FVector3::Zero();
+        SR_MATH_NS::FVector3 toSum = SR_MATH_NS::FVector3::Zero();
+        for (uint32_t i = 0; i < from.size(); ++i) {
+            fromSum += from[i];
+            toSum += to[i];
+        }
+
+        /// при большом разбросе направлений (кость с потомками в разные стороны) их сумма неустойчива, первичным берётся первое
+        const float_t stableSumLength = static_cast<float_t>(from.size()) * 0.5f;
+        SR_MATH_NS::FVector3 primaryFrom = from.front();
+        SR_MATH_NS::FVector3 primaryTo = to.front();
+        if (fromSum.Magnitude() > stableSumLength && toSum.Magnitude() > stableSumLength) {
+            primaryFrom = fromSum.Normalized();
+            primaryTo = toSum.Normalized();
+        }
+
+        const SR_MATH_NS::Quaternion swing = SR_MATH_NS::Quaternion::FromToRotation(primaryFrom, primaryTo).NormalizeSafe();
+
+        /// направления почти вдоль первичного не определяют кручение, их вклад мал по весу
+        float_t sinSum = 0.f;
+        float_t cosSum = 0.f;
+        for (uint32_t i = 0; i < from.size(); ++i) {
+            SR_MATH_NS::FVector3 swungFrom = (swing * from[i]).ProjectOnPlane(primaryTo);
+            SR_MATH_NS::FVector3 projectedTo = to[i].ProjectOnPlane(primaryTo);
+
+            const float_t swungFromLength = swungFrom.Magnitude();
+            const float_t projectedToLength = projectedTo.Magnitude();
+            if (swungFromLength < SR_BIG_EPSILON || projectedToLength < SR_BIG_EPSILON) {
+                continue;
+            }
+
+            swungFrom /= swungFromLength;
+            projectedTo /= projectedToLength;
+
+            const float_t weight = swungFromLength * projectedToLength;
+            cosSum += weight * SR_MATH_NS::FVector3::Dot(swungFrom, projectedTo);
+            sinSum += weight * SR_MATH_NS::FVector3::Dot(SR_MATH_NS::FVector3::Cross(swungFrom, projectedTo), primaryTo);
+        }
+
+        SR_MATH_NS::Quaternion alignment = swing;
+        if (sinSum * sinSum + cosSum * cosSum > SR_EPSILON) {
+            const float_t twistAngle = static_cast<float_t>(SR_DEG(SR_ATAN2(sinSum, cosSum)));
+            alignment = (SR_MATH_NS::Quaternion::AngleAxis(twistAngle, primaryTo) * swing).NormalizeSafe();
+        }
+
+        if (from.size() < 2) {
+            return alignment;
+        }
+
+        /// Первичное направление совмещается точно в ущерб остальным: у таза при другой ширине бёдер это наклоняет его вбок.
+        /// Поэтому поворот уточняется по наименьшим квадратам для всех направлений (метод Хорна): собственный вектор
+        /// матрицы N с наибольшим собственным числом, степенной итерацией от приближения выше. Сдвиг на число
+        /// направлений делает собственные числа неотрицательными, иначе итерация сходится к наибольшему по модулю
+        float_t sxx = 0.f, sxy = 0.f, sxz = 0.f;
+        float_t syx = 0.f, syy = 0.f, syz = 0.f;
+        float_t szx = 0.f, szy = 0.f, szz = 0.f;
+        for (uint32_t i = 0; i < from.size(); ++i) {
+            auto&& a = from[i];
+            auto&& b = to[i];
+            sxx += a.x * b.x; sxy += a.x * b.y; sxz += a.x * b.z;
+            syx += a.y * b.x; syy += a.y * b.y; syz += a.y * b.z;
+            szx += a.z * b.x; szy += a.z * b.y; szz += a.z * b.z;
+        }
+
+        const float_t shift = static_cast<float_t>(from.size());
+        const std::array<std::array<float_t, 4>, 4> matrix = {{
+            { sxx + syy + szz + shift, syz - szy, szx - sxz, sxy - syx },
+            { syz - szy, sxx - syy - szz + shift, sxy + syx, szx + sxz },
+            { szx - sxz, sxy + syx, -sxx + syy - szz + shift, syz + szy },
+            { sxy - syx, szx + sxz, syz + szy, -sxx - syy + szz + shift }
+        }};
+
+        std::array<float_t, 4> vector = { alignment.w, alignment.x, alignment.y, alignment.z };
+        for (uint32_t iteration = 0; iteration < 64; ++iteration) {
+            std::array<float_t, 4> next = { 0.f, 0.f, 0.f, 0.f };
+            float_t lengthSquared = 0.f;
+            for (uint32_t row = 0; row < 4; ++row) {
+                for (uint32_t column = 0; column < 4; ++column) {
+                    next[row] += matrix[row][column] * vector[column];
+                }
+                lengthSquared += next[row] * next[row];
+            }
+
+            if (lengthSquared < SR_EPSILON) {
+                return alignment;
+            }
+
+            const float_t inverseLength = 1.f / SR_SQRT(lengthSquared);
+            for (uint32_t row = 0; row < 4; ++row) {
+                vector[row] = next[row] * inverseLength;
+            }
+        }
+
+        return SR_MATH_NS::Quaternion::WXYZ(vector[0], vector[1], vector[2], vector[3]).NormalizeSafe();
     }
 
     void RetargetReferencePoseDeltaAlgorithm::ApplyFrame(RetargetReferencePoseDeltaAlgorithmState::RetargetFrameContext& context, const RetargetReferencePoseDeltaAlgorithmState::RetargetFrameMapping& mapping) {
@@ -444,23 +718,26 @@ namespace SR_ANIMATIONS_NS {
             }
 
             if (tgtNode == mapping.translationNode) {
-                SR_MATH_NS::Matrix4x4 sourceGlobalMatrix = pSourceBone->GetGameObject()->GetTransform()->GetMatrix();
-                SR_MATH_NS::FVector3 sourceGlobalTranslation = sourceGlobalMatrix.GetTranslation();
+                const SR_MATH_NS::FVector3 sourceGlobalTranslation = pSourceBone->GetGameObject()->GetTransform()->GetMatrix().GetTranslation();
+                const SR_MATH_NS::FVector3 targetGlobalTranslation = mapping.targetRestTranslation + (sourceGlobalTranslation - mapping.sourceRestTranslation) * mapping.translationScale;
                 SR_MATH_NS::Matrix4x4 targetGlobalParentMatrix = pTargetBone->GetGameObject()->GetParentTransform()->GetMatrix();
-                SR_MATH_NS::Matrix4x4 targetLocalMatrix = targetGlobalParentMatrix.Inverse() * SR_MATH_NS::Matrix4x4(sourceGlobalTranslation, SR_MATH_NS::Quaternion::Identity(), SR_MATH_NS::FVector3::One());
+                SR_MATH_NS::Matrix4x4 targetLocalMatrix = targetGlobalParentMatrix.Inverse() * SR_MATH_NS::Matrix4x4(targetGlobalTranslation, SR_MATH_NS::Quaternion::Identity(), SR_MATH_NS::FVector3::One());
                 pTargetBone->GetGameObject()->GetTransform()->SetTranslation(targetLocalMatrix.GetTranslation() + context.targetHipsOffset / context.scaleFactor);
             }
 
-            if (srcNode >= srcRefCSRot.size() || tgtNode >= tgtRefCSRot.size()) {
+            if (srcNode >= srcRefCSRot.size() || tgtNode >= tgtRefCSRot.size() || tgtNode >= mapping.targetAlignments.size()) {
                 continue;
             }
 
             const SR_MATH_NS::Quaternion srcRefWorld = (sourceSkeletonWorldRot * srcRefCSRot[srcNode]).NormalizeSafe();
             const SR_MATH_NS::Quaternion tgtRefWorld = (targetSkeletonWorldRot * tgtRefCSRot[tgtNode]).NormalizeSafe();
 
+            /// rest цели, выровненный под rest источника: в нём кости цели смотрят туда же, куда кости источника в его rest
+            const SR_MATH_NS::Quaternion tgtAlignedRefWorld = (mapping.targetAlignments[tgtNode] * tgtRefWorld).NormalizeSafe();
+
             const SR_MATH_NS::Quaternion srcWorld = pSourceBone->GetGameObject()->GetTransform()->GetGlobalRotation().NormalizeSafe();
             const SR_MATH_NS::Quaternion deltaWorld = (srcWorld * srcRefWorld.Inverse()).NormalizeSafe();
-            const SR_MATH_NS::Quaternion desiredWorld = (deltaWorld * tgtRefWorld).NormalizeSafe();
+            const SR_MATH_NS::Quaternion desiredWorld = (deltaWorld * tgtAlignedRefWorld).NormalizeSafe();
 
             const SR_MATH_NS::Quaternion targetParentWorld = pTargetBone->GetGameObject()->GetParentTransform()->GetGlobalRotation().NormalizeSafe();
             SR_MATH_NS::Quaternion desiredTargetLocal = (targetParentWorld.Inverse() * desiredWorld).NormalizeSafe();
@@ -494,6 +771,7 @@ namespace SR_ANIMATIONS_NS {
         state.pose.SetBonesCount(0);
         state.boneChannels.clear();
         state.mapping.targetToSourceNode.clear();
+        state.mapping.targetAlignments.clear();
         state.mapping.pSourceScene = nullptr;
         state.mapping.pTargetScene = nullptr;
     }
