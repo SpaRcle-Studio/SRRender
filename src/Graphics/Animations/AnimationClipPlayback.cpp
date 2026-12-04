@@ -12,35 +12,8 @@ namespace SR_ANIMATIONS_NS {
     void AnimationClipPlayback::Update(UpdateContext& context, AnimationClipStateRuntime& runtime, const SR_UTILS_NS::AssetSlot& clip, const float_t speed, const AnimationStateLoopMode loopMode) {
         SR_TRACY_ZONE;
 
-        auto&& pClip = clip.GetData<AnimationClipData>();
-        if (!pClip) {
-            runtime.isWaiting = false;
-            return;
-        }
-
-        auto&& pChannels = pClip->GetChannels(context.pRig);
-        runtime.isWaiting = !pChannels;
+        auto&& pChannels = Bind(context, runtime, clip);
         if (!pChannels) {
-            return;
-        }
-
-        auto&& channels = *pChannels;
-        const auto channelsCount = static_cast<uint32_t>(channels.size());
-
-        /// ревизии берутся после GetChannels: он перезагружает каналы и меняет ревизию данных
-        if (runtime.compiledSlotRevision != clip.GetRevision() || runtime.compiledClipRevision != pClip->GetRevision()) {
-            runtime.compiled = false;
-        }
-
-        if (!Compile(context, runtime, channels)) {
-            return;
-        }
-
-        runtime.compiledSlotRevision = clip.GetRevision();
-        runtime.compiledClipRevision = pClip->GetRevision();
-
-        if (runtime.channelBones.size() != channelsCount) SR_UNLIKELY_ATTRIBUTE {
-            runtime.compiled = false;
             return;
         }
 
@@ -51,22 +24,57 @@ namespace SR_ANIMATIONS_NS {
         if (runtime.lastFrame != context.frame) {
             runtime.lastFrame = context.frame;
             runtime.sampleTime = runtime.time;
-            AdvanceTime(context, runtime, *pClip, speed, loopMode);
+            AdvanceTime(context, runtime, *clip.GetData<AnimationClipData>(), speed, loopMode);
         }
 
-        if (!context.pPose) {
-            return;
+        if (context.pPose) {
+            Sample(context, runtime, *pChannels, runtime.sampleTime, *context.pPose);
+        }
+    }
+
+    const SR_UTILS_NS::Vector<AnimationChannel>* AnimationClipPlayback::Bind(UpdateContext& context, AnimationClipStateRuntime& runtime, const SR_UTILS_NS::AssetSlot& clip) {
+        auto&& pClip = clip.GetData<AnimationClipData>();
+        if (!pClip) {
+            runtime.isWaiting = false;
+            return nullptr;
         }
 
-        auto&& pose = *context.pPose;
+        auto&& pChannels = pClip->GetChannels(context.pRig);
+        runtime.isWaiting = !pChannels;
+        if (!pChannels) {
+            return nullptr;
+        }
+
+        /// ревизии берутся после GetChannels: он перезагружает каналы и меняет ревизию данных
+        if (runtime.compiledSlotRevision != clip.GetRevision() || runtime.compiledClipRevision != pClip->GetRevision()) {
+            runtime.compiled = false;
+        }
+
+        if (!Compile(context, runtime, *pChannels)) {
+            return nullptr;
+        }
+
+        runtime.compiledSlotRevision = clip.GetRevision();
+        runtime.compiledClipRevision = pClip->GetRevision();
+
+        if (runtime.channelBones.size() != pChannels->size()) SR_UNLIKELY_ATTRIBUTE {
+            runtime.compiled = false;
+            return nullptr;
+        }
+
+        return pChannels;
+    }
+
+    void AnimationClipPlayback::Sample(const UpdateContext& context, AnimationClipStateRuntime& runtime, const SR_UTILS_NS::Vector<AnimationChannel>& channels, const float_t time, AnimationPose& pose) {
         pose.CopyFrom(*context.pReferencePose);
 
+        const auto channelsCount = static_cast<uint32_t>(channels.size());
         for (uint32_t i = 0; i < channelsCount; ++i) {
             const uint16_t boneIndex = runtime.channelBones[i];
             if (boneIndex == SR_UINT16_MAX) SR_UNLIKELY_ATTRIBUTE {
                 continue;
             }
-            channels[i].Sample(runtime.sampleTime, runtime.channelHints[i], pose, boneIndex);
+            channels[i].Sample(time, runtime.channelHints[i], pose, boneIndex);
         }
     }
 

@@ -52,10 +52,22 @@ namespace SR_ANIMATIONS_NS {
         context.update.pPose = nullptr;
         AnimationClipPlayback::Update(context.update, runtime.playback, m_clip, GetSpeed(context), m_loopMode);
         context.update.pPose = pPose;
+
+        auto&& playback = runtime.playback;
+        if (playback.compiled && playback.duration > 0.f) {
+            context.ProposeSyncLeader(m_syncGroup, weight, playback.sampleTime / playback.duration);
+        }
     }
 
     bool AnimationClipPlayerNode::Evaluate(const AnimationNodeContext& context, AnimationPose& pose) const {
         auto&& runtime = context.GetRuntime<AnimationClipPlayerRuntime>();
+
+        auto&& playback = runtime.playback;
+        float_t phase = 0.f;
+        if (playback.compiled && playback.duration > 0.f && context.GetSyncLeaderPhase(m_syncGroup, phase)) {
+            playback.sampleTime = phase * playback.duration;
+            playback.time = playback.sampleTime;
+        }
 
         AnimationPose* const pPose = context.update.pPose;
         context.update.pPose = &pose;

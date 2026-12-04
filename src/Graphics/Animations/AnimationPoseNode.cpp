@@ -25,6 +25,16 @@ namespace SR_ANIMATIONS_NS {
         return HasPoseInput(pin) && instance.EvaluateNode(update, node.inputs[pin].node, pose);
     }
 
+    void AnimationNodeContext::ProposeSyncLeader(const SR_UTILS_NS::StringAtom group, const float_t weight, const float_t phase) const {
+        if (!group.empty()) {
+            instance.ProposeSyncLeader(update, group, &node, weight, phase);
+        }
+    }
+
+    bool AnimationNodeContext::GetSyncLeaderPhase(const SR_UTILS_NS::StringAtom group, float_t& phase) const {
+        return !group.empty() && instance.GetSyncLeaderPhase(update, group, &node, phase);
+    }
+
     float_t AnimationNodeContext::GetFloat(const uint32_t pin, const float_t fallback) const {
         if (pin >= node.inputs.size() || node.inputs[pin].value == SR_ID_INVALID) {
             return fallback;

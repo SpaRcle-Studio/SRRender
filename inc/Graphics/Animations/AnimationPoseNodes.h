@@ -13,6 +13,7 @@
 
 namespace SR_ANIMATIONS_NS {
     /// Поза, которую граф отдаёт скелету. В графе ровно один такой узел
+    /// @category(Pose)
     class SR_GRAPHICS_DLL_API AnimationOutputNode final : public AnimationPoseNode {
         SR_CLASS()
         using Super = AnimationPoseNode;
@@ -31,6 +32,7 @@ namespace SR_ANIMATIONS_NS {
 
     };
 
+    /// @category(Pose)
     class SR_GRAPHICS_DLL_API AnimationClipPlayerNode final : public AnimationPoseNode {
         SR_CLASS()
         using Super = AnimationPoseNode;
@@ -61,12 +63,15 @@ namespace SR_ANIMATIONS_NS {
         float_t m_startPosition = 0.f;
         /// @property
         AnimationStateLoopMode m_loopMode = AnimationStateLoopMode::FromClip;
+        /// @property @tooltip(Узлы одной группы играют с нормализованным временем узла с наибольшим весом)
+        SR_UTILS_NS::StringAtom m_syncGroup;
 
     };
 
     /// ----------------------------------------------------------------------------------------------------------------
 
     /// Смешивание двух поз по Alpha: 0 - только A, 1 - только B
+    /// @category(Blends)
     class SR_GRAPHICS_DLL_API AnimationBlendNode final : public AnimationPoseNode {
         SR_CLASS()
         using Super = AnimationPoseNode;
@@ -124,6 +129,7 @@ namespace SR_ANIMATIONS_NS {
     };
 
     /// Пин 0 - условие, пин 1 - поза при true, пин 2 - поза при false
+    /// @category(Blends)
     class SR_GRAPHICS_DLL_API AnimationBlendByBoolNode final : public AnimationBlendListNode {
         SR_CLASS()
         using Super = AnimationBlendListNode;
@@ -138,6 +144,7 @@ namespace SR_ANIMATIONS_NS {
     };
 
     /// Пин 0 - индекс позы (ограничивается числом поз), пины 1..N - позы
+    /// @category(Blends)
     class SR_GRAPHICS_DLL_API AnimationBlendByIntNode final : public AnimationBlendListNode {
         SR_CLASS()
         using Super = AnimationBlendListNode;
@@ -166,6 +173,7 @@ namespace SR_ANIMATIONS_NS {
     };
 
     /// Стейт-машина как узел графа позы
+    /// @category(Pose)
     class SR_GRAPHICS_DLL_API AnimationStateMachineNode final : public AnimationPoseNode {
         SR_CLASS()
         using Super = AnimationPoseNode;

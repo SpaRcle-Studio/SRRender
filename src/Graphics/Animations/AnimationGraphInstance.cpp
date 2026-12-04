@@ -61,6 +61,7 @@ namespace SR_ANIMATIONS_NS {
         m_machineNodes.clear();
         m_values.clear();
         m_valueRuntimes.clear();
+        m_syncGroups.clear();
         m_animatedBones.clear();
         m_pProgram = nullptr;
         m_isPrepared = false;
@@ -169,6 +170,25 @@ namespace SR_ANIMATIONS_NS {
         }
 
         return result;
+    }
+
+    void AnimationGraphInstance::ProposeSyncLeader(const UpdateContext& context, const SR_UTILS_NS::StringAtom group, const AnimationProgramNode* pNode, const float_t weight, const float_t phase) {
+        auto&& state = m_syncGroups[group];
+        if (state.frame != context.frame || weight > state.weight) {
+            state.frame = context.frame;
+            state.pLeader = pNode;
+            state.weight = weight;
+            state.phase = phase;
+        }
+    }
+
+    bool AnimationGraphInstance::GetSyncLeaderPhase(const UpdateContext& context, const SR_UTILS_NS::StringAtom group, const AnimationProgramNode* pNode, float_t& phase) const {
+        auto&& pIt = m_syncGroups.find(group);
+        if (pIt == m_syncGroups.end() || pIt->second.frame != context.frame || pIt->second.pLeader == pNode) {
+            return false;
+        }
+        phase = pIt->second.phase;
+        return true;
     }
 
     void AnimationGraphInstance::Update(UpdateContext& context) {

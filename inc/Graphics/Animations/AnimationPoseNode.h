@@ -44,6 +44,11 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD int32_t GetInt(uint32_t pin, int32_t fallback) const;
         SR_NODISCARD bool GetBool(uint32_t pin, bool fallback) const;
 
+        /// Группа синхронизации нормализованного времени: в фазе обновления узел предлагает своё время с весом,
+        /// в фазе позы берёт время лидера группы (true), если лидер другой узел. Пустая группа - без синхронизации
+        void ProposeSyncLeader(SR_UTILS_NS::StringAtom group, float_t weight, float_t phase) const;
+        SR_NODISCARD bool GetSyncLeaderPhase(SR_UTILS_NS::StringAtom group, float_t& phase) const;
+
         template<typename T> SR_NODISCARD T& GetRuntime() const { return *static_cast<T*>(pRuntime); }
 
         UpdateContext& update;

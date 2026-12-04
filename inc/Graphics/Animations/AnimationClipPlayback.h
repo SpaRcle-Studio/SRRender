@@ -18,6 +18,10 @@ namespace SR_ANIMATIONS_NS {
         /// speed умножается на скорость клипа
         static void Update(UpdateContext& context, AnimationClipStateRuntime& runtime, const SR_UTILS_NS::AssetSlot& clip, float_t speed, AnimationStateLoopMode loopMode);
         static void Prepare(const UpdateContext& context, const SR_UTILS_NS::AssetSlot& clip);
+        /// Каналы клипа, привязанные к костям скелета; nullptr, пока данные не готовы
+        SR_NODISCARD static const SR_UTILS_NS::Vector<AnimationChannel>* Bind(UpdateContext& context, AnimationClipStateRuntime& runtime, const SR_UTILS_NS::AssetSlot& clip);
+        /// Поза клипа во время time поверх reference pose; каналы - результат Bind
+        static void Sample(const UpdateContext& context, AnimationClipStateRuntime& runtime, const SR_UTILS_NS::Vector<AnimationChannel>& channels, float_t time, AnimationPose& pose);
         static void AssignClip(SR_UTILS_NS::AssetSlot& target, const SR_UTILS_NS::AssetSlot& source);
 
     private:

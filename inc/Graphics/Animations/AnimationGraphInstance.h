@@ -34,6 +34,11 @@ namespace SR_ANIMATIONS_NS {
         /// Фаза позы узла программы; поза узла с несколькими потребителями вычисляется один раз за кадр
         SR_NODISCARD bool EvaluateNode(UpdateContext& context, uint32_t nodeIndex, AnimationPose& pose);
 
+        /// Фаза обновления: узел предлагает себя лидером группы синхронизации, лидером кадра становится узел с наибольшим весом
+        void ProposeSyncLeader(const UpdateContext& context, SR_UTILS_NS::StringAtom group, const AnimationProgramNode* pNode, float_t weight, float_t phase);
+        /// Фаза позы: нормализованное время лидера группы в этом кадре; false - лидер сам узел или группа в кадре не обновлялась
+        SR_NODISCARD bool GetSyncLeaderPhase(const UpdateContext& context, SR_UTILS_NS::StringAtom group, const AnimationProgramNode* pNode, float_t& phase) const;
+
         /// Стейт ищется по всем стейт-машинам графа, включая вложенные; срабатывает в первой, где найден
         bool Play(SR_UTILS_NS::StringAtom stateName, float_t normalizedTime);
         bool CrossFade(SR_UTILS_NS::StringAtom stateName, float_t duration, bool fixedDuration);
@@ -68,6 +73,13 @@ namespace SR_ANIMATIONS_NS {
             bool cachedResult = false;
         };
 
+        struct SyncGroup {
+            const AnimationProgramNode* pLeader = nullptr;
+            uint64_t frame = SR_UINT64_MAX;
+            float_t weight = 0.f;
+            float_t phase = 0.f;
+        };
+
         void Rebuild();
         void SyncParameters();
         /// Узлы запускают фоновую подготовку (ретаргет) до того, как их начнут проигрывать
@@ -91,6 +103,7 @@ namespace SR_ANIMATIONS_NS {
         /// индексы узлов программы со стейт-машинами в порядке программы
         SR_UTILS_NS::Vector<uint32_t> m_machineNodes;
         SR_UTILS_NS::Vector<float_t> m_values;
+        SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, SyncGroup> m_syncGroups;
         /// выровнен по операциям значений программы
         SR_UTILS_NS::Vector<AnimationNodeRuntime::Ptr> m_valueRuntimes;
 

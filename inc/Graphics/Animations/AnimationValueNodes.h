@@ -54,6 +54,7 @@ namespace SR_ANIMATIONS_NS {
     };
 
     /// Значение параметра графа. Тип выхода задаётся настройкой и должен совпадать с типом параметра
+    /// @category(Values)
     class SR_GRAPHICS_DLL_API AnimationGetParameterNode final : public AnimationValueNode {
         SR_CLASS()
         using Super = AnimationValueNode;
@@ -87,6 +88,7 @@ namespace SR_ANIMATIONS_NS {
 
     /// Плавно ведёт значение к Target со скоростью Speed (доля оставшегося пути в секунду).
     /// Первый кадр после пересоздания экземпляра сразу отдаёт Target
+    /// @category(Values)
     class SR_GRAPHICS_DLL_API AnimationInterpToNode final : public AnimationValueNode {
         SR_CLASS()
         using Super = AnimationValueNode;
