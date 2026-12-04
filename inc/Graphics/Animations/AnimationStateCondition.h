@@ -19,6 +19,8 @@ namespace SR_ANIMATIONS_NS {
 
     class AnimationStateTransition;
 
+    /// Условие вычисляется заново при каждом вызове и не хранит состояния: одно определение
+    /// перехода разделяют все экземпляры графа
     /// @abstract @dontScript
     class SR_GRAPHICS_DLL_API AnimationStateCondition : public SR_UTILS_NS::Serializable, public SR_HTYPES_NS::RefObject<AnimationStateCondition> {
         SR_CLASS()
@@ -30,15 +32,6 @@ namespace SR_ANIMATIONS_NS {
 
     public:
         SR_NODISCARD virtual bool IsSuitable(const StateConditionContext& context) const noexcept { return false; }
-
-        SR_NODISCARD virtual bool IsFinished(const StateConditionContext& context) const noexcept {
-            return IsSuitable(context);
-        }
-
-        SR_NODISCARD virtual bool IsNeedBreakEvaluation() const noexcept { return false; }
-
-        virtual void ResetCondition() { }
-        virtual void Evaluate(const StateConditionContext& context) { }
 
     };
 
@@ -61,12 +54,9 @@ namespace SR_ANIMATIONS_NS {
         ~AnimationStateConditionAnd() override;
 
     public:
-        SR_NODISCARD bool IsSuitable(const StateConditionContext& context) const noexcept override;
-        SR_NODISCARD bool IsFinished(const StateConditionContext& context) const noexcept override;
-        SR_NODISCARD bool IsNeedBreakEvaluation() const noexcept override;
+        void AddCondition(const AnimationStateCondition::Ptr& pCondition) { m_conditions.emplace_back(pCondition); }
 
-        void ResetCondition() override;
-        void Evaluate(const StateConditionContext& context) override;
+        SR_NODISCARD bool IsSuitable(const StateConditionContext& context) const noexcept override;
 
     protected:
         /// @property @notNull
@@ -83,11 +73,9 @@ namespace SR_ANIMATIONS_NS {
         ~AnimationStateConditionOr() override;
 
     public:
-        SR_NODISCARD bool IsSuitable(const StateConditionContext& context) const noexcept override;
-        SR_NODISCARD bool IsFinished(const StateConditionContext& context) const noexcept override;
-        SR_NODISCARD bool IsNeedBreakEvaluation() const noexcept override;
+        void AddCondition(const AnimationStateCondition::Ptr& pCondition) { m_conditions.emplace_back(pCondition); }
 
-        void ResetCondition() override;
+        SR_NODISCARD bool IsSuitable(const StateConditionContext& context) const noexcept override;
 
     protected:
         /// @property @notNull
@@ -104,12 +92,9 @@ namespace SR_ANIMATIONS_NS {
         ~AnimationStateConditionNot() override;
 
     public:
-        SR_NODISCARD bool IsSuitable(const StateConditionContext& context) const noexcept override;
-        SR_NODISCARD bool IsFinished(const StateConditionContext& context) const noexcept override;
-        SR_NODISCARD bool IsNeedBreakEvaluation() const noexcept override;
+        void SetCondition(const AnimationStateCondition::Ptr& pCondition) { m_condition = pCondition; }
 
-        void Evaluate(const StateConditionContext& context) override;
-        void ResetCondition() override;
+        SR_NODISCARD bool IsSuitable(const StateConditionContext& context) const noexcept override;
 
     protected:
         /// @property @notNull
@@ -118,6 +103,21 @@ namespace SR_ANIMATIONS_NS {
     };
 
     /// ----------------------------------------------------------------------------------------------------------------
+
+    /// Состояние перехода в экземпляре графа
+    struct SR_GRAPHICS_DLL_API AnimationTransitionRuntime {
+        void Reset();
+
+        bool isActive = false;
+        /// накопленное время блендинга в секундах
+        float_t dtCapacity = 0.f;
+        /// длительность блендинга в секундах, фиксируется в момент начала перехода; -1 - переход ещё не начался
+        float_t dtDuration = -1.f;
+        /// прогресс исходного стейта на прошлом кадре, ловит пересечение exitTime и зацикливание; -1 - ещё не опрашивался
+        float_t lastSourceProgress = -1.f;
+        uint32_t sourceLoops = 0;
+        bool exitTimeReached = false;
+    };
 
     /**
         Работает по аналогии с Unity.
@@ -135,38 +135,28 @@ namespace SR_ANIMATIONS_NS {
         SR_CLASS()
     public:
         /// Достигнуто ли время выхода, то есть можно ли начинать переход.
-        SR_NODISCARD bool IsSuitable(const StateConditionContext& context) const noexcept;
+        SR_NODISCARD bool IsSuitable(const AnimationTransitionRuntime& runtime) const noexcept;
         /// Отработал ли блендинг уже начатого перехода.
-        SR_NODISCARD bool IsFinished(const StateConditionContext& context) const noexcept;
+        SR_NODISCARD bool IsFinished(const AnimationTransitionRuntime& runtime) const noexcept;
 
         /// Прогресс блендинга (0 - полностью исходный стейт, 1 - полностью целевой).
-        SR_NODISCARD float_t GetProgress() const noexcept;
+        SR_NODISCARD float_t GetProgress(const AnimationTransitionRuntime& runtime) const noexcept;
 
         SR_NODISCARD bool HasExitTime() const noexcept { return m_hasExitTime; }
 
-        void Reset();
+        void SetExitTime(float_t exitTime) noexcept { m_exitTime = exitTime; }
+        void SetHasExitTime(bool hasExitTime) noexcept { m_hasExitTime = hasExitTime; }
+        void SetDuration(float_t duration) noexcept { m_duration = duration; }
 
         /// Вызывается каждый кадр, пока переход еще не начался. Следит за проигрыванием исходного стейта.
-        void Evaluate(const StateConditionContext& context);
+        void Evaluate(const StateConditionContext& context, AnimationTransitionRuntime& runtime) const;
         /// Вызывается каждый кадр, пока переход активен. Накапливает время блендинга.
-        void Update(const StateConditionContext& context);
+        void Update(const StateConditionContext& context, AnimationTransitionRuntime& runtime) const;
 
     private:
         SR_NODISCARD static float_t GetSourceProgress(const StateConditionContext& context) noexcept;
 
     protected:
-        /// Накопленное время блендинга в секундах.
-        float_t m_dtCapacity = 0.f;
-        /// Длительность блендинга в секундах. Вычисляется в момент начала перехода, -1 - еще не вычислена.
-        float_t m_dtDuration = -1.f;
-        /// Прогресс исходного стейта на предыдущем кадре. Нужен для отлова пересечения exitTime
-        /// и зацикливания стейта. Отрицательное значение - стейт еще ни разу не опрашивался.
-        float_t m_lastSourceProgress = -1.f;
-        /// Сколько раз исходный стейт успел зациклиться с момента сброса перехода.
-        uint32_t m_sourceLoops = 0;
-        /// Исходный стейт доиграл до exitTime.
-        bool m_exitTimeReached = false;
-
         /// @property
         float_t m_duration = 0.25f;
         /// @property
@@ -182,11 +172,12 @@ namespace SR_ANIMATIONS_NS {
         SR_CLASS()
         using Super = AnimationStateCondition;
     public:
-        void Evaluate(const StateConditionContext& context) override;
-        SR_NODISCARD bool IsSuitable(const StateConditionContext& context) const noexcept override;
-        SR_NODISCARD bool IsNeedBreakEvaluation() const noexcept override { return !m_checked; }
+        void SetVariable(SR_UTILS_NS::StringAtom name, bool value) {
+            m_variableName = name;
+            m_value = value;
+        }
 
-        void ResetCondition() override;
+        SR_NODISCARD bool IsSuitable(const StateConditionContext& context) const noexcept override;
 
     private:
         /// @property
@@ -194,19 +185,19 @@ namespace SR_ANIMATIONS_NS {
         /// @property
         bool m_value = false;
 
-        bool m_checked = false;
-
     };
 
     class SR_GRAPHICS_DLL_API AnimationStateConditionFloat : public AnimationStateCondition {
         SR_CLASS()
         using Super = AnimationStateCondition;
     public:
-        void Evaluate(const StateConditionContext& context) override;
-        SR_NODISCARD bool IsSuitable(const StateConditionContext& context) const noexcept override;
-        SR_NODISCARD bool IsNeedBreakEvaluation() const noexcept override { return !m_checked; }
+        void SetVariable(SR_UTILS_NS::StringAtom name, float_t value, CompareType comparison) {
+            m_variableName = name;
+            m_value = value;
+            m_comparison = comparison;
+        }
 
-        void ResetCondition() override;
+        SR_NODISCARD bool IsSuitable(const StateConditionContext& context) const noexcept override;
 
     private:
         /// @property
@@ -215,8 +206,6 @@ namespace SR_ANIMATIONS_NS {
         float_t m_value = 0.f;
         /// @property
         CompareType m_comparison = CompareType::Equal;
-
-        bool m_checked = false;
 
     };
 }

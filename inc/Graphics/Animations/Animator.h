@@ -8,6 +8,7 @@
 #include <Graphics/Animations/AnimationKey.h>
 #include <Graphics/Animations/Skeleton.h>
 #include <Graphics/Animations/AnimationGraph.h>
+#include <Graphics/Animations/AnimationGraphInstance.h>
 #include <Graphics/Animations/AnimationClip.h>
 #include <Graphics/Animations/AnimationStateMachine.h>
 #include <Graphics/IK/IKSystem.h>
@@ -63,6 +64,7 @@ namespace SR_ANIMATIONS_NS {
 
         SR_NODISCARD SR_UTILS_NS::Path GetGraphPath() const noexcept;
         SR_NODISCARD AnimationGraph* GetGraph() const noexcept;
+        SR_NODISCARD AnimationGraphInstance* GetGraphInstance() const noexcept { return m_instance.Get(); }
         SR_NODISCARD SR_HTYPES_NS::Ref<Skeleton> GetSkeleton() noexcept;
 
         /// @method @editorButton @condition(This.m_graph && !This.m_clip.IsValid())
@@ -70,19 +72,16 @@ namespace SR_ANIMATIONS_NS {
 
     private:
         void UpdateInternal(float_t dt);
+        void SetGraphInternal(const AnimationGraph::Ptr& pGraph);
 
     private:
         /// @property
         SR_UTILS_NS::EntityRef<Skeleton> m_skeleton;
 
-        /// @property @group(Advanced)
-        uint32_t m_frameRate = 1;
         /// @property @group(Advanced) @drag(0.01f)
         float_t m_tolerance = 1.0f;
         /// @property @group(Advanced)
         bool m_sync = false;
-        /// @property @group(Advanced)
-        bool m_fpsCompensation = false;
         /// @property @group(Advanced)
         SR_UTILS_NS::Vector<SR_UTILS_NS::EntityRef<IKSystem>> m_IKSystems;
         /// @property @group(Advanced) @tooltip(Вызываются после анимации и IK. Например Bone Dynamics)
@@ -96,9 +95,14 @@ namespace SR_ANIMATIONS_NS {
         /// @condition(!This.m_clip.IsValid())
         SR_VIRTUAL_PROPERTY
 
-        std::vector<bool> m_preparedIKSystems;
+        SR_UTILS_NS::Vector<bool> m_preparedIKSystems;
 
+        /// определение графа: данные ассета (общие) или собственный граф режима одного клипа
         SR_HTYPES_NS::Ref<AnimationGraph> m_graph;
+        AnimationGraphAsset::Ptr m_graphAsset;
+        AnimationGraphInstance::Ptr m_instance;
+        SR_HTYPES_NS::Ref<AnimationClip> m_simpleClip;
+        uint64_t m_frame = 0;
 
     };
 }

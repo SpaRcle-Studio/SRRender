@@ -3,6 +3,7 @@
 //
 
 #include <Graphics/Animations/AnimationChannel.h>
+#include <Graphics/Animations/AnimationPose.h>
 
 #include <Utils/Types/RawMesh.h>
 #include <Utils/Memory/Allocator.h>
@@ -36,131 +37,158 @@ namespace SR_ANIMATIONS_NS {
         return { reinterpret_cast<UnionAnimationKey*>(static_cast<char*>(m_pKeys) + (offset * sizeof(UnionAnimationKey))), count };
     }
 
+    std::span<UnionAnimationKey> KeysPool::GetKeys(uint32_t offset, uint32_t count) const {
+        if (offset > m_count || count > m_count - offset) SR_UNLIKELY_ATTRIBUTE {
+            SRHalt("KeysPool::GetKeys() : out of range!");
+            return {};
+        }
+        return { reinterpret_cast<UnionAnimationKey*>(static_cast<char*>(m_pKeys) + (offset * sizeof(UnionAnimationKey))), count };
+    }
+
     AnimationChannel::~AnimationChannel() = default;
 
-    uint32_t AnimationChannel::UpdateChannelWithWeight(uint32_t keyIndex, float_t time, ChannelAnimationUpdateContext& context, AnimationGameObjectData& data) const {
-        const auto keysCount = static_cast<uint32_t>(m_keys.size());
-        const UnionAnimationKey* pData = m_keys.data();
+    uint32_t AnimationChannel::FindKey(float_t time, uint32_t hint) const {
+        const auto count = static_cast<uint32_t>(m_keys.size());
+        const UnionAnimationKey* pKeys = m_keys.data();
 
-        while (keyIndex < keysCount && time > pData[keyIndex].time) SR_UNLIKELY_ATTRIBUTE {
-            if (context.fpsCompensation) SR_UNLIKELY_ATTRIBUTE {
-                pData[keyIndex].SetWithWeight(m_type, data, context.weight);
+        uint32_t low = hint < count ? hint : 0;
+        uint32_t high = count;
+
+        if (pKeys[low].time > time) {
+            if (low == 0 || pKeys[0].time > time) {
+                return 0;
             }
-
-            keyIndex += context.frameRate;
-        }
-
-        const uint32_t workingKeyIndex = SR_MIN(keyIndex, keysCount - 1);
-        auto&& key = pData[workingKeyIndex];
-
-        if (workingKeyIndex == 0) SR_UNLIKELY_ATTRIBUTE {
-            key.SetWithWeight(m_type, data, context.weight);
+            if (pKeys[low - 1].time <= time) {
+                return low - 1;
+            }
+            high = low;
+            low = 0;
         }
         else {
-            auto&& prevKey = pData[workingKeyIndex - 1];
-
-            const float_t currentTime = time - prevKey.time;
-            const float_t keyCurrTime = key.time - prevKey.time;
-            float_t progress = 0.f;
-            if (keyCurrTime > 0.f) {
-                progress = currentTime / keyCurrTime;
+            for (uint32_t step = 0; step < 4; ++step) {
+                if (low + 1 >= count || pKeys[low + 1].time > time) {
+                    return low;
+                }
+                ++low;
             }
-            progress = SR_CLAMP01(progress);
-
-            key.UpdateWithWeight(m_type, progress, prevKey, data, context.weight);
         }
 
-        return keyIndex;
+        while (high - low > 1) {
+            const uint32_t middle = low + (high - low) / 2;
+            if (pKeys[middle].time <= time) {
+                low = middle;
+            }
+            else {
+                high = middle;
+            }
+        }
+
+        return low;
     }
 
-    uint32_t AnimationChannel::UpdateChannel(uint32_t keyIndex, float_t time, ChannelAnimationUpdateContext& context, AnimationGameObjectData& data) const {
-        const auto keysCount = static_cast<uint32_t>(m_keys.size());
-        const UnionAnimationKey* pData = m_keys.data();
+    void AnimationChannel::Sample(float_t time, uint32_t& hint, AnimationPose& pose, uint16_t poseBoneIndex) const {
+        const auto count = static_cast<uint32_t>(m_keys.size());
+        if (count == 0 || poseBoneIndex >= pose.GetBonesCount()) SR_UNLIKELY_ATTRIBUTE {
+            return;
+        }
 
-        while (keyIndex < keysCount && time > pData[keyIndex].time) {
-            if (context.fpsCompensation) SR_UNLIKELY_ATTRIBUTE {
-                pData[keyIndex].Set(m_type, data, context.tolerance);
+        const uint32_t index = FindKey(time, hint);
+        hint = index;
+
+        const UnionAnimationKey& key = m_keys[index];
+        const UnionAnimationKey* pNextKey = nullptr;
+        float_t progress = 0.f;
+
+        if (index + 1 < count && time > key.time) {
+            pNextKey = &m_keys[index + 1];
+            const float_t interval = pNextKey->time - key.time;
+            if (interval > 0.f) {
+                progress = SR_CLAMP01((time - key.time) / interval);
             }
-
-            keyIndex += context.frameRate;
         }
 
-        const uint32_t workingKeyIndex = SR_MIN(keyIndex, keysCount - 1);
-        auto&& key = pData[workingKeyIndex];
-
-        if (workingKeyIndex == 0) SR_UNLIKELY_ATTRIBUTE {
-            key.Set(m_type, data, context.tolerance);
+        switch (m_type) {
+            case AnimationChannelType::Translation:
+                pose.GetTranslations()[poseBoneIndex] = pNextKey ? key.data.translation.Lerp(pNextKey->data.translation, progress) : key.data.translation;
+                break;
+            case AnimationChannelType::Rotation:
+                pose.GetRotations()[poseBoneIndex] = pNextKey ? key.data.rotation.Nlerp(pNextKey->data.rotation, progress) : key.data.rotation;
+                break;
+            case AnimationChannelType::Scaling:
+                pose.GetScales()[poseBoneIndex] = pNextKey ? key.data.scaling.Lerp(pNextKey->data.scaling, progress) : key.data.scaling;
+                break;
+            default:
+                SRHaltOnce("AnimationChannel::Sample() : unknown channel type!");
+                break;
         }
-        else {
-            auto&& prevKey = pData[workingKeyIndex - 1];
-
-            const float_t currentTime = time - prevKey.time;
-            const float_t keyCurrTime = key.time - prevKey.time;
-            float_t progress = 0.f;
-            if (keyCurrTime > 0.f) {
-                progress = currentTime / keyCurrTime;
-            }
-            progress = SR_CLAMP01(progress);
-
-            key.Update(m_type, progress, prevKey, data, context.tolerance);
-        }
-
-        return keyIndex;
     }
 
-    void AnimationChannel::Load(aiNodeAnim* pChannel, LoadContext& context) {
-        SR_TRACY_ZONE;
+    AnimationChannel::LoadSlot AnimationChannel::PrepareLoad(const aiNodeAnim* pChannel, const Excluded& excluded, uint32_t& channelsCount, uint32_t& keysCount) {
+        LoadSlot slot;
 
     #ifdef SR_UTILS_ASSIMP
-        auto&& channelName = SR_UTILS_NS::StringAtom(SR_UTILS_NS::StringView(pChannel->mNodeName.C_Str(), pChannel->mNodeName.length));
+        slot.name = SR_UTILS_NS::StringAtom(SR_UTILS_NS::StringView(pChannel->mNodeName.C_Str(), pChannel->mNodeName.length));
+
         const ExcludeBoneTransforms* pExcludeInfo = nullptr;
-        if (auto&& pIt = context.excluded.find(channelName); pIt != context.excluded.end()) {
+        if (auto&& pIt = excluded.find(slot.name); pIt != excluded.end()) {
             pExcludeInfo = &pIt->second;
         }
 
-        const auto boneIndex = context.pSkeleton->GetBoneInfo(context.meshId, channelName).boneId;
+        slot.translation = pChannel->mNumPositionKeys > 0 && (!pExcludeInfo || !pExcludeInfo->translation);
+        slot.rotation = pChannel->mNumRotationKeys > 0 && (!pExcludeInfo || !pExcludeInfo->rotation);
+        slot.scale = pChannel->mNumScalingKeys > 0 && (!pExcludeInfo || !pExcludeInfo->scale);
 
-        AnimationChannel* pTNewChannel = nullptr;
-        AnimationChannel* pRNewChannel = nullptr;
-        AnimationChannel* pSNewChannel = nullptr;
+        slot.firstChannel = channelsCount;
+        slot.firstKey = keysCount;
 
-        const bool hasT = pChannel->mNumPositionKeys > 0 && (!pExcludeInfo || !pExcludeInfo->translation);
-        const bool hasR = pChannel->mNumRotationKeys > 0 && (!pExcludeInfo || !pExcludeInfo->rotation);
-        const bool hasS = pChannel->mNumScalingKeys > 0 && (!pExcludeInfo || !pExcludeInfo->scale);
+        channelsCount += static_cast<uint32_t>(slot.translation) + static_cast<uint32_t>(slot.rotation) + static_cast<uint32_t>(slot.scale);
+        keysCount += (slot.translation ? pChannel->mNumPositionKeys : 0) + (slot.rotation ? pChannel->mNumRotationKeys : 0) + (slot.scale ? pChannel->mNumScalingKeys : 0);
+    #endif
 
-        if (hasT || hasR || hasS) {
-            SR_GLOBAL_LOCK;
-            pTNewChannel = hasT ? &context.channels.emplace_back() : nullptr;
-            pRNewChannel = hasR ? &context.channels.emplace_back() : nullptr;
-            pSNewChannel = hasS ? &context.channels.emplace_back() : nullptr;
+        return slot;
+    }
+
+    void AnimationChannel::Load(const aiNodeAnim* pChannel, const LoadSlot& slot, const LoadContext& context) {
+        SR_TRACY_ZONE;
+
+    #ifdef SR_UTILS_ASSIMP
+        SR_UTILS_NS::Optional<uint32_t> boneIndex;
+        if (context.pSkeleton) {
+            auto&& boneInfo = context.pSkeleton->GetBoneInfo(context.meshId, slot.name);
+            if (boneInfo.boneId.has_value()) {
+                boneIndex = boneInfo.boneId.value();
+            }
         }
 
-        if (pChannel->mNumPositionKeys > 0 && (!pExcludeInfo || !pExcludeInfo->translation)) {
-            auto&& keys = context.pool.AllocateUnionKeys(pChannel->mNumPositionKeys);
-            pTNewChannel->SetKeys(keys);
-            pTNewChannel->SetName(channelName);
-            pTNewChannel->SetType(AnimationChannelType::Translation);
+        uint32_t channelIndex = slot.firstChannel;
+        uint32_t keyOffset = slot.firstKey;
+
+        auto&& prepareChannel = [&](AnimationChannelType type, uint32_t keysCount) -> std::span<UnionAnimationKey> {
+            auto&& channel = context.channels[channelIndex++];
+            auto&& keys = context.pool.GetKeys(keyOffset, keysCount);
+            keyOffset += keysCount;
+
+            channel.SetKeys(keys);
+            channel.SetName(slot.name);
+            channel.SetType(type);
             if (boneIndex.has_value()) {
-                pTNewChannel->SetBoneIndex(boneIndex.value());
+                channel.SetBoneIndex(static_cast<uint16_t>(boneIndex.value()));
             }
+
+            return keys;
+        };
+
+        if (slot.translation) {
+            auto&& keys = prepareChannel(AnimationChannelType::Translation, pChannel->mNumPositionKeys);
             for (uint32_t i = 0; i < pChannel->mNumPositionKeys; ++i) {
-                static constexpr float_t mul = 0.01;
                 auto&& key = pChannel->mPositionKeys[i];
-                keys[i].data.translation = SR_MATH_NS::FVector3(key.mValue.x * mul, key.mValue.y * mul, key.mValue.z * mul);
+                keys[i].data.translation = SR_MATH_NS::FVector3(key.mValue.x, key.mValue.y, key.mValue.z) * context.translationScale;
                 keys[i].time = static_cast<float_t>(key.mTime) * context.invTicksPerSecond;
             }
         }
 
-        /// --------------------------------------------------------------------------------------------------------
-
-        if (pChannel->mNumRotationKeys > 0 && (!pExcludeInfo || !pExcludeInfo->rotation)) {
-            auto&& keys = context.pool.AllocateUnionKeys(pChannel->mNumRotationKeys);
-            pRNewChannel->SetKeys(keys);
-            pRNewChannel->SetName(channelName);
-            pRNewChannel->SetType(AnimationChannelType::Rotation);
-            if (boneIndex.has_value()) {
-                pRNewChannel->SetBoneIndex(boneIndex.value());
-            }
+        if (slot.rotation) {
+            auto&& keys = prepareChannel(AnimationChannelType::Rotation, pChannel->mNumRotationKeys);
             for (uint32_t i = 0; i < pChannel->mNumRotationKeys; ++i) {
                 auto&& key = pChannel->mRotationKeys[i];
                 keys[i].data.rotation = SR_MATH_NS::Quaternion(key.mValue.x, key.mValue.y, key.mValue.z, key.mValue.w);
@@ -168,16 +196,8 @@ namespace SR_ANIMATIONS_NS {
             }
         }
 
-        /// --------------------------------------------------------------------------------------------------------
-
-        if (pChannel->mNumScalingKeys > 0 && (!pExcludeInfo || !pExcludeInfo->scale)) {
-            auto&& keys = context.pool.AllocateUnionKeys(pChannel->mNumScalingKeys);
-            pSNewChannel->SetKeys(keys);
-            pSNewChannel->SetName(channelName);
-            pSNewChannel->SetType(AnimationChannelType::Scaling);
-            if (boneIndex.has_value()) {
-                pSNewChannel->SetBoneIndex(boneIndex.value());
-            }
+        if (slot.scale) {
+            auto&& keys = prepareChannel(AnimationChannelType::Scaling, pChannel->mNumScalingKeys);
             for (uint32_t i = 0; i < pChannel->mNumScalingKeys; ++i) {
                 auto&& key = pChannel->mScalingKeys[i];
                 keys[i].data.scaling = SR_MATH_NS::FVector3(key.mValue.x, key.mValue.y, key.mValue.z);

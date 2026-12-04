@@ -10,10 +10,11 @@
 #include <Utils/Resources/Asset.h>
 
 namespace SR_ANIMATIONS_NS {
-    class Animator;
     class AnimationClip;
     class AnimationGraphAsset;
 
+    /// Определение графа. Общее для всех Animator, которые его используют: состояние проигрывания
+    /// хранится в AnimationGraphInstance
     class SR_GRAPHICS_DLL_API AnimationGraph : public IAnimationDataSet {
         SR_CLASS()
         using Hash = uint64_t;
@@ -33,18 +34,17 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD AnimationGraphNode* GetNode(uint64_t index) const;
         SR_NODISCARD uint64_t GetNodeIndex(const AnimationGraphNode* pNode) const;
         SR_NODISCARD AnimationGraphNode* GetFinal() const;
-        SR_NODISCARD bool IsStateActive(SR_UTILS_NS::StringAtom name) const;
         SR_NODISCARD uint32_t GetNodesCount() const noexcept { return static_cast<uint32_t>(m_nodes.size()); }
         SR_NODISCARD const SR_UTILS_NS::Vector<AnimationGraphNode::Ptr>& GetNodes() const noexcept { return m_nodes; }
         SR_NODISCARD const SR_UTILS_NS::Path& GetPath() const noexcept;
-        SR_NODISCARD AnimationGraphAsset* GetAsset() const noexcept { return m_pAsset; }
+        SR_NODISCARD AnimationGraphAsset* GetAsset() const noexcept { return m_pAsset ? m_pAsset : m_pOwnerAsset; }
+
+        /// Растёт при изменении структуры графа (ноды, стейты, переходы), экземпляры по ней пересоздают рантайм
+        SR_NODISCARD uint64_t GetRevision() const noexcept { return m_revision; }
+        void IncrementRevision() noexcept { ++m_revision; }
 
         void ForEachNode(const SR_HTYPES_NS::Function<void(AnimationGraphNode&)>& callback);
         void ForEachNode(const SR_HTYPES_NS::Function<void(const AnimationGraphNode&)>& callback) const;
-
-        void FastForwardState(SR_UTILS_NS::StringAtom stateName);
-
-        void Update(UpdateContext& context);
 
         template<class T, typename... Args> T* CreateNode(Args&& ...args) {
             return AddNode(new T(std::forward<Args>(args)...));
@@ -54,6 +54,7 @@ namespace SR_ANIMATIONS_NS {
             SR_STATIC_ASSERT2((std::is_base_of_v<AnimationGraphNode, T>), "T must be derived from AnimationGraphNode");
             m_nodes.emplace_back(pNode);
             pNode->SetGraph(this);
+            IncrementRevision();
             return pNode;
         }
 
@@ -61,17 +62,15 @@ namespace SR_ANIMATIONS_NS {
         bool RemoveNode(AnimationGraphNode* pNode);
         bool RemoveNodes(SR_UTILS_NS::StringAtom name);
 
+        /// Удерживает ассет (use point) - для копий графа, редактируемых отдельно от ассета
         void SetAsset(AnimationGraphAsset* pAsset);
-        void SetAnimator(Animator* pAnimator) { m_pAnimator = pAnimator; }
+        /// Ассет, которому принадлежит граф, без удержания
+        void SetOwnerAsset(AnimationGraphAsset* pAsset) noexcept { m_pOwnerAsset = pAsset; }
 
     private:
-        void Apply(AnimationPose* pPose);
-
-    private:
-        Animator* m_pAnimator = nullptr;
         AnimationGraphAsset* m_pAsset = nullptr;
-        SR_UTILS_NS::Vector<SR_UTILS_NS::GameObject::Ptr> m_gameObjects;
-        SR_UTILS_NS::Vector<AnimationGameObjectData> m_gameObjectsCache;
+        AnimationGraphAsset* m_pOwnerAsset = nullptr;
+        uint64_t m_revision = 0;
 
     private:
         /// @property
@@ -95,6 +94,7 @@ namespace SR_ANIMATIONS_NS {
     public:
         const AnimationGraph& GetData() const noexcept;
         AnimationGraph& GetDataMutable() const noexcept;
+        SR_NODISCARD const AnimationGraph::Ptr& GetDataPtr() const noexcept;
 
     private:
         /// @property @noHeader @notNull @dontInitNull
@@ -103,4 +103,4 @@ namespace SR_ANIMATIONS_NS {
     };
 }
 
-#endif //SRENGINEANIMATIONRGRAPH_H
+#endif //SR_ENGINE_ANIMATIONGRAPH_H

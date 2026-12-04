@@ -6,6 +6,7 @@
 #include <Graphics/Animations/AnimationPose.h>
 #include <Graphics/Animations/AnimationGraph.h>
 #include <Graphics/Animations/AnimationStateMachine.h>
+#include <Graphics/Animations/AnimationGraphInstance.h>
 
 #include <Codegen/AnimationGraphNode.generated.hpp>
 
@@ -14,17 +15,17 @@ namespace SR_ANIMATIONS_NS {
         : AnimationGraphNode(0, 0)
     { }
 
-    AnimationGraphNode::AnimationGraphNode(uint16_t input, uint16_t output)
-        : m_pose(new AnimationPose())
-    {
+    AnimationGraphNode::AnimationGraphNode(uint16_t input, uint16_t output) {
         m_inputPins.resize(input);
         m_outputPins.resize(output);
     }
 
     AnimationGraphNode::~AnimationGraphNode() = default;
 
-    bool AnimationGraphNode::IsStateActive(SR_UTILS_NS::StringAtom name) const {
-        return false;
+    void AnimationGraphNode::MarkGraphDirty() {
+        if (m_graph) {
+            m_graph->IncrementRevision();
+        }
     }
 
     uint64_t AnimationGraphNode::GetIndex() const {
@@ -109,8 +110,8 @@ namespace SR_ANIMATIONS_NS {
         link.Disconnect();
     }
 
-    AnimationPose::Ptr AnimationGraphNode::Update(UpdateContext& context) {
-        return nullptr;
+    bool AnimationGraphNode::Update(UpdateContext& context) const {
+        return false;
     }
 
     /// ----------------------------------------------------------------------------------------------------------------
@@ -120,10 +121,8 @@ namespace SR_ANIMATIONS_NS {
         m_inputPins[0].name = "Pose";
     }
 
-    AnimationPose::Ptr AnimationGraphNodeFinal::Update(UpdateContext& context) {
+    bool AnimationGraphNodeFinal::Update(UpdateContext& context) const {
         SR_TRACY_ZONE;
-
-        m_pose->SetGameObjectsCount(context.pGameObjects->size());
 
         if (m_inputPins.front().IsConnected()) {
             if (auto&& pNode = m_graph->GetNode(m_inputPins.front().m_targetNodeIndex)) {
@@ -131,23 +130,26 @@ namespace SR_ANIMATIONS_NS {
             }
         }
 
-        return nullptr;
+        return false;
     }
 
     /// ----------------------------------------------------------------------------------------------------------------
 
-    AnimationPose::Ptr AnimationGraphNodeStateMachine::Update(UpdateContext& context) {
+    bool AnimationGraphNodeStateMachine::Update(UpdateContext& context) const {
         SR_TRACY_ZONE;
 
-        m_pose->SetGameObjectsCount(context.pGameObjects->size());
-
-        if (m_stateMachine) {
-            m_stateMachine->SetAnimationDataSetParent(m_graph);
-            context.pPose = m_pose.Get();
-            m_stateMachine->Update(context);
+        if (!m_stateMachine || !context.pInstance) {
+            return false;
         }
 
-        return m_pose;
+        auto&& pRuntime = context.pInstance->GetStateMachineRuntime(GetIndex());
+        if (!pRuntime) {
+            return false;
+        }
+
+        m_stateMachine->Update(context, *pRuntime);
+
+        return true;
     }
 
     bool AnimationGraphNodeStateMachine::SetSimpleClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip) {
@@ -160,16 +162,6 @@ namespace SR_ANIMATIONS_NS {
         return m_stateMachine->SetSimpleClip(pClip);
     }
 
-    bool AnimationGraphNodeStateMachine::IsStateActive(SR_UTILS_NS::StringAtom name) const {
-        SR_TRACY_ZONE;
-
-        if (m_stateMachine) {
-            return m_stateMachine->IsStateActive(name);
-        }
-
-        return false;
-    }
-
     AnimationGraphNodeStateMachine::~AnimationGraphNodeStateMachine() = default;
 
     void AnimationGraphNodeStateMachine::SetStateMachine(AnimationStateMachine* pMachine) {
@@ -178,6 +170,7 @@ namespace SR_ANIMATIONS_NS {
         if (m_stateMachine) {
             m_stateMachine->SetNode(this);
         }
+        MarkGraphDirty();
     }
 
     AnimationGraphNodeStateMachine::AnimationGraphNodeStateMachine()
@@ -212,8 +205,8 @@ namespace SR_ANIMATIONS_NS {
         Super::OnPostLoad();
     }
 
-    AnimationPose::Ptr AnimationGraphNodeExternalPose::Update(UpdateContext& context) {
-        return m_pose;
+    bool AnimationGraphNodeExternalPose::Update(UpdateContext& context) const {
+        return false;
     }
 
     /// ----------------------------------------------------------------------------------------------------------------
@@ -229,44 +222,45 @@ namespace SR_ANIMATIONS_NS {
         Super::OnPostLoad();
     }
 
-    AnimationPose::Ptr AnimationGraphNodeLinearBlend::Update(UpdateContext& context) {
+    bool AnimationGraphNodeLinearBlend::Update(UpdateContext& context) const {
         SR_TRACY_ZONE;
 
-        m_pose->SetGameObjectsCount(context.pGameObjects->size());
+        auto&& updateInput = [this, &context](uint32_t pinIndex) -> bool {
+            if (pinIndex >= m_inputPins.size() || !m_inputPins[pinIndex].IsConnected()) {
+                return false;
+            }
+            if (auto&& pNode = m_graph->GetNode(m_inputPins[pinIndex].m_targetNodeIndex)) {
+                return pNode->Update(context);
+            }
+            return false;
+        };
 
         if (SR_MATH_NS::IsEquals(m_blendFactor, 0.f)) {
-            if (m_inputPins.front().IsConnected()) {
-                if (auto&& pNode = m_graph->GetNode(m_inputPins.front().m_targetNodeIndex)) {
-                    return pNode->Update(context);
-                }
-            }
-
-            return nullptr;
-        }
-        else if (SR_MATH_NS::IsEquals(m_blendFactor, 1.f)) {
-            if (m_inputPins.size() > 1 && m_inputPins[1].IsConnected()) {
-                if (auto&& pNode = m_graph->GetNode(m_inputPins[1].m_targetNodeIndex)) {
-                    return pNode->Update(context);
-                }
-            }
-
-            return nullptr;
+            return updateInput(0);
         }
 
-        for (size_t i = 0; i < m_poses.size(); ++i) {
-            auto& inputPin = m_inputPins[i];
-            if (inputPin.IsConnected()) {
-                if (auto&& pNode = m_graph->GetNode(inputPin.m_targetNodeIndex)) {
-                    m_poses[i] = pNode->Update(context);
-                }
-            }
+        if (SR_MATH_NS::IsEquals(m_blendFactor, 1.f)) {
+            return updateInput(1);
         }
 
-        if (m_poses[0] && m_poses[1]) {
-            m_pose->BlendLinear(*m_poses[0], *m_poses[1], m_blendFactor, m_blendMode);
-            return m_pose;
+        AnimationPose* const pPose = context.pPose;
+        if (!updateInput(0)) {
+            return false;
         }
 
-        return nullptr;
+        auto&& pSecondPose = context.pPosePool->Acquire(pPose->GetBonesCount());
+        pSecondPose->CopyFrom(*context.pReferencePose);
+
+        context.pPose = pSecondPose;
+        const bool hasSecondPose = updateInput(1);
+        context.pPose = pPose;
+
+        if (hasSecondPose) {
+            pPose->BlendTo(*pSecondPose, m_blendFactor, m_blendMode);
+        }
+
+        context.pPosePool->Release(pSecondPose);
+
+        return hasSecondPose;
     }
 }

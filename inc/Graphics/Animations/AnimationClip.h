@@ -19,6 +19,11 @@ namespace SR_HTYPES_NS {
 namespace SR_ANIMATIONS_NS {
     class AnimationChannel;
 
+    SR_ENUM_NS_CLASS_T(AnimationLoopMode, uint8_t,
+        Loop,
+        Once
+    );
+
     struct LockTransformAxis : public SR_UTILS_NS::Serializable {
         SR_STRUCT()
         /// @property
@@ -49,7 +54,8 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD SR_UTILS_NS::StringAtom GetClipName() const noexcept;
 
         SR_NODISCARD float_t GetDuration() const noexcept { return m_duration; }
-        SR_NODISCARD uint32_t GetMaxKeyFrame() const noexcept { return m_maxKeyFrame; }
+        SR_NODISCARD AnimationLoopMode GetLoopMode() const noexcept { return m_loopMode; }
+        SR_NODISCARD float_t GetSpeed() const noexcept { return m_speed; }
         SR_NODISCARD SR_HTYPES_NS::RawMesh* GetSkeleton() const;
 
     protected:
@@ -80,6 +86,12 @@ namespace SR_ANIMATIONS_NS {
         SR_UTILS_NS::Vector<RetargetProfileEmbedded> m_retargetProfiles;
         /// @property
         SR_UTILS_NS::Optional<float_t> m_startTime;
+        /// @property
+        AnimationLoopMode m_loopMode = AnimationLoopMode::Loop;
+        /// @property @drag(0.01f)
+        float_t m_speed = 1.f;
+        /// @property @drag(0.001f) @tooltip(Множитель трансляции ключей при импорте: перевод единиц источника в единицы сцены)
+        float_t m_translationScale = 0.01f;
 
         struct AnimationData {
             Channels channels;
@@ -91,7 +103,6 @@ namespace SR_ANIMATIONS_NS {
         bool m_isClipLoaded = false;
 
         float_t m_duration = 0.f;
-        uint32_t m_maxKeyFrame = 0;
         SR_UTILS_NS::ResourceRef<SR_HTYPES_NS::RawMesh> m_rawMesh;
         SR_UTILS_NS::Vector<SR_UTILS_NS::Subscription> m_rigReloadSubscriptions;
         SR_UTILS_NS::Subscription m_clipReloadSubscription;

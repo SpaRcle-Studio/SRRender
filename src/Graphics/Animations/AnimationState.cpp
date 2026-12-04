@@ -14,21 +14,9 @@
 #include <Codegen/AnimationState.generated.hpp>
 
 namespace SR_ANIMATIONS_NS {
-    AnimationState::~AnimationState() = default;
-
-    void AnimationState::OnTransitionBegin(AnimationStateTransition* pTransition) {
-        if (m_resetOnPlay) {
-            ResetState();
-        }
-    }
-
-    void AnimationState::OnTransitionDone() {
-        for (auto&& pTransition : m_transitions) {
-            pTransition->ResetTransition();
-        }
-    }
-
     AnimationState::AnimationState() { }
+
+    AnimationState::~AnimationState() = default;
 
     SR_UTILS_NS::StringAtom AnimationState::GetStateName() const noexcept {
         return m_stateName.empty() ? GetDefaultStateName() : m_stateName;
@@ -43,7 +31,7 @@ namespace SR_ANIMATIONS_NS {
             return SR_ID_INVALID;
         }
 
-        const auto& states = m_machine->GetStates();
+        auto&& states = m_machine->GetStates();
         for (uint32_t i = 0; i < states.size(); ++i) {
             if (states[i].Get() == this) {
                 return i;
@@ -54,95 +42,107 @@ namespace SR_ANIMATIONS_NS {
     }
 
     void AnimationState::OnStateRemoved(uint32_t stateIndex) {
-        std::erase_if(m_transitions, [stateIndex](const SR_HTYPES_NS::Ref<AnimationStateTransition>& pTransition) {
+        m_transitions.erase_if([stateIndex](const SR_HTYPES_NS::Ref<AnimationStateTransition>& pTransition) {
             return pTransition->GetTargetIndex() == static_cast<int32_t>(stateIndex);
         });
     }
 
     void AnimationState::RemoveTransition(AnimationStateTransition* pTransition) {
-        std::erase_if(m_transitions, [pTransition](const SR_HTYPES_NS::Ref<AnimationStateTransition>& pT) {
+        m_transitions.erase_if([pTransition](const SR_HTYPES_NS::Ref<AnimationStateTransition>& pT) {
             return pT.Get() == pTransition;
         });
+        MarkMachineDirty();
     }
 
-    bool AnimationState::Compile(UpdateContext& context) {
-        if (!m_compiled && m_machine) {
-            SR_TRACY_ZONE;
-            m_compiled = true;
-            for (auto&& pTransition : m_transitions) {
-                auto&& pDestinationState = m_machine->GetStateOrNull(pTransition->GetTargetIndex());
-                if (!pDestinationState) {
-                    SR_ERROR("AnimationState::Update() : failed to get destination state! State name: {}, Target index: {}", GetStateName(), pTransition->GetTargetIndex());
-                    return false;
-                }
-                pTransition->SetSourceState(this);
-                pTransition->SetDestinationState(pDestinationState);
-            }
+    void AnimationState::MarkMachineDirty() {
+        if (m_machine) {
+            m_machine->MarkDirty();
         }
-        return true;
     }
 
-    void AnimationState::Update(UpdateContext& context) {
-
+    AnimationStateRuntime::Ptr AnimationState::CreateRuntime() const {
+        return AnimationStateRuntime::Ptr(new AnimationStateRuntime());
     }
 
-    void AnimationClipState::Update(UpdateContext& context) {
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    void AnimationClipStateRuntime::Reset() {
+        time = 0.f;
+        sampleTime = 0.f;
+        lastFrame = SR_UINT64_MAX;
+    }
+
+    float_t AnimationClipStateRuntime::GetProgress() const noexcept {
+        if (duration <= 0.f) {
+            return 1.f;
+        }
+        return time / duration;
+    }
+
+    /// ----------------------------------------------------------------------------------------------------------------
+
+    AnimationClipState::~AnimationClipState() {
+        SetClip(nullptr);
+    }
+
+    AnimationStateRuntime::Ptr AnimationClipState::CreateRuntime() const {
+        auto&& pRuntime = new AnimationClipStateRuntime();
+        pRuntime->duration = m_clip ? m_clip->GetDuration() : 0.f;
+        return AnimationStateRuntime::Ptr(pRuntime);
+    }
+
+    void AnimationClipState::Update(UpdateContext& context, AnimationStateRuntime& runtime) const {
         SR_TRACY_ZONE;
 
-        if (!Compile(context)) {
-            Super::Update(context);
+        auto&& clipRuntime = static_cast<AnimationClipStateRuntime&>(runtime);
+
+        if (!Compile(context, clipRuntime)) {
             return;
         }
-
-        if (context.weight <= 0.f) {
-            Super::Update(context);
-            return;
-        }
-
-        uint32_t currentKeyFrame = 0;
 
         auto&& channels = m_clip->GetChannels(context.pRig);
         const auto channelsCount = static_cast<uint32_t>(channels.size());
 
-        ChannelAnimationUpdateContext channelAnimationContext = context;
-
-        if (m_channelContexts.size() != channelsCount) {
-            SRHalt("AnimationClipState::Update() : channels contexts count is different!");
+        if (clipRuntime.channelBones.size() != channelsCount) SR_UNLIKELY_ATTRIBUTE {
+            clipRuntime.compiled = false;
             return;
         }
 
+        if (clipRuntime.lastFrame != context.frame) {
+            clipRuntime.lastFrame = context.frame;
+            clipRuntime.sampleTime = clipRuntime.time;
+            AdvanceTime(clipRuntime, context.dt);
+        }
+
+        auto&& pose = *context.pPose;
+        pose.CopyFrom(*context.pReferencePose);
+
         for (uint32_t i = 0; i < channelsCount; ++i) {
-            ChannelUpdateContext& channelContext = m_channelContexts[i];
-            if (!channelContext.gameObjectIndex) SR_UNLIKELY_ATTRIBUTE {
-                currentKeyFrame = SR_MAX(currentKeyFrame, m_channelPlayState[i]);
+            const uint16_t boneIndex = clipRuntime.channelBones[i];
+            if (boneIndex == SR_UINT16_MAX) SR_UNLIKELY_ATTRIBUTE {
                 continue;
             }
-
-            context.pPose->SetGameObjectsCount(context.pGameObjects->size());
-            auto&& data = context.pPose->GetGameObjectData(channelContext.gameObjectIndex.value());
-
-            uint32_t keyFrame = 0;
-            if (context.weight > 0.f && context.weight < 1.f) SR_UNLIKELY_ATTRIBUTE {
-                keyFrame = channels[i].UpdateChannelWithWeight(m_channelPlayState[i], m_time, channelAnimationContext, data);
-            }
-            else {
-                keyFrame = channels[i].UpdateChannel(m_channelPlayState[i], m_time, channelAnimationContext, data);
-            }
-            currentKeyFrame = SR_MAX(currentKeyFrame, keyFrame);
+            channels[i].Sample(clipRuntime.sampleTime, clipRuntime.channelHints[i], pose, boneIndex);
         }
-
-        m_time += context.dt;
-
-        if (currentKeyFrame >= m_maxKeyFrame) {
-            SR_TRACY_ZONE_N("memset");
-            memset(m_channelPlayState.data(), 0, m_channelPlayState.size() * sizeof(uint32_t));
-            m_time = 0.f;
-        }
-        Super::Update(context);
     }
 
-    AnimationClipState::~AnimationClipState() {
-        SetClip(nullptr);
+    void AnimationClipState::AdvanceTime(AnimationClipStateRuntime& runtime, float_t dt) const {
+        const float_t time = runtime.time + dt * m_clip->GetSpeed();
+
+        if (runtime.duration <= 0.f) {
+            runtime.time = 0.f;
+            return;
+        }
+
+        if (m_clip->GetLoopMode() == AnimationLoopMode::Once) {
+            runtime.time = SR_CLAMP(time, 0.f, runtime.duration);
+            return;
+        }
+
+        runtime.time = std::fmod(time, runtime.duration);
+        if (runtime.time < 0.f) {
+            runtime.time += runtime.duration;
+        }
     }
 
     bool AnimationClipState::SetClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip) {
@@ -160,113 +160,77 @@ namespace SR_ANIMATIONS_NS {
             pClip->AddUsePoint();
         }
 
-        m_channelContexts.clear();
-        m_channelPlayState.clear();
-        m_time = 0.f;
-
-        if ((m_clip = pClip)) {
-            m_maxKeyFrame = m_clip->GetMaxKeyFrame();
-            m_duration = m_clip->GetDuration();
-        }
-        else {
-            m_maxKeyFrame = 0;
-            m_duration = 0.f;
-        }
+        m_clip = pClip;
+        MarkMachineDirty();
 
         return true;
     }
 
-    float_t AnimationClipState::GetProgress() const noexcept {
-        if (m_duration <= 0.f) {
-            return 1.f;
-        }
-        return m_time / m_duration;
-    }
-
-    bool AnimationClipState::Compile(UpdateContext& context) {
-        if (m_compiled) {
+    bool AnimationClipState::Compile(UpdateContext& context, AnimationClipStateRuntime& runtime) const {
+        if (runtime.compiled) {
             return true;
         }
 
         SR_TRACY_ZONE;
-
-        if (!Super::Compile(context)) {
-            return false;
-        }
 
         if (!m_clip) {
             SR_ERROR("AnimationClipState::Compile() : clip is nullptr! Clip name: {}", m_animation);
             return false;
         }
 
-        m_channelContexts.clear();
-
-        const auto& channels = m_clip->GetChannels(context.pRig);
-        if (channels.empty()) {
-            m_compiled = false;
+        if (!context.pSkeleton) {
+            SR_WARN("AnimationClipState::Compile() : skeleton is nullptr!");
             return false;
         }
 
-        /// Important: retargeting may bake channels (different key counts than the source clip),
-        /// so we must compute these values from the channels actually used at runtime.
-        m_maxKeyFrame = 0;
-        m_duration = 0.f;
-
-        for (const auto& channel : channels) {
-            m_maxKeyFrame = SR_MAX(m_maxKeyFrame, static_cast<uint32_t>(channel.GetKeys().size()));
-            for (const auto& key : channel.GetKeys()) {
-                m_duration = SR_MAX(m_duration, key.time);
-            }
+        auto&& channels = m_clip->GetChannels(context.pRig);
+        if (channels.empty()) {
+            return false;
         }
 
+        /// ретаргет бейкает каналы с другим набором ключей, поэтому длительность считается по каналам, которые будут играть
+        runtime.duration = 0.f;
         for (auto&& channel : channels) {
-            auto&& channelContext = m_channelContexts.emplace_back();
-
-            if (channel.HasBoneIndex()) {
-                if (!context.pSkeleton) {
-                    SR_WARN("AnimationClipState::Compile() : skeleton is nullptr!");
-                    continue;
-                }
-
-                auto&& pBone = context.pSkeleton->GetAnimationBone(channel.GetChannelName());
-                if (!pBone) {
-                    SR_WARN("AnimationClipState::Compile() : bone \"{}\" not found in skeleton \"{}\"!", channel.GetChannelName(), context.pSkeleton->GetGameObject()->GetName());
-                    continue;
-                }
-
-                auto&& pBoneGameObject = pBone->GetGameObject();
-                if (!pBoneGameObject) {
-                    SR_WARN("AnimationClipState::Compile() : game object is nullptr!");
-                    continue;
-                }
-
-                auto&& gameObjects = *context.pGameObjects;
-                auto&& pIt = std::find(gameObjects.begin(), gameObjects.end(), pBoneGameObject);
-                if (pIt != gameObjects.end()) {
-                    channelContext.gameObjectIndex = static_cast<uint16_t>(std::distance(gameObjects.begin(), pIt));
-                    continue;
-                }
-
-                channelContext.gameObjectIndex = static_cast<uint16_t>(gameObjects.size());
-                gameObjects.emplace_back(pBoneGameObject);
+            if (!channel.GetKeys().empty()) {
+                runtime.duration = SR_MAX(runtime.duration, channel.GetKeys().back().time);
             }
-            else {
+        }
+
+        runtime.channelBones.resize(channels.size());
+        runtime.channelHints.resize(channels.size());
+
+        for (uint32_t i = 0; i < channels.size(); ++i) {
+            auto&& channel = channels[i];
+            runtime.channelBones[i] = SR_UINT16_MAX;
+            runtime.channelHints[i] = 0;
+
+            if (!channel.HasBoneIndex()) {
                 SR_ERROR("AnimationClipState::Compile() : channel \"{}\" has no bone index!", channel.GetChannelName());
+                continue;
+            }
+
+            const uint16_t boneIndex = context.pSkeleton->GetAnimationBoneIndex(channel.GetChannelName());
+            if (boneIndex == SR_UINT16_MAX) {
+                SR_WARN("AnimationClipState::Compile() : bone \"{}\" not found in skeleton \"{}\"!", channel.GetChannelName(), context.pSkeleton->GetGameObject()->GetName());
+                continue;
+            }
+
+            runtime.channelBones[i] = boneIndex;
+
+            if (context.pAnimatedBones && boneIndex < context.pAnimatedBones->size()) {
+                auto&& components = (*context.pAnimatedBones)[boneIndex];
+                switch (channel.GetType()) {
+                    case AnimationChannelType::Translation: components |= AnimationPoseComponent::Translation; break;
+                    case AnimationChannelType::Rotation: components |= AnimationPoseComponent::Rotation; break;
+                    case AnimationChannelType::Scaling: components |= AnimationPoseComponent::Scale; break;
+                    default: break;
+                }
             }
         }
 
-        m_channelPlayState.resize(channels.size());
+        runtime.compiled = true;
 
-        return Super::Compile(context);
-    }
-
-    void AnimationClipState::ResetState() {
-        SR_TRACY_ZONE;
-        m_time = 0.f;
-        if (!m_channelPlayState.empty()) {
-            memset(m_channelPlayState.data(), 0, m_channelPlayState.size() * sizeof(uint32_t));
-        }
-        Super::ResetState();
+        return true;
     }
 
     void AnimationClipState::OnPostLoad() {
@@ -281,7 +245,7 @@ namespace SR_ANIMATIONS_NS {
                 SetClip(pClip);
             }
             else {
-                SR_ERROR("AnimationClipState::OnPostLoad() : failed to load clip \"{}\" with name \"{}\"!", m_animation);
+                SR_ERROR("AnimationClipState::OnPostLoad() : failed to load clip \"{}\"!", m_animation);
             }
         }
     }

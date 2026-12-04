@@ -7,34 +7,60 @@
 
 #include <Graphics/Animations/AnimationCommon.h>
 
-#include <Utils/ECS/GameObject.h>
+#include <Utils/Math/Quaternion.h>
+#include <Utils/Types/RawPointerHolder.h>
 
 namespace SR_ANIMATIONS_NS {
-    class Skeleton;
-    class AnimationGameObjectData;
-    class AnimationClip;
+    /// Маска компонентов кости, которые анимация записывает в трансформ
+    struct AnimationPoseComponent {
+        static constexpr uint8_t None = 0;
+        static constexpr uint8_t Translation = 1 << 0;
+        static constexpr uint8_t Rotation = 1 << 1;
+        static constexpr uint8_t Scale = 1 << 2;
+    };
 
-    class AnimationPose : public SR_HTYPES_NS::RefObject<AnimationPose>, public SR_UTILS_NS::SRClass {
-        SR_CLASS()
-        using Index = uint32_t;
+    /// Локальные трансформы костей скелета, индекс — индекс кости в Skeleton::GetAnimationBones()
+    class SR_GRAPHICS_DLL_API AnimationPose final : public SR_UTILS_NS::NonCopyable {
     public:
-        using Ptr = SR_HTYPES_NS::Ref<AnimationPose>;
+        AnimationPose() = default;
+        ~AnimationPose() override = default;
 
     public:
-        AnimationPose();
-        ~AnimationPose() override;
+        void SetBonesCount(uint16_t count);
+        void CopyFrom(const AnimationPose& other);
+        /// this = this * (1 - factor) + other * factor
+        void BlendTo(const AnimationPose& other, float_t factor, QuaternionBlendMode quaternionBlendMode);
 
-    public:
-        void SetGameObjectsCount(uint32_t count);
+        SR_NODISCARD uint16_t GetBonesCount() const noexcept { return static_cast<uint16_t>(m_translations.size()); }
 
-        void BlendLinear(AnimationPose& first, AnimationPose& second, float_t factor, QuaternionBlendMode quatBlendMode);
-        void BlendAdditive(AnimationPose& base, AnimationPose& additive, float_t factor);
+        SR_NODISCARD SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& GetTranslations() noexcept { return m_translations; }
+        SR_NODISCARD SR_UTILS_NS::Vector<SR_MATH_NS::Quaternion>& GetRotations() noexcept { return m_rotations; }
+        SR_NODISCARD SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& GetScales() noexcept { return m_scales; }
 
-        SR_NODISCARD AnimationGameObjectData& GetGameObjectData(Index index) noexcept;
-        SR_NODISCARD SR_UTILS_NS::Vector<AnimationGameObjectData>& GetGameObjects() noexcept { return m_gameObjects; }
+        SR_NODISCARD const SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& GetTranslations() const noexcept { return m_translations; }
+        SR_NODISCARD const SR_UTILS_NS::Vector<SR_MATH_NS::Quaternion>& GetRotations() const noexcept { return m_rotations; }
+        SR_NODISCARD const SR_UTILS_NS::Vector<SR_MATH_NS::FVector3>& GetScales() const noexcept { return m_scales; }
 
     private:
-        SR_UTILS_NS::Vector<AnimationGameObjectData> m_gameObjects;
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> m_translations;
+        SR_UTILS_NS::Vector<SR_MATH_NS::Quaternion> m_rotations;
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector3> m_scales;
+
+    };
+
+    /// Временные позы для смешивания. Поза, взятая через Acquire, возвращается через Release
+    class SR_GRAPHICS_DLL_API AnimationPosePool final : public SR_UTILS_NS::NonCopyable {
+    public:
+        AnimationPosePool() = default;
+        ~AnimationPosePool() override = default;
+
+    public:
+        SR_NODISCARD AnimationPose* Acquire(uint16_t bonesCount);
+        void Release(AnimationPose* pPose);
+
+    private:
+        SR_UTILS_NS::Vector<SR_UTILS_NS::RawPointerHolder<AnimationPose>> m_poses;
+        SR_UTILS_NS::Vector<AnimationPose*> m_free;
 
     };
 }

@@ -28,10 +28,10 @@ namespace SR_ANIMATIONS_NS {
             SR_MATH_NS::FVector3 scaleFactor = SR_MATH_NS::FVector3::One();
         };
 
-        SR_UTILS_NS::Vector<SR_UTILS_NS::GameObject::Ptr> gameObjects;
-        SR_UTILS_NS::Vector<AnimationGameObjectData> poseGameObjects;
-        SR_UTILS_NS::Vector<ChannelUpdateContext> channelContexts;
-        SR_HTYPES_NS::FastMemoryArray<uint32_t> channelPlayState;
+        SR_UTILS_NS::Vector<uint16_t> channelBones;
+        SR_UTILS_NS::Vector<uint32_t> channelHints;
+        SR_UTILS_NS::Vector<uint8_t> animatedBones;
+        AnimationPose pose;
         RotationFollowStateMap rotationFollowStates;
         float_t animationTime = 0.f;
         bool initialized = false;
@@ -59,14 +59,8 @@ namespace SR_ANIMATIONS_NS {
     private:
         /// @property @group(Animation)
         float_t m_bakeFPS = 60.f;
-        /// @property @group(Animation)
-        float_t m_animationWeight = 1.f;
-        /// @property @group(Animation)
-        uint16_t m_animationFrameRate = 1;
         /// @property @group(Animation) @drag(0.01f)
         float_t m_animationTolerance = 1.0f;
-        /// @property @group(Animation)
-        bool m_animationFPSCompensation = false;
 
         /// @property @group(Offsets)
         float_t m_scaleFactor = 1.f;

@@ -87,6 +87,9 @@ namespace SR_ANIMATIONS_NS {
 
     bool Skeleton::ReCalculateSkeleton() {
         m_bonesByName.clear();
+        m_animationBones.clear();
+        m_animationBoneIndices.clear();
+        m_isReferencePoseDirty = true;
 
         SR_HTYPES_NS::RawMesh::Ptr pRawMesh = GetSkeletonRawMesh().GetRawMesh();
         if (!pRawMesh || !pRawMesh->CanBeUsed()) {
@@ -117,7 +120,12 @@ namespace SR_ANIMATIONS_NS {
             }
         #endif
 
-            m_bonesByName.insert(std::make_pair(pBone->name, pBone));
+            m_bonesByName.emplace(pBone->name, pBone);
+
+            if (m_animationBones.size() < SR_UINT16_MAX) {
+                m_animationBoneIndices.emplace(pBone->name, static_cast<uint16_t>(m_animationBones.size()));
+                m_animationBones.emplace_back(pBone);
+            }
 
             for (auto&& pSubBone : pBone->bones) {
                 processBone(pSubBone.Get());
@@ -132,6 +140,110 @@ namespace SR_ANIMATIONS_NS {
     Bone* Skeleton::GetAnimationBone(SR_UTILS_NS::StringAtom name) {
         SR_TRACY_ZONE;
         return GetBone(name);
+    }
+
+    uint16_t Skeleton::GetAnimationBoneIndex(SR_UTILS_NS::StringAtom name) const {
+        if (auto&& pIt = m_animationBoneIndices.find(name); pIt != m_animationBoneIndices.end()) {
+            return pIt->second;
+        }
+        return SR_UINT16_MAX;
+    }
+
+    const AnimationPose& Skeleton::GetReferencePose() {
+        if (!m_isReferencePoseDirty) SR_LIKELY_ATTRIBUTE {
+            return m_referencePose;
+        }
+
+        SR_TRACY_ZONE;
+
+        const uint16_t bonesCount = GetAnimationBonesCount();
+
+        AnimationPose referencePose;
+        referencePose.SetBonesCount(bonesCount);
+
+        SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> referencePoseBones;
+        referencePoseBones.resize(bonesCount);
+
+        for (uint16_t i = 0; i < bonesCount; ++i) {
+            const SR_UTILS_NS::StringAtom name = m_animationBones[i]->name;
+            referencePoseBones[i] = name;
+
+            /// кость уже была в позе: её трансформ мог быть изменён анимацией, поэтому берётся прежнее значение
+            if (const auto previousIndex = m_referencePoseBones.index_of(name); previousIndex < m_referencePose.GetBonesCount()) {
+                referencePose.GetTranslations()[i] = m_referencePose.GetTranslations()[previousIndex];
+                referencePose.GetRotations()[i] = m_referencePose.GetRotations()[previousIndex];
+                referencePose.GetScales()[i] = m_referencePose.GetScales()[previousIndex];
+                continue;
+            }
+
+            auto&& pGameObject = m_animationBones[i]->GetGameObject();
+            if (!pGameObject) {
+                referencePose.GetTranslations()[i] = SR_MATH_NS::FVector3::Zero();
+                referencePose.GetRotations()[i] = SR_MATH_NS::Quaternion::Identity();
+                referencePose.GetScales()[i] = SR_MATH_NS::FVector3::One();
+                continue;
+            }
+
+            auto&& pTransform = pGameObject->GetTransform();
+            referencePose.GetTranslations()[i] = pTransform->GetTranslation();
+            referencePose.GetRotations()[i] = pTransform->GetQuaternion();
+            referencePose.GetScales()[i] = pTransform->GetScale();
+        }
+
+        m_referencePose.CopyFrom(referencePose);
+        m_referencePoseBones = std::move(referencePoseBones);
+        m_isReferencePoseDirty = false;
+
+        return m_referencePose;
+    }
+
+    void Skeleton::ApplyPose(const AnimationPose& pose, const SR_UTILS_NS::Vector<uint8_t>& animatedBones, float_t tolerance) {
+        SR_TRACY_ZONE;
+
+        const auto bonesCount = static_cast<uint16_t>(SR_MIN(SR_MIN(pose.GetBonesCount(), GetAnimationBonesCount()), animatedBones.size()));
+
+        for (uint16_t i = 0; i < bonesCount; ++i) {
+            const uint8_t components = animatedBones[i];
+            if (components == AnimationPoseComponent::None) {
+                continue;
+            }
+
+            auto&& pGameObject = m_animationBones[i]->GetGameObject();
+            if (!pGameObject) SR_UNLIKELY_ATTRIBUTE {
+                continue;
+            }
+
+            auto&& pTransform = pGameObject->GetTransform();
+
+            SR_UTILS_NS::Optional<SR_MATH_NS::FVector3> translation;
+            SR_UTILS_NS::Optional<SR_MATH_NS::Quaternion> rotation;
+            SR_UTILS_NS::Optional<SR_MATH_NS::FVector3> scale;
+
+            if (components & AnimationPoseComponent::Translation) {
+                auto&& value = pose.GetTranslations()[i];
+                if (!pTransform->GetTranslation().IsEquals(value, tolerance)) {
+                    translation = value;
+                }
+            }
+
+            if (components & AnimationPoseComponent::Rotation) {
+                auto&& value = pose.GetRotations()[i].Normalized();
+                if (!pTransform->GetQuaternion().IsEquals(value, tolerance)) {
+                    rotation = value;
+                }
+            }
+
+            if (components & AnimationPoseComponent::Scale) {
+                auto&& value = pose.GetScales()[i];
+                if (!pTransform->GetScale().IsEquals(value, tolerance)) {
+                    scale = value;
+                }
+            }
+
+            if (translation.has_value() || rotation.has_value() || scale.has_value()) {
+                pTransform->SetMatrix(translation, rotation, scale);
+            }
+        }
     }
 
     Bone* Skeleton::GetBone(SR_UTILS_NS::StringAtom name) {
@@ -275,7 +387,7 @@ namespace SR_ANIMATIONS_NS {
             }
 
             if (m_debugLines.count(pBone) == 0) {
-                m_debugLines.insert(std::make_pair(pBone, SR_ID_INVALID));
+                m_debugLines.emplace(pBone, SR_ID_INVALID);
             }
 
             auto&& debugId = m_debugLines[pBone];
@@ -450,7 +562,7 @@ namespace SR_ANIMATIONS_NS {
             }
 
             const SR_HTYPES_NS::Function<void(aiNode*, SR_ANIMATIONS_NS::Bone*)> processNode = [&](aiNode* node, SR_ANIMATIONS_NS::Bone* pBone) {
-                if (std::string_view(node->mName.C_Str(), node->mName.length).find("_$AssimpFbx$_") != std::string_view::npos) {
+                if (SR_UTILS_NS::StringView(node->mName.C_Str(), node->mName.length).find("_$AssimpFbx$_") != SR_UTILS_NS::StringView::npos) {
                     for (uint32_t i = 0; i < node->mNumChildren; ++i) {
                         processNode(node->mChildren[i], pBone);
                     }

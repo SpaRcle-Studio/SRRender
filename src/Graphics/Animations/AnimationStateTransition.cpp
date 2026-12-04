@@ -10,59 +10,29 @@
 namespace SR_ANIMATIONS_NS {
     AnimationStateTransition::AnimationStateTransition() { }
 
-    AnimationStateTransition::~AnimationStateTransition() {
-        m_sourceState = nullptr;
-        m_destinationState = nullptr;
-    }
+    AnimationStateTransition::~AnimationStateTransition() = default;
 
-    bool AnimationStateTransition::IsSuitable(const StateConditionContext& context) const noexcept {
+    bool AnimationStateTransition::IsSuitable(const StateConditionContext& context, const AnimationTransitionRuntime& runtime) const noexcept {
         if (m_condition && !m_condition->IsSuitable(context)) {
             return false;
         }
 
-        if (!m_exitTime.IsSuitable(context)) {
-            return false;
-        }
-
-        return true;
+        return m_exitTime.IsSuitable(runtime);
     }
 
-    bool AnimationStateTransition::IsFinished(const StateConditionContext& context) const noexcept {
-        if (!m_exitTime.IsFinished(context)) {
-            return false;
-        }
-
-        if (m_condition) {
-            return m_condition->IsFinished(context);
-        }
-
-        return true;
+    bool AnimationStateTransition::IsFinished(const AnimationTransitionRuntime& runtime) const noexcept {
+        return m_exitTime.IsFinished(runtime);
     }
 
-    void AnimationStateTransition::OnTransitionBegin(const StateConditionContext& context) {
-        m_isActive = true;
-        if (m_destinationState) {
-            m_destinationState->OnTransitionBegin(this);
-        }
+    float_t AnimationStateTransition::GetProgress(const AnimationTransitionRuntime& runtime) const noexcept {
+        return m_exitTime.GetProgress(runtime);
     }
 
-    void AnimationStateTransition::ResetTransition() {
-        m_isActive = false;
-        if (m_condition) {
-            m_condition->ResetCondition();
-        }
-        m_exitTime.Reset();
+    void AnimationStateTransition::Evaluate(const StateConditionContext& context, AnimationTransitionRuntime& runtime) const {
+        m_exitTime.Evaluate(context, runtime);
     }
 
-    void AnimationStateTransition::Evaluate(const StateConditionContext& context) {
-        m_exitTime.Evaluate(context);
-
-        if (m_condition) {
-            m_condition->Evaluate(context);
-        }
-    }
-
-    void AnimationStateTransition::Update(const StateConditionContext& context) {
-        m_exitTime.Update(context);
+    void AnimationStateTransition::Update(const StateConditionContext& context, AnimationTransitionRuntime& runtime) const {
+        m_exitTime.Update(context, runtime);
     }
 }

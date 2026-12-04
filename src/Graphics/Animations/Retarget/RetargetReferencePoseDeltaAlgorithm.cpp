@@ -5,7 +5,8 @@
 #include <Graphics/Animations/Retarget/RetargetReferencePoseDeltaAlgorithm.h>
 
 #include <Graphics/Animations/AnimationChannel.h>
-#include <Graphics/Animations/AnimationData.h>
+#include <Graphics/Animations/AnimationPose.h>
+
 #include <Utils/Animations/HumanoidBoneType.h>
 
 #include <Utils/Common/EnumReflector.h>
@@ -158,68 +159,54 @@ namespace SR_ANIMATIONS_NS {
         SR_TRACY_ZONE;
 
         auto&& state = GetState();
-        auto&& gameObjects = state.gameObjects;
+        auto&& pSkeleton = context.pSourceSkeleton;
+        auto&& channels = context.sourceChannels;
 
-        gameObjects.reserve(context.sourceChannels.size());
-        state.channelPlayState.resize(context.sourceChannels.size());
-        memset(state.channelPlayState.data(), 0, state.channelPlayState.size() * sizeof(uint32_t));
+        const uint16_t bonesCount = pSkeleton->GetAnimationBonesCount();
+        state.pose.CopyFrom(pSkeleton->GetReferencePose());
+        state.animatedBones.resize(bonesCount);
+        memset(state.animatedBones.data(), AnimationPoseComponent::None, bonesCount * sizeof(uint8_t));
 
-        for (auto&& channel : context.sourceChannels) {
-            auto&& channelContext = state.channelContexts.emplace_back();
-            if (channel.HasBoneIndex()) {
-                auto&& pBone = context.pSourceSkeleton->GetAnimationBone(channel.GetChannelName());
-                if (!pBone) {
-                    continue;
-                }
+        state.channelBones.resize(channels.size());
+        state.channelHints.resize(channels.size());
 
-                auto&& pBoneGameObject = pBone->GetGameObject();
-                if (!pBoneGameObject) {
-                    continue;
-                }
+        for (uint32_t i = 0; i < channels.size(); ++i) {
+            auto&& channel = channels[i];
+            state.channelBones[i] = SR_UINT16_MAX;
+            state.channelHints[i] = 0;
 
-                auto&& pIt = std::find(gameObjects.begin(), gameObjects.end(), pBoneGameObject);
-                if (pIt != gameObjects.end()) {
-                    channelContext.gameObjectIndex = static_cast<uint16_t>(std::distance(gameObjects.begin(), pIt));
-                    continue;
-                }
+            if (!channel.HasBoneIndex() || channel.GetKeys().empty()) {
+                continue;
+            }
 
-                channelContext.gameObjectIndex = static_cast<uint16_t>(gameObjects.size());
-                gameObjects.emplace_back(pBoneGameObject);
+            const uint16_t boneIndex = pSkeleton->GetAnimationBoneIndex(channel.GetChannelName());
+            if (boneIndex == SR_UINT16_MAX) {
+                continue;
+            }
+
+            state.channelBones[i] = boneIndex;
+
+            switch (channel.GetType()) {
+                case AnimationChannelType::Translation: state.animatedBones[boneIndex] |= AnimationPoseComponent::Translation; break;
+                case AnimationChannelType::Rotation: state.animatedBones[boneIndex] |= AnimationPoseComponent::Rotation; break;
+                case AnimationChannelType::Scaling: state.animatedBones[boneIndex] |= AnimationPoseComponent::Scale; break;
+                default: break;
             }
         }
-
-        state.poseGameObjects.resize(gameObjects.size());
     }
 
     void RetargetReferencePoseDeltaAlgorithm::AnimateSourceObject(const RetargetAnimationContext& context, float_t animationTime) const {
         SR_TRACY_ZONE;
 
         auto&& channels = context.sourceChannels;
-        const auto channelsCount = static_cast<uint32_t>(channels.size());
-
         auto&& state = GetState();
-        auto&& channelsPlayState = state.channelPlayState;
 
-        ChannelAnimationUpdateContext channelAnimationContext;
-        channelAnimationContext.weight = m_animationWeight;
-        channelAnimationContext.fpsCompensation = m_animationFPSCompensation;
-        channelAnimationContext.tolerance = m_animationTolerance / 1000.f / 1000.f;
-        channelAnimationContext.frameRate = SR_MAX(1, m_animationFrameRate);
-
-        for (uint32_t i = 0; i < channelsCount; ++i) {
-            ChannelUpdateContext& channelContext = state.channelContexts[i];
-            if (!channelContext.gameObjectIndex || channels[i].GetKeys().empty()) SR_UNLIKELY_ATTRIBUTE {
+        for (uint32_t i = 0; i < channels.size(); ++i) {
+            const uint16_t boneIndex = state.channelBones[i];
+            if (boneIndex == SR_UINT16_MAX) SR_UNLIKELY_ATTRIBUTE {
                 continue;
             }
-
-            auto&& data = state.poseGameObjects[channelContext.gameObjectIndex.value()];
-
-            if (m_animationWeight > 0.f && m_animationWeight < 1.f) SR_UNLIKELY_ATTRIBUTE {
-                channelsPlayState[i] = channels[i].UpdateChannelWithWeight(channelsPlayState[i], animationTime, channelAnimationContext, data);
-            }
-            else {
-                channelsPlayState[i] = channels[i].UpdateChannel(channelsPlayState[i], animationTime, channelAnimationContext, data);
-            }
+            channels[i].Sample(animationTime, state.channelHints[i], state.pose, boneIndex);
         }
     }
 
@@ -454,33 +441,8 @@ namespace SR_ANIMATIONS_NS {
     void RetargetReferencePoseDeltaAlgorithm::ApplyAnimation(const RetargetAnimationContext& context) const {
         SR_TRACY_ZONE;
 
-        auto&& gameObjectsData = GetState().poseGameObjects;
-        auto&& gameObjects = GetState().gameObjects;
-
-        {
-            SR_TRACY_ZONE_N("Normalize");
-
-            for (auto&& data : gameObjectsData) {
-                if (data.rotation.has_value()) SR_LIKELY_ATTRIBUTE {
-                    data.rotation = data.rotation.value().Normalized();
-                }
-            }
-        }
-
-        for (uint32_t i = 0; i < gameObjectsData.size(); ++i) {
-            AnimationGameObjectData& data = gameObjectsData[i];
-            if (!data.dirty) SR_UNLIKELY_ATTRIBUTE {
-                continue;
-            }
-
-            data.dirty = false;
-
-            gameObjects[i]->GetTransform()->SetMatrix(
-                data.translation,
-                data.rotation,
-                data.scaling
-            );
-        }
+        auto&& state = GetState();
+        context.pSourceSkeleton->ApplyPose(state.pose, state.animatedBones, m_animationTolerance / 1000.f / 1000.f);
     }
 
     void RetargetReferencePoseDeltaAlgorithm::ClearState() const {
@@ -488,9 +450,9 @@ namespace SR_ANIMATIONS_NS {
 
         state.animationTime = 0.f;
         state.rotationFollowStates.clear();
-        state.poseGameObjects.clear();
-        state.channelContexts.clear();
-        state.channelPlayState.clear();
-        state.gameObjects.clear();
+        state.channelBones.clear();
+        state.channelHints.clear();
+        state.animatedBones.clear();
+        state.pose.SetBonesCount(0);
     }
 }

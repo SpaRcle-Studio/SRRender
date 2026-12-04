@@ -6,7 +6,7 @@
 #define SR_ENGINE_GRAPHICS_ANIMATION_CHANNEL_H
 
 #include <Graphics/Animations/AnimationKey.h>
-#include <Graphics/Animations/AnimationContext.h>
+#include <Graphics/Animations/AnimationCommon.h>
 
 struct aiNodeAnim;
 
@@ -15,16 +15,17 @@ namespace SR_HTYPES_NS {
 }
 
 namespace SR_ANIMATIONS_NS {
-    class AnimationKey;
     class AnimationPose;
 
-    class KeysPool : public SR_UTILS_NS::NonCopyable {
+    class SR_GRAPHICS_DLL_API KeysPool : public SR_UTILS_NS::NonCopyable {
     public:
         KeysPool(uint32_t count);
         ~KeysPool() override;
 
     public:
         SR_NODISCARD std::span<UnionAnimationKey> AllocateUnionKeys(uint32_t count);
+        /// Ключи по смещению, рассчитанному заранее; место в пуле не захватывается
+        SR_NODISCARD std::span<UnionAnimationKey> GetKeys(uint32_t offset, uint32_t count) const;
 
     private:
         uint32_t m_count = 0;
@@ -51,34 +52,45 @@ namespace SR_ANIMATIONS_NS {
         Scaling
     );
 
-    class AnimationChannel final {
+    class SR_GRAPHICS_DLL_API AnimationChannel final {
         using Keys = std::span<UnionAnimationKey>;
         using Excluded = SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, ExcludeBoneTransforms>;
     public:
         ~AnimationChannel();
 
     public:
+        /// Место каналов одного aiNodeAnim в общих массивах клипа. Рассчитывается последовательно до
+        /// параллельной загрузки, чтобы порядок каналов и ключей не зависел от планировщика
+        struct LoadSlot {
+            SR_UTILS_NS::StringAtom name;
+            uint32_t firstChannel = 0;
+            uint32_t firstKey = 0;
+            bool translation = false;
+            bool rotation = false;
+            bool scale = false;
+        };
+
         struct LoadContext {
-            LoadContext(const Excluded& ex, SR_UTILS_NS::Vector<AnimationChannel>& chn, KeysPool& pl)
-                : excluded(ex)
-                , channels(chn)
+            LoadContext(SR_UTILS_NS::Vector<AnimationChannel>& chn, KeysPool& pl)
+                : channels(chn)
                 , pool(pl)
             { }
-            const Excluded& excluded;
             SR_UTILS_NS::Vector<AnimationChannel>& channels;
             KeysPool& pool;
             float_t invTicksPerSecond = 0.f;
+            float_t translationScale = 1.f;
             SR_HTYPES_NS::RawMesh* pSkeleton = nullptr;
             uint32_t meshId = SR_ID_INVALID;
         };
-        static void Load(aiNodeAnim* pChannel, LoadContext& context);
+
+        SR_NODISCARD static LoadSlot PrepareLoad(const aiNodeAnim* pChannel, const Excluded& excluded, uint32_t& channelsCount, uint32_t& keysCount);
+        static void Load(const aiNodeAnim* pChannel, const LoadSlot& slot, const LoadContext& context);
 
         void SetName(SR_UTILS_NS::StringAtom name);
         void SetBoneIndex(uint16_t index) { m_boneIndex = index; }
-        void SetOffset(const SR_MATH_NS::DecomposedMatrix& offset) { m_offset = offset; }
 
-        SR_NODISCARD uint32_t UpdateChannel(uint32_t keyIndex, float_t time, ChannelAnimationUpdateContext& context, AnimationGameObjectData& data) const;
-        SR_NODISCARD uint32_t UpdateChannelWithWeight(uint32_t keyIndex, float_t time, ChannelAnimationUpdateContext& context, AnimationGameObjectData& data) const;
+        /// hint - индекс ключа прошлого сэмплинга этого канала, ускоряет поиск при времени, идущем вперёд
+        void Sample(float_t time, uint32_t& hint, AnimationPose& pose, uint16_t poseBoneIndex) const;
 
     public:
         SR_NODISCARD const Keys& GetKeys() const { return m_keys; }
@@ -95,7 +107,10 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD SR_FORCE_INLINE bool HasBoneIndex() const noexcept { return m_boneIndex != SR_UINT16_MAX; }
 
     private:
-        std::optional<SR_MATH_NS::DecomposedMatrix> m_offset;
+        /// Индекс последнего ключа со временем не больше time (0, если time раньше первого ключа)
+        SR_NODISCARD uint32_t FindKey(float_t time, uint32_t hint) const;
+
+    private:
         uint16_t m_boneIndex = SR_UINT16_MAX;
         SR_UTILS_NS::StringAtom m_name;
         Keys m_keys;

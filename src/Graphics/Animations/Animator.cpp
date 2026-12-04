@@ -55,11 +55,18 @@ namespace SR_ANIMATIONS_NS {
         }
 
         if (m_clip.IsValid()) {
-            if (!m_graph) {
-                m_graph = SRNew<AnimationGraph>();
-                m_graph->SetAnimator(this);
+            auto&& pClip = m_clip.GetResource();
+            if (!m_graph || m_simpleClip != pClip) {
+                if (!m_graph || m_graphAsset) {
+                    SetGraphInternal(SRNew<AnimationGraph>());
+                }
+                m_graph->SetSimpleClip(pClip);
+                m_simpleClip = pClip;
             }
-            m_graph->SetSimpleClip(m_clip.GetResource());
+        }
+
+        if (!m_instance) {
+            return;
         }
 
         m_preparedIKSystems.resize(m_IKSystems.size());
@@ -80,12 +87,10 @@ namespace SR_ANIMATIONS_NS {
         }
 
         context.tolerance = m_tolerance / 1000.f / 1000.f;
-        context.frameRate = SR_MAX(1, m_frameRate);
-        context.weight = 1.f;
-        context.fpsCompensation = m_fpsCompensation;
         context.dt = dt;
+        context.frame = ++m_frame;
 
-        m_graph->Update(context);
+        m_instance->Update(context);
 
         for (auto&& pIK : m_IKSystems) {
             if (auto&& pSystem = pIK.Get()) {
@@ -118,43 +123,43 @@ namespace SR_ANIMATIONS_NS {
     }
 
     void Animator::SetBool(SR_UTILS_NS::StringAtom name, const bool value) {
-        if (m_graph) {
-            m_graph->SetBool(name, value);
+        if (m_instance) {
+            m_instance->GetParameters().SetBool(name, value);
         }
     }
 
     void Animator::SetInt(SR_UTILS_NS::StringAtom name, const int32_t value) {
-        if (m_graph) {
-            m_graph->SetInt(name, value);
+        if (m_instance) {
+            m_instance->GetParameters().SetInt(name, value);
         }
     }
 
     void Animator::SetFloat(SR_UTILS_NS::StringAtom name, const float_t value) {
-        if (m_graph) {
-            m_graph->SetFloat(name, value);
+        if (m_instance) {
+            m_instance->GetParameters().SetFloat(name, value);
         }
     }
 
     void Animator::SetString(SR_UTILS_NS::StringAtom name, SR_UTILS_NS::StringView value) {
-        if (m_graph) {
-            m_graph->SetString(name, value);
+        if (m_instance) {
+            m_instance->GetParameters().SetString(name, value);
         }
     }
 
     SR_NODISCARD SR_UTILS_NS::Optional<bool> Animator::GetBool(const SR_UTILS_NS::StringAtom& name) const {
-        return m_graph ? m_graph->GetBool(name) : SR_UTILS_NS::Optional<bool>();
+        return m_instance ? m_instance->GetParameters().GetBool(name) : SR_UTILS_NS::Optional<bool>();
     }
 
     SR_NODISCARD SR_UTILS_NS::Optional<int32_t> Animator::GetInt(const SR_UTILS_NS::StringAtom& name) const {
-        return m_graph ? m_graph->GetInt(name) : SR_UTILS_NS::Optional<int32_t>();
+        return m_instance ? m_instance->GetParameters().GetInt(name) : SR_UTILS_NS::Optional<int32_t>();
     }
 
     SR_NODISCARD SR_UTILS_NS::Optional<float_t> Animator::GetFloat(const SR_UTILS_NS::StringAtom& name) const {
-        return m_graph ? m_graph->GetFloat(name) : SR_UTILS_NS::Optional<float_t>();
+        return m_instance ? m_instance->GetParameters().GetFloat(name) : SR_UTILS_NS::Optional<float_t>();
     }
 
     SR_NODISCARD SR_UTILS_NS::Optional<SR_UTILS_NS::String> Animator::GetString(const SR_UTILS_NS::StringAtom& name) const {
-        return m_graph ? m_graph->GetString(name) : SR_UTILS_NS::Optional<SR_UTILS_NS::String>();
+        return m_instance ? m_instance->GetParameters().GetString(name) : SR_UTILS_NS::Optional<SR_UTILS_NS::String>();
     }
 
     void Animator::SetClip(const SR_UTILS_NS::Path& path) {
@@ -165,25 +170,41 @@ namespace SR_ANIMATIONS_NS {
     void Animator::SetGraph(const SR_UTILS_NS::Path& path) {
         SR_TRACY_ZONE;
 
-        m_graph.AutoFree();
+        SetGraphInternal(AnimationGraph::Ptr());
+
         if (path.IsEmpty()) {
             return;
         }
 
         auto&& loadPath = path.RemoveSubPath(SR_UTILS_NS::ResourceManager::Instance().GetResPath());
         if (auto&& pAsset = SR_UTILS_NS::Asset::Load<AnimationGraphAsset>(loadPath)) {
-            m_graph = new AnimationGraph();
-            pAsset->GetData().CloneTo(*m_graph);
-            m_graph->SetAnimator(this);
-            m_graph->SetAsset(pAsset.Get());
+            m_graphAsset = pAsset;
+            m_graphAsset->AddUsePoint();
+            SetGraphInternal(m_graphAsset->GetDataPtr());
         }
         else {
             SR_ERROR("Animator::SetGraph() : failed to load animation graph asset: {}", loadPath);
         }
     }
 
+    void Animator::SetGraphInternal(const AnimationGraph::Ptr& pGraph) {
+        m_instance.Reset();
+        m_simpleClip.Reset();
+
+        if (m_graphAsset && m_graphAsset->GetDataPtr() != pGraph) {
+            m_graphAsset->RemoveUsePoint();
+            m_graphAsset.Reset();
+        }
+
+        m_graph = pGraph;
+
+        if (m_graph) {
+            m_instance = new AnimationGraphInstance(m_graph);
+        }
+    }
+
     SR_UTILS_NS::Path Animator::GetGraphPath() const noexcept {
-        return m_graph ? m_graph->GetPath() : SR_UTILS_NS::Path();
+        return m_graphAsset ? m_graphAsset->GetResourcePath() : SR_UTILS_NS::Path();
     }
 
     AnimationGraph* Animator::GetGraph() const noexcept {
@@ -202,8 +223,8 @@ namespace SR_ANIMATIONS_NS {
     }
 
     void Animator::FastForwardState(SR_UTILS_NS::StringAtom name) {
-        if (m_graph) {
-            m_graph->FastForwardState(name);
+        if (m_instance) {
+            m_instance->FastForwardState(name);
         }
     }
 }

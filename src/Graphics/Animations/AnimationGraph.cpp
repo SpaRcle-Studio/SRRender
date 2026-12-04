@@ -45,67 +45,6 @@ namespace SR_ANIMATIONS_NS {
         return const_cast<AnimationGraphNode*>(m_nodes.front().Get());
     }
 
-    bool AnimationGraph::IsStateActive(SR_UTILS_NS::StringAtom name) const {
-        SR_TRACY_ZONE;
-
-        for (auto&& pNode : m_nodes) {
-            if (pNode->IsStateActive(name)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    void AnimationGraph::Update(UpdateContext& context) {
-        SR_TRACY_ZONE;
-
-        if (m_nodes.empty()) {
-            return;
-        }
-
-        context.pGraph = this;
-        context.pGameObjects = &m_gameObjects;
-
-        auto&& pAnimationPose = GetFinal()->Update(context);
-        if (!pAnimationPose) {
-            return;
-        }
-
-        Apply(pAnimationPose.Get());
-    }
-
-    void AnimationGraph::Apply(AnimationPose* pPose) {
-        SR_TRACY_ZONE;
-
-        auto&& gameObjectsData = pPose->GetGameObjects();
-
-        {
-            SR_TRACY_ZONE_N("Normalize");
-
-            for (auto&& data : gameObjectsData) {
-                if (data.rotation.has_value()) SR_LIKELY_ATTRIBUTE {
-                    data.rotation = data.rotation.value().Normalized();
-                }
-            }
-        }
-
-        for (uint32_t i = 0; i < gameObjectsData.size(); ++i) {
-            AnimationGameObjectData& data = gameObjectsData[i];
-            if (!data.dirty) SR_UNLIKELY_ATTRIBUTE {
-                continue;
-            }
-
-            data.dirty = false;
-
-            m_gameObjects[i]->GetTransform()->SetMatrix(
-                data.translation,
-                data.rotation,
-                data.scaling
-            );
-        }
-    }
-
     AnimationGraphNode* AnimationGraph::GetNode(uint64_t index) const {
         if (index < m_nodes.size()) {
             return const_cast<AnimationGraphNode*>(m_nodes.at(index).Get());
@@ -138,6 +77,8 @@ namespace SR_ANIMATIONS_NS {
         for (auto&& pNode : m_nodes) {
             pNode->SetGraph(this);
         }
+
+        IncrementRevision();
     }
 
     void AnimationGraph::ForEachNode(const SR_HTYPES_NS::Function<void(AnimationGraphNode&)>& callback) {
@@ -179,9 +120,7 @@ namespace SR_ANIMATIONS_NS {
         m_nodes[0]->SetGraph(this);
         m_nodes[1]->SetGraph(this);
 
-        if (m_nodes[1].StaticCast<AnimationGraphNodeStateMachine>()->SetSimpleClip(pClip)) {
-
-        }
+        m_nodes[1].StaticCast<AnimationGraphNodeStateMachine>()->SetSimpleClip(pClip);
 
         m_nodes[0]->ClearInputPins();
         m_nodes[0]->ClearOutputPins();
@@ -190,22 +129,25 @@ namespace SR_ANIMATIONS_NS {
         m_nodes[1]->ClearOutputPins();
 
         m_nodes[0]->AddInputPin(AnimationLink(1, 0));
+
+        IncrementRevision();
     }
 
     void AnimationGraph::CloneTo(SR_UTILS_NS::SRClass& clone) const {
         Super::CloneTo(clone);
-        for (auto&& pNode : static_cast<AnimationGraph&>(clone).m_nodes) {
-            pNode->SetGraph(&static_cast<AnimationGraph&>(clone));
+        auto&& cloneGraph = static_cast<AnimationGraph&>(clone);
+        for (auto&& pNode : cloneGraph.m_nodes) {
+            pNode->SetGraph(&cloneGraph);
         }
-        static_cast<AnimationGraph&>(clone).SetAsset(m_pAsset);
+        cloneGraph.SetAsset(m_pAsset);
+        cloneGraph.IncrementRevision();
     }
 
     const SR_UTILS_NS::Path& AnimationGraph::GetPath() const noexcept {
-        if (m_pAsset) {
-            return m_pAsset->GetResourcePath();
+        if (auto&& pAsset = GetAsset()) {
+            return pAsset->GetResourcePath();
         }
-        SRHalt("AnimationGraph::GetPath() : asset is nullptr!");
-        static SR_UTILS_NS::Path emptyPath;
+        static const SR_UTILS_NS::Path emptyPath;
         return emptyPath;
     }
 
@@ -228,6 +170,7 @@ namespace SR_ANIMATIONS_NS {
         }
 
         m_nodes.erase(m_nodes.begin() + index);
+        IncrementRevision();
 
         return true;
     }
@@ -252,35 +195,37 @@ namespace SR_ANIMATIONS_NS {
         return !nodesToRemove.empty();
     }
 
-    void AnimationGraph::FastForwardState(SR_UTILS_NS::StringAtom stateName) {
-        for (auto&& pNode : m_nodes) {
-            if (pNode->GetMeta() == AnimationGraphNodeStateMachine::GetMetaStatic()) {
-                pNode.StaticCast<AnimationGraphNodeStateMachine>()->GetMachine()->FastForwardState(stateName);
-            }
-        }
-    }
-
     const AnimationGraph& AnimationGraphAsset::GetData() const noexcept {
-        if (!m_data) {
-            m_data = new AnimationGraph();
-        }
-        return *m_data;
+        return *GetDataPtr();
     }
 
     AnimationGraph& AnimationGraphAsset::GetDataMutable() const noexcept {
+        return *GetDataPtr();
+    }
+
+    const AnimationGraph::Ptr& AnimationGraphAsset::GetDataPtr() const noexcept {
         if (!m_data) {
             m_data = new AnimationGraph();
         }
-        return *m_data;
+        m_data->SetOwnerAsset(const_cast<AnimationGraphAsset*>(this));
+        return m_data;
     }
 
     AnimationGraphAsset::AnimationGraphAsset() {
         m_data = new AnimationGraph();
+        m_data->SetOwnerAsset(this);
     }
 
     void AnimationGraphAsset::OnAssetLoaded() {
         Super::OnAssetLoaded();
+        if (m_data) {
+            m_data->SetOwnerAsset(this);
+        }
     }
 
-    AnimationGraphAsset::~AnimationGraphAsset() = default;
+    AnimationGraphAsset::~AnimationGraphAsset() {
+        if (m_data) {
+            m_data->SetOwnerAsset(nullptr);
+        }
+    }
 }

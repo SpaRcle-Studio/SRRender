@@ -22,29 +22,20 @@ namespace SR_ANIMATIONS_NS {
         ~AnimationStateTransition() override;
 
     public:
-        SR_NODISCARD virtual bool IsSuitable(const StateConditionContext& context) const noexcept;
-        SR_NODISCARD virtual bool IsFinished(const StateConditionContext& context) const noexcept;
+        SR_NODISCARD bool IsSuitable(const StateConditionContext& context, const AnimationTransitionRuntime& runtime) const noexcept;
+        SR_NODISCARD bool IsFinished(const AnimationTransitionRuntime& runtime) const noexcept;
+        SR_NODISCARD float_t GetProgress(const AnimationTransitionRuntime& runtime) const noexcept;
 
-        void OnTransitionBegin(const StateConditionContext& context);
+        void Evaluate(const StateConditionContext& context, AnimationTransitionRuntime& runtime) const;
+        void Update(const StateConditionContext& context, AnimationTransitionRuntime& runtime) const;
 
-        SR_NODISCARD AnimationState* GetDestination() const noexcept { return m_destinationState; }
-        SR_NODISCARD AnimationState* GetSource() const noexcept { return m_sourceState; }
-
-        SR_NODISCARD bool IsActive() const noexcept { return m_isActive; }
-
-        SR_NODISCARD float_t GetProgress() const noexcept { return m_exitTime.GetProgress(); }
-
-        void SetSourceState(AnimationState* state) { m_sourceState = state; }
-        void SetDestinationState(AnimationState* state) { m_destinationState = state; }
         void SetTargetIndex(int32_t index) { m_targetIndex = index; }
-
-        void ResetCondition() { m_condition.Reset(); }
-
         SR_NODISCARD int32_t GetTargetIndex() const noexcept { return m_targetIndex; }
 
-        virtual void ResetTransition();
-        virtual void Evaluate(const StateConditionContext& context);
-        void Update(const StateConditionContext& context);
+        void ResetCondition() { m_condition.Reset(); }
+        void SetCondition(const AnimationStateCondition::Ptr& pCondition) { m_condition = pCondition; }
+
+        SR_NODISCARD AnimationTransitionExitTime& GetExitTime() noexcept { return m_exitTime; }
 
     protected:
         /// @property @hidden
@@ -53,10 +44,6 @@ namespace SR_ANIMATIONS_NS {
         AnimationStateCondition::Ptr m_condition;
         /// @property
         AnimationTransitionExitTime m_exitTime;
-
-        bool m_isActive = false;
-        AnimationState* m_sourceState = nullptr;
-        AnimationState* m_destinationState = nullptr;
 
     };
 }

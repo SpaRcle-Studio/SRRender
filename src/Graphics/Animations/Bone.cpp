@@ -45,7 +45,8 @@ namespace SR_ANIMATIONS_NS {
             return false;
         }
 
-        std::vector<SR_UTILS_NS::StringAtom> names = { name };
+        SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> names;
+        names.emplace_back(name);
 
         Bone* pParentBone = pParent;
         /// рутовую ноду в расчет не берем

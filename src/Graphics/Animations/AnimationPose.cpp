@@ -3,177 +3,66 @@
 //
 
 #include <Graphics/Animations/AnimationPose.h>
-#include <Graphics/Animations/AnimationData.h>
-#include <Graphics/Animations/AnimationChannel.h>
-
-#include <Utils/ECS/Transform.h>
-
-#include <Codegen/AnimationPose.generated.hpp>
 
 namespace SR_ANIMATIONS_NS {
-    AnimationPose::AnimationPose() { }
-
-    AnimationPose::~AnimationPose() = default;
-
-    void AnimationPose::SetGameObjectsCount(uint32_t count) {
-        m_gameObjects.resize(count);
+    void AnimationPose::SetBonesCount(uint16_t count) {
+        m_translations.resize(count);
+        m_rotations.resize(count);
+        m_scales.resize(count);
     }
 
-    AnimationGameObjectData& AnimationPose::GetGameObjectData(Index index) noexcept {
-        if (index < m_gameObjects.size()) SR_LIKELY_ATTRIBUTE {
-            return m_gameObjects[index];
-        }
-        static AnimationGameObjectData empty;
-        SRHalt("Invalid index!");
-        return empty;
-    }
-
-    void AnimationPose::BlendLinear(AnimationPose& first, AnimationPose& second, float_t factor, QuaternionBlendMode quatBlendMode) {
+    void AnimationPose::CopyFrom(const AnimationPose& other) {
         SR_TRACY_ZONE;
 
-        auto&& firstGameObjects = first.m_gameObjects;
-        auto&& secondGameObjects = second.m_gameObjects;
+        const uint16_t count = other.GetBonesCount();
+        SetBonesCount(count);
 
-        const uint32_t minSize = SR_MIN(firstGameObjects.size(), secondGameObjects.size());
-        const uint32_t maxSize = SR_MAX(firstGameObjects.size(), secondGameObjects.size());
+        memcpy(m_translations.data(), other.m_translations.data(), count * sizeof(SR_MATH_NS::FVector3));
+        memcpy(m_rotations.data(), other.m_rotations.data(), count * sizeof(SR_MATH_NS::Quaternion));
+        memcpy(m_scales.data(), other.m_scales.data(), count * sizeof(SR_MATH_NS::FVector3));
+    }
 
-        m_gameObjects.resize(maxSize);
+    void AnimationPose::BlendTo(const AnimationPose& other, float_t factor, QuaternionBlendMode quaternionBlendMode) {
+        SR_TRACY_ZONE;
 
-        for (size_t i = 0; i < minSize; ++i) {
-            const AnimationGameObjectData& firstData = firstGameObjects[i];
-            const AnimationGameObjectData& secondData = secondGameObjects[i];
+        const uint16_t count = SR_MIN(GetBonesCount(), other.GetBonesCount());
 
-            AnimationGameObjectData& resultData = m_gameObjects[i];
-
-            resultData.dirty = firstData.dirty || secondGameObjects[i].dirty;
-            if (!resultData.dirty) {
-                continue;
-            }
-
-            if (firstData.translation.has_value() && secondGameObjects[i].translation.has_value()) {
-                resultData.translation = SR_MATH_NS::FVector3::Lerp(firstData.translation.value(), secondData.translation.value(), factor);
-            }
-            else if (firstData.translation.has_value()) {
-                resultData.translation = firstData.translation;
-            }
-            else if (secondData.translation.has_value()) {
-                resultData.translation = secondData.translation;
-            }
-            else {
-                resultData.translation.FastReset();
-            }
-
-            if (firstData.rotation.has_value() && secondData.rotation.has_value()) {
-                if (quatBlendMode == QuaternionBlendMode::Nlerp) {
-                    resultData.rotation = SR_MATH_NS::Quaternion::Nlerp(firstData.rotation.value(), secondData.rotation.value(), factor);
-                }
-                else {
-                    resultData.rotation = SR_MATH_NS::Quaternion::Slerp(firstData.rotation.value(), secondData.rotation.value(), factor);
-                }
-            }
-            else if (firstData.rotation.has_value()) {
-                resultData.rotation = firstData.rotation;
-            }
-            else if (secondData.rotation.has_value()) {
-                resultData.rotation = secondData.rotation;
-            }
-            else {
-                resultData.rotation.FastReset();
-            }
-
-            if (firstData.scaling.has_value() && secondData.scaling.has_value()) {
-                resultData.scaling = SR_MATH_NS::FVector3::Lerp(firstData.scaling.value(), secondData.scaling.value(), factor);
-            }
-            else if (firstData.scaling.has_value()) {
-                resultData.scaling = firstData.scaling;
-            }
-            else if (secondData.scaling.has_value()) {
-                resultData.scaling = secondData.scaling;
-            }
-            else {
-                resultData.scaling.FastReset();
-            }
+        for (uint16_t i = 0; i < count; ++i) {
+            m_translations[i] = m_translations[i].Lerp(other.m_translations[i], factor);
+            m_scales[i] = m_scales[i].Lerp(other.m_scales[i], factor);
         }
 
-        for (size_t i = minSize; i < maxSize; ++i) {
-            if (firstGameObjects.size() > secondGameObjects.size()) {
-                m_gameObjects[i] = firstGameObjects[i];
+        if (quaternionBlendMode == QuaternionBlendMode::Slerp) {
+            for (uint16_t i = 0; i < count; ++i) {
+                m_rotations[i] = m_rotations[i].Slerp(other.m_rotations[i], factor);
             }
-            else {
-                m_gameObjects[i] = secondGameObjects[i];
+        }
+        else {
+            for (uint16_t i = 0; i < count; ++i) {
+                m_rotations[i] = m_rotations[i].Nlerp(other.m_rotations[i], factor);
             }
         }
     }
 
-    void AnimationPose::BlendAdditive(AnimationPose& base, AnimationPose& additive, float_t factor) {
-        SR_TRACY_ZONE;
+    AnimationPose* AnimationPosePool::Acquire(uint16_t bonesCount) {
+        AnimationPose* pPose = nullptr;
 
-        auto&& baseGameObjects = base.m_gameObjects;
-        auto&& additiveGameObjects = additive.m_gameObjects;
-
-        const uint32_t minSize = SR_MIN(baseGameObjects.size(), additiveGameObjects.size());
-        const uint32_t maxSize = SR_MAX(baseGameObjects.size(), additiveGameObjects.size());
-
-        m_gameObjects.resize(maxSize);
-
-        for (size_t i = 0; i < minSize; ++i) {
-            const AnimationGameObjectData& baseData = baseGameObjects[i];
-            const AnimationGameObjectData& additiveData = additiveGameObjects[i];
-
-            AnimationGameObjectData& resultData = m_gameObjects[i];
-
-            resultData.dirty = baseData.dirty || additiveData.dirty;
-            if (!resultData.dirty) {
-                continue;
-            }
-
-            if (baseData.translation.has_value() && additiveData.translation.has_value()) {
-                resultData.translation = baseData.translation.value() + additiveData.translation.value() * factor;
-            }
-            else if (baseData.translation.has_value()) {
-                resultData.translation = baseData.translation;
-            }
-            else if (additiveData.translation.has_value()) {
-                resultData.translation = additiveData.translation;
-            }
-            else {
-                resultData.translation.FastReset();
-            }
-
-            if (baseData.rotation.has_value() && additiveData.rotation.has_value()) {
-                resultData.rotation = baseData.rotation.value() * SR_MATH_NS::Quaternion::FromEulerAngles(additiveData.rotation.value().EulerAngle() * factor);
-            }
-            else if (baseData.rotation.has_value()) {
-                resultData.rotation = baseData.rotation;
-            }
-            else if (additiveData.rotation.has_value()) {
-                resultData.rotation = additiveData.rotation;
-            }
-            else {
-                resultData.rotation.FastReset();
-            }
-
-            if (baseData.scaling.has_value() && additiveData.scaling.has_value()) {
-                resultData.scaling = baseData.scaling.value() + additiveData.scaling.value() * factor;
-            }
-            else if (baseData.scaling.has_value()) {
-                resultData.scaling = baseData.scaling;
-            }
-            else if (additiveData.scaling.has_value()) {
-                resultData.scaling = additiveData.scaling;
-            }
-            else {
-                resultData.scaling.FastReset();
-            }
+        if (m_free.empty()) {
+            pPose = m_poses.emplace_back(new AnimationPose()).Get();
+        }
+        else {
+            pPose = m_free.back();
+            m_free.pop_back();
         }
 
-        for (size_t i = minSize; i < maxSize; ++i) {
-            if (baseGameObjects.size() > additiveGameObjects.size()) {
-                m_gameObjects[i] = baseGameObjects[i];
-            }
-            else {
-                m_gameObjects[i] = additiveGameObjects[i];
-            }
+        pPose->SetBonesCount(bonesCount);
+
+        return pPose;
+    }
+
+    void AnimationPosePool::Release(AnimationPose* pPose) {
+        if (pPose) {
+            m_free.emplace_back(pPose);
         }
     }
 }

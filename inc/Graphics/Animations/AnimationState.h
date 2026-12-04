@@ -8,11 +8,29 @@
 #include <Graphics/Animations/AnimationStateTransition.h>
 
 #include <Utils/Math/Vector2.h>
+#include <Utils/Types/RawPointerHolder.h>
 
 namespace SR_ANIMATIONS_NS {
     class AnimationGraph;
     class AnimationClip;
     class AnimationStateMachine;
+
+    /// Состояние стейта в экземпляре графа
+    class SR_GRAPHICS_DLL_API AnimationStateRuntime : public SR_UTILS_NS::NonCopyable {
+    public:
+        using Ptr = SR_UTILS_NS::RawPointerHolder<AnimationStateRuntime>;
+
+    public:
+        ~AnimationStateRuntime() override = default;
+
+    public:
+        virtual void Reset() { }
+
+        SR_NODISCARD virtual float_t GetProgress() const noexcept { return 1.f; }
+        SR_NODISCARD virtual float_t GetDuration() const noexcept { return 0.f; }
+        SR_NODISCARD virtual float_t GetTime() const noexcept { return 0.f; }
+
+    };
 
     /// @abstract @dontScript
     class SR_GRAPHICS_DLL_API AnimationState : public SR_HTYPES_NS::RefObject<AnimationState>, public SR_UTILS_NS::Serializable {
@@ -30,18 +48,10 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD SR_MATH_NS::FVector2 GetEditorPosition() const noexcept { return m_editorPosition; }
         void SetEditorPosition(const SR_MATH_NS::FVector2& pos) noexcept { m_editorPosition = pos; }
 
-        SR_NODISCARD virtual float_t GetProgress() const noexcept { return 1.f; }
-        SR_NODISCARD virtual float_t GetDuration() const noexcept { return 0.f; }
-        SR_NODISCARD virtual float_t GetTime() const noexcept { return 0.f; }
-
         SR_NODISCARD Transitions& GetTransitions() noexcept { return m_transitions; }
         SR_NODISCARD const Transitions& GetTransitions() const noexcept { return m_transitions; }
         SR_NODISCARD bool IsResetOnPlay() const noexcept { return m_resetOnPlay; }
         SR_NODISCARD uint32_t GetStateIndex() const noexcept;
-
-        void OnTransitionBegin(AnimationStateTransition* pTransition);
-        void OnTransitionDone();
-        virtual void Update(const UpdateContext& context) { }
 
         void RemoveTransition(AnimationStateTransition* pTransition);
 
@@ -50,17 +60,19 @@ namespace SR_ANIMATIONS_NS {
 
         void OnStateRemoved(uint32_t stateIndex);
 
-        virtual void ResetState() { }
-
         SR_NODISCARD virtual SR_UTILS_NS::StringAtom GetDefaultStateName() const noexcept;
         SR_NODISCARD SR_UTILS_NS::StringAtom GetStateName() const noexcept;
 
-        virtual bool Compile(UpdateContext& context);
-        virtual void Update(UpdateContext& context);
+        SR_NODISCARD virtual AnimationStateRuntime::Ptr CreateRuntime() const;
+        /// Записывает позу стейта в context.pPose. Повторный вызов в том же context.frame не продвигает время
+        virtual void Update(UpdateContext& context, AnimationStateRuntime& runtime) const { }
 
         void SetUserData(void* pUserData) { m_userData = pUserData; }
         SR_NODISCARD void* GetUserData() const noexcept { return m_userData; }
         template<typename T> SR_NODISCARD T* GetUserData() const noexcept { return reinterpret_cast<T*>(m_userData); }
+
+    protected:
+        void MarkMachineDirty();
 
     protected:
         /// @property @getter(GetStateName)
@@ -74,7 +86,6 @@ namespace SR_ANIMATIONS_NS {
 
         AnimationStateMachine* m_machine = nullptr;
         void* m_userData = nullptr;
-        bool m_compiled = false;
 
     };
 
@@ -89,6 +100,26 @@ namespace SR_ANIMATIONS_NS {
 
     /// ----------------------------------------------------------------------------------------------------------------
 
+    class SR_GRAPHICS_DLL_API AnimationClipStateRuntime final : public AnimationStateRuntime {
+    public:
+        void Reset() override;
+
+        SR_NODISCARD float_t GetProgress() const noexcept override;
+        SR_NODISCARD float_t GetDuration() const noexcept override { return duration; }
+        SR_NODISCARD float_t GetTime() const noexcept override { return time; }
+
+    public:
+        /// индекс кости в позе для каждого канала клипа, SR_UINT16_MAX - кость не найдена
+        SR_UTILS_NS::Vector<uint16_t> channelBones;
+        SR_UTILS_NS::Vector<uint32_t> channelHints;
+        float_t duration = 0.f;
+        float_t time = 0.f;
+        float_t sampleTime = 0.f;
+        uint64_t lastFrame = SR_UINT64_MAX;
+        bool compiled = false;
+
+    };
+
     class SR_GRAPHICS_DLL_API AnimationClipState : public AnimationState {
         SR_CLASS()
         using Super = AnimationState;
@@ -101,19 +132,16 @@ namespace SR_ANIMATIONS_NS {
         void OnPostLoad() override;
         void CloneTo(SR_UTILS_NS::SRClass& clone) const override;
 
-        void Update(UpdateContext& context) override;
-        void ResetState() override;
+        SR_NODISCARD AnimationStateRuntime::Ptr CreateRuntime() const override;
+        void Update(UpdateContext& context, AnimationStateRuntime& runtime) const override;
         bool SetClip(const SR_HTYPES_NS::Ref<AnimationClip>& pClip);
-
-        SR_NODISCARD float_t GetProgress() const noexcept override;
-        SR_NODISCARD float_t GetDuration() const noexcept override { return m_duration; }
-        SR_NODISCARD float_t GetTime() const noexcept override { return m_time; }
 
         SR_NODISCARD SR_UTILS_NS::StringAtom GetDefaultStateName() const noexcept override;
 
     private:
-        bool Compile(UpdateContext& context) override;
+        bool Compile(UpdateContext& context, AnimationClipStateRuntime& runtime) const;
         void UpdateClip();
+        void AdvanceTime(AnimationClipStateRuntime& runtime, float_t dt) const;
 
     protected:
         /// @property
@@ -121,12 +149,7 @@ namespace SR_ANIMATIONS_NS {
         /// @customArg(filter value: animation)
         SR_UTILS_NS::Path m_animation;
 
-        std::vector<ChannelUpdateContext> m_channelContexts;
         SR_HTYPES_NS::Ref<AnimationClip> m_clip;
-        uint32_t m_maxKeyFrame = 0;
-        float_t m_duration = 0.f;
-        float_t m_time = 0.f;
-        SR_HTYPES_NS::FastMemoryArray<uint32_t> m_channelPlayState;
 
     };
 

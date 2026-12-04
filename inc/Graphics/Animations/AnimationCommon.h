@@ -87,17 +87,19 @@ namespace SR_ANIMATIONS_NS {
     class IAnimationDataSet;
     class AnimationGraphNode;
     class AnimationState;
+    class AnimationStateRuntime;
     class AnimationStateMachine;
     class AnimationPose;
 
     struct StateConditionContext {
         float_t dt = 0.f;
-        const AnimationStateMachine* pMachine = nullptr;
-        AnimationState* pState = nullptr;
+        const IAnimationDataSet* pParameters = nullptr;
+        /// рантайм исходного стейта перехода
+        const AnimationStateRuntime* pStateRuntime = nullptr;
     };
 
     /// @noCopyable @noMovable @dontScript
-    class IAnimationDataSet : public SR_HTYPES_NS::RefObject<IAnimationDataSet>, public SR_UTILS_NS::Serializable, public SR_UTILS_NS::NonCopyable {
+    class SR_GRAPHICS_DLL_API IAnimationDataSet : public SR_HTYPES_NS::RefObject<IAnimationDataSet>, public SR_UTILS_NS::Serializable, public SR_UTILS_NS::NonCopyable {
         SR_CLASS()
     public:
         IAnimationDataSet();
@@ -125,6 +127,10 @@ namespace SR_ANIMATIONS_NS {
         void SetAnimationDataSetParent(IAnimationDataSet* pParent) {
             m_parent = pParent;
         }
+
+        void CopyParametersFrom(const IAnimationDataSet& other);
+        /// Добавляет параметры, которых ещё нет, не трогая значения существующих
+        void AddMissingParametersFrom(const IAnimationDataSet& other);
 
     protected:
         /// @property

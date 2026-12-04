@@ -33,6 +33,28 @@ namespace SR_ANIMATIONS_NS {
         return m_parent ? m_parent->GetFloat(name) : SR_UTILS_NS::Optional<float_t>();
     }
 
+    void IAnimationDataSet::CopyParametersFrom(const IAnimationDataSet& other) {
+        m_boolTable = other.m_boolTable;
+        m_intTable = other.m_intTable;
+        m_floatTable = other.m_floatTable;
+        m_stringTable = other.m_stringTable;
+    }
+
+    void IAnimationDataSet::AddMissingParametersFrom(const IAnimationDataSet& other) {
+        for (auto&& [name, value] : other.m_boolTable) {
+            m_boolTable.emplace(name, value);
+        }
+        for (auto&& [name, value] : other.m_intTable) {
+            m_intTable.emplace(name, value);
+        }
+        for (auto&& [name, value] : other.m_floatTable) {
+            m_floatTable.emplace(name, value);
+        }
+        for (auto&& [name, value] : other.m_stringTable) {
+            m_stringTable.emplace(name, value);
+        }
+    }
+
     SR_UTILS_NS::Optional<SR_UTILS_NS::String> IAnimationDataSet::GetString(const SR_UTILS_NS::StringAtom& name) const { /** NOLINT */
         if (auto&& pIt = m_stringTable.find(name); pIt != m_stringTable.end()) {
             return pIt->second;

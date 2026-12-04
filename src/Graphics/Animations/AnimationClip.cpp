@@ -28,7 +28,7 @@ namespace SR_ANIMATIONS_NS {
 
         for (uint32_t i = 0; i < pScene->mNumAnimations; ++i) {
             auto&& animationName = pScene->mAnimations[i]->mName;
-            if (name == std::string_view(animationName.C_Str(), animationName.length)) {
+            if (name == SR_UTILS_NS::StringView(animationName.C_Str(), animationName.length)) {
                 pAnimation = pScene->mAnimations[i];
                 break;
             }
@@ -38,21 +38,23 @@ namespace SR_ANIMATIONS_NS {
             return false;
         }
 
-        uint64_t totalKeys = 0;
+        uint32_t totalKeys = 0;
         uint32_t totalChannels = 0;
+
+        SR_UTILS_NS::Vector<AnimationChannel::LoadSlot> slots;
         {
-            SR_TRACY_ZONE_N("Precalc keys count | Reserve channels");
+            SR_TRACY_ZONE_N("Prepare channel slots");
+            slots.resize(pAnimation->mNumChannels);
             for (uint32_t channelIndex = 0; channelIndex < pAnimation->mNumChannels; ++channelIndex) {
-                auto&& pChannel = pAnimation->mChannels[channelIndex];
-                totalKeys += pChannel->mNumPositionKeys + pChannel->mNumRotationKeys + pChannel->mNumScalingKeys;
-                totalChannels += static_cast<bool>(pChannel->mNumPositionKeys) + static_cast<bool>(pChannel->mNumRotationKeys) + static_cast<bool>(pChannel->mNumScalingKeys);
+                slots[channelIndex] = AnimationChannel::PrepareLoad(pAnimation->mChannels[channelIndex], m_excludedBones, totalChannels, totalKeys);
             }
-            m_data.channels.reserve(totalChannels);
+            m_data.channels.resize(totalChannels);
         }
 
         m_data.pKeysPool = new KeysPool(totalKeys);
 
-        AnimationChannel::LoadContext context(m_excludedBones, m_data.channels, *m_data.pKeysPool);
+        AnimationChannel::LoadContext context(m_data.channels, *m_data.pKeysPool);
+        context.translationScale = m_translationScale;
         context.invTicksPerSecond = static_cast<float_t>(pAnimation->mTicksPerSecond);
         if (context.invTicksPerSecond <= 0.f) {
             /// FBX/Mixamo (и некоторые другие источники) иногда оставляют 0.
@@ -68,14 +70,19 @@ namespace SR_ANIMATIONS_NS {
         }
         context.meshId = pRig ? pRig->GetSkeleton().GetMeshId() : m_skeleton.GetMeshId();
 
-        auto&& range = std::views::iota(0, static_cast<int>(pAnimation->mNumChannels));
-        SR_UTILS_NS::ForEach<SR_UTILS_NS::ExecutionPolicy::ParUnSeq>(range.begin(), range.end(), [&](uint64_t i) {
-            auto&& pChannel = pAnimation->mChannels[i];
+        aiNodeAnim** pChannelsBegin = pAnimation->mChannels;
+        aiNodeAnim** pChannelsEnd = pAnimation->mChannels + pAnimation->mNumChannels;
+        SR_UTILS_NS::ForEach<SR_UTILS_NS::ExecutionPolicy::ParUnSeq>(pChannelsBegin, pChannelsEnd, [&](aiNodeAnim* const& pChannel) {
+            const auto channelIndex = &pChannel - pChannelsBegin;
             if (pChannel->mNodeName.length == 0) {
-                SR_LOG("AnimationClip::LoadChannels() : channel name is empty! Animation name: {}, Channel index: {}", name, i);
+                SR_LOG("AnimationClip::LoadChannels() : channel name is empty! Animation name: {}, Channel index: {}", name, channelIndex);
                 return;
             }
-            AnimationChannel::Load(pChannel, context);
+            AnimationChannel::Load(pChannel, slots[channelIndex], context);
+        });
+
+        m_data.channels.erase_if([](const AnimationChannel& channel) {
+            return channel.GetKeys().empty();
         });
 
         PostProcess();
@@ -94,7 +101,6 @@ namespace SR_ANIMATIONS_NS {
         m_data.pKeysPool.Reset();
         m_retargetCache.clear();
 
-        m_maxKeyFrame = 0;
         m_duration = 0.f;
 
         return Super::Unload();
@@ -112,8 +118,12 @@ namespace SR_ANIMATIONS_NS {
             return;
         }
 
+        m_data.channels.clear();
+        m_retargetCache.clear();
+        m_duration = 0.f;
+
         if (!LoadChannels(pRawMesh.Get(), m_clipName)) {
-            std::string animations;
+            SR_UTILS_NS::String animations;
         #ifdef SR_UTILS_ASSIMP
             const aiScene* pScene = static_cast<const aiScene*>(pRawMesh->GetAssimpScene());
             for (uint32_t i = 0; i < pScene->mNumAnimations; ++i) {
@@ -128,9 +138,8 @@ namespace SR_ANIMATIONS_NS {
         }
 
         for (auto&& channel : m_data.channels) {
-            m_maxKeyFrame = SR_MAX(m_maxKeyFrame, channel.GetKeys().size());
-            for (auto&& key : channel.GetKeys()) {
-                m_duration = SR_MAX(m_duration, key.time);
+            if (!channel.GetKeys().empty()) {
+                m_duration = SR_MAX(m_duration, channel.GetKeys().back().time);
             }
         }
     }
