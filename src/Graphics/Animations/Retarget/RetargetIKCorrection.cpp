@@ -59,6 +59,73 @@ namespace SR_ANIMATIONS_NS {
         return bendNormal;
     }
 
+    void RetargetIKCorrection::SolveTwoBoneRotations(
+        const SR_MATH_NS::FVector3& rootPos,
+        const SR_MATH_NS::FVector3& midPos,
+        const SR_MATH_NS::FVector3& tipPos,
+        const SR_MATH_NS::FVector3& targetPos,
+        const SR_MATH_NS::FVector3& bendDirection,
+        SR_MATH_NS::Quaternion& rootWorld,
+        SR_MATH_NS::Quaternion& midWorld
+    ) {
+        const SR_MATH_NS::FVector3 upper = midPos - rootPos;
+        const SR_MATH_NS::FVector3 lower = tipPos - midPos;
+        const SR_MATH_NS::FVector3 rootToTarget = targetPos - rootPos;
+
+        const float_t upperLength = upper.Magnitude();
+        const float_t lowerLength = lower.Magnitude();
+        const float_t targetDistance = rootToTarget.Magnitude();
+        if (upperLength <= 0.0001f || lowerLength <= 0.0001f || targetDistance <= 0.0001f) {
+            return;
+        }
+
+        const SR_MATH_NS::FVector3 upperDirection = upper / upperLength;
+        const SR_MATH_NS::FVector3 lowerDirection = lower / lowerLength;
+        const SR_MATH_NS::FVector3 targetDirection = rootToTarget / targetDistance;
+
+        /// у полностью выпрямленной или сложенной цепочки ось сгиба вырождается
+        const float_t chainLength = upperLength + lowerLength;
+        const float_t margin = chainLength * 0.001f;
+        const float_t distance = SR_MATH_NS::Clamp(targetDistance, SR_MATH_NS::Abs(upperLength - lowerLength) + margin, chainLength - margin);
+
+        /// при выпрямленной цепочке ось берётся так, чтобы середина ушла в сторону bendDirection
+        SR_MATH_NS::FVector3 hingeAxis = SR_MATH_NS::FVector3::Cross(upperDirection, lowerDirection);
+        if (hingeAxis.Magnitude() < 0.02f) {
+            hingeAxis = SR_MATH_NS::FVector3::Cross(bendDirection, upperDirection);
+        }
+        if (hingeAxis.Magnitude() < 0.0001f) {
+            hingeAxis = SR_MATH_NS::SafePerpendicular(upperDirection);
+        }
+        hingeAxis = hingeAxis.Normalized();
+
+        const float_t currentBend = SR_ACOS(SR_MATH_NS::Clamp(SR_MATH_NS::FVector3::Dot(upperDirection, lowerDirection), -1.f, 1.f));
+        const float_t cosMidAngle = SR_MATH_NS::Clamp(
+            (upperLength * upperLength + lowerLength * lowerLength - distance * distance) / (2.f * upperLength * lowerLength),
+            -1.f, 1.f
+        );
+        const float_t desiredBend = SR_ACOS(-cosMidAngle);
+
+        const SR_MATH_NS::Quaternion midRotation = SR_MATH_NS::Quaternion::AngleAxis(static_cast<float_t>(SR_DEG(desiredBend - currentBend)), hingeAxis);
+        const SR_MATH_NS::FVector3 solvedTip = midPos + midRotation * lower;
+
+        const SR_MATH_NS::Quaternion chainRotation = SR_MATH_NS::Quaternion::FromToRotation(solvedTip - rootPos, rootToTarget).NormalizeSafe();
+
+        SR_MATH_NS::Quaternion poleRotation = SR_MATH_NS::Quaternion::Identity();
+        const SR_MATH_NS::FVector3 midOffset = SR_MATH_NS::ProjectOnPlane(chainRotation * upper, targetDirection);
+        const SR_MATH_NS::FVector3 bendOffset = SR_MATH_NS::ProjectOnPlane(bendDirection, targetDirection);
+        if (midOffset.SqrMagnitude() > upperLength * upperLength * SR_EPSILON && bendOffset.SqrMagnitude() > SR_EPSILON) {
+            const float_t poleAngle = static_cast<float_t>(SR_DEG(SR_ATAN2(
+                SR_MATH_NS::FVector3::Dot(SR_MATH_NS::FVector3::Cross(midOffset, bendOffset), targetDirection),
+                SR_MATH_NS::FVector3::Dot(midOffset, bendOffset)
+            )));
+            poleRotation = SR_MATH_NS::Quaternion::AngleAxis(poleAngle, targetDirection);
+        }
+
+        const SR_MATH_NS::Quaternion chain = (poleRotation * chainRotation).NormalizeSafe();
+        rootWorld = (chain * rootWorld).NormalizeSafe();
+        midWorld = (chain * midRotation * midWorld).NormalizeSafe();
+    }
+
     void RetargetIKCorrection::SolveTwoBoneLocalTarget(
         SR_UTILS_NS::Transform& root,
         SR_UTILS_NS::Transform& mid,
@@ -78,146 +145,47 @@ namespace SR_ANIMATIONS_NS {
         const SR_MATH_NS::FVector3 midPos  = mid.GetGlobalTranslation();
         const SR_MATH_NS::FVector3 tipPos  = tip.GetGlobalTranslation();
 
-        const float currentUpperLen = SR_MATH_NS::FVector3::Distance(rootPos, midPos);
-        const float currentLowerLen = SR_MATH_NS::FVector3::Distance(midPos, tipPos);
-
-        if (currentUpperLen <= 0.0001f || currentLowerLen <= 0.0001f) {
+        state.upperLen = SR_MATH_NS::FVector3::Distance(rootPos, midPos);
+        if (state.upperLen <= 0.0001f || SR_MATH_NS::FVector3::Distance(midPos, tipPos) <= 0.0001f) {
             return;
-        }
-
-        /// Bone lengths must match the current retargeted skeleton.
-        state.upperLen = currentUpperLen;
-        state.lowerLen = currentLowerLen;
-        state.totalLen = state.upperLen + state.lowerLen;
-
-        if (!state.initialized) {
-            state.lastTipWorld = tip.GetGlobalRotation().NormalizeSafe();
-            state.hasLastTipWorld = true;
-
-            state.initialized = true;
-        }
-
-        /// Update IK reference axes from current (already retargeted) animated pose.
-        /// This avoids using a "frozen" basis from the very first frame, which can make IK look ignored.
-        {
-            const SR_MATH_NS::FVector3 rootToMid = (midPos - rootPos);
-            const SR_MATH_NS::FVector3 midToTip  = (tipPos - midPos);
-
-            const float rmMag = rootToMid.Magnitude();
-            const float mtMag = midToTip.Magnitude();
-
-            if (rmMag > 0.0001f) {
-                state.rootToMidLocal = root.InverseTransformDirection(rootToMid / rmMag).Normalized();
-            }
-            if (mtMag > 0.0001f) {
-                state.midToTipLocal  = mid.InverseTransformDirection(midToTip / mtMag).Normalized();
-            }
-
-            state.rootInitialWorld = root.GetGlobalRotation().NormalizeSafe();
-            state.midInitialWorld  = mid.GetGlobalRotation().NormalizeSafe();
-
-            if (state.lastRootWorld.IsIdentity() && state.lastMidWorld.IsIdentity()) {
-                state.lastRootWorld = state.rootInitialWorld;
-                state.lastMidWorld  = state.midInitialWorld;
-            }
         }
 
         const SR_MATH_NS::Quaternion rootOriginal = root.GetGlobalRotation().NormalizeSafe();
         const SR_MATH_NS::Quaternion midOriginal  = mid.GetGlobalRotation().NormalizeSafe();
         const SR_MATH_NS::Quaternion tipOriginal  = tip.GetGlobalRotation().NormalizeSafe();
 
-        const SR_MATH_NS::FVector3 rootToTarget = targetWorldPos - rootPos;
-        const float distToTarget = rootToTarget.Magnitude();
-
-        if (distToTarget > 0.0001f) {
-            const SR_MATH_NS::FVector3 dirToTarget = rootToTarget / distToTarget;
-
-            if (distToTarget >= state.totalLen - 0.0001f) {
-                /// fully extend
-                const SR_MATH_NS::FVector3 rootForward = state.rootInitialWorld * state.rootToMidLocal;
-                const SR_MATH_NS::Quaternion rootRot = (SR_MATH_NS::Quaternion::FromToRotation(rootForward, dirToTarget) * state.rootInitialWorld).NormalizeSafe();
-
-                const SR_MATH_NS::FVector3 newMidPos = rootPos + rootRot * state.rootToMidLocal * state.upperLen;
-                const SR_MATH_NS::FVector3 midToTargetDir = (targetWorldPos - newMidPos).Normalized();
-                const SR_MATH_NS::FVector3 midForward =
-                        state.midInitialWorld * state.midToTipLocal;
-
-                const SR_MATH_NS::Quaternion midRot =
-                        (SR_MATH_NS::Quaternion::FromToRotation(midForward, midToTargetDir)
-                         * state.midInitialWorld).NormalizeSafe();
-
-                root.SetGlobalRotation(rootRot);
-                mid.SetGlobalRotation(midRot);
-            }
-            else if (distToTarget <= SR_MATH_NS::Abs(state.upperLen - state.lowerLen) + 0.0001f) {
-                /// retract (fold) toward target direction
-                const SR_MATH_NS::FVector3 rootForward = state.rootInitialWorld * state.rootToMidLocal;
-                const SR_MATH_NS::Quaternion rootRot = (SR_MATH_NS::Quaternion::FromToRotation(rootForward, dirToTarget) * state.rootInitialWorld).NormalizeSafe();
-
-                const SR_MATH_NS::FVector3 newMidPos = rootPos + rootRot * state.rootToMidLocal * state.upperLen;
-                const SR_MATH_NS::FVector3 midToTargetDir = (targetWorldPos - newMidPos).Normalized();
-                const SR_MATH_NS::FVector3 midForward =
-                        state.midInitialWorld * state.midToTipLocal;
-
-                const SR_MATH_NS::Quaternion midRot =
-                        (SR_MATH_NS::Quaternion::FromToRotation(midForward, midToTargetDir)
-                         * state.midInitialWorld).NormalizeSafe();
-
-                root.SetGlobalRotation(rootRot);
-                mid.SetGlobalRotation(midRot);
-            }
-            else {
-                /// reachable: solve triangle in bend plane
-                const SR_MATH_NS::FVector3 bendNormal = CalculateBendNormal(rootPos, targetWorldPos, pHintWorldPos, state, params);
-
-                float cosRootAngle =
-                        ((state.upperLen * state.upperLen) + (distToTarget * distToTarget) - (state.lowerLen * state.lowerLen)) /
-                        (2.f * state.upperLen * distToTarget);
-                cosRootAngle = SR_MATH_NS::Clamp(cosRootAngle, -1.f, 1.f);
-                const float rootAngle = SR_ACOS(cosRootAngle);
-
-                const float along = state.upperLen * SR_COS(rootAngle);
-                const float perp  = state.upperLen * SR_SIN(rootAngle);
-
-                SR_MATH_NS::FVector3 desiredMid = rootPos + dirToTarget * along + bendNormal * perp;
-                const SR_MATH_NS::FVector3 rootToMidDir = (desiredMid - rootPos).Normalized();
-
-                const SR_MATH_NS::FVector3 rootForward = state.rootInitialWorld * state.rootToMidLocal;
-                const SR_MATH_NS::Quaternion rootRot = (SR_MATH_NS::Quaternion::FromToRotation(rootForward, rootToMidDir) * state.rootInitialWorld).NormalizeSafe();
-
-                /// recompute mid position after root rotation for consistency
-                const SR_MATH_NS::FVector3 midPosSolved = rootPos + rootRot * state.rootToMidLocal * state.upperLen;
-                const SR_MATH_NS::FVector3 midToTargetDir = (targetWorldPos - midPosSolved).Normalized();
-                const SR_MATH_NS::FVector3 midForward =
-                        state.midInitialWorld * state.midToTipLocal;
-
-                const SR_MATH_NS::Quaternion midRot =
-                        (SR_MATH_NS::Quaternion::FromToRotation(midForward, midToTargetDir)
-                         * state.midInitialWorld).NormalizeSafe();
-
-                root.SetGlobalRotation(rootRot);
-                mid.SetGlobalRotation(midRot);
-
-                state.lastBendNormal = bendNormal;
-                state.hasLastBendNormal = true;
-            }
+        if (!state.initialized) {
+            state.lastRootWorld = rootOriginal;
+            state.lastMidWorld = midOriginal;
+            state.lastTipWorld = tipOriginal;
+            state.hasLastTipWorld = true;
+            state.initialized = true;
         }
 
-        /// Apply weight first
+        const SR_MATH_NS::FVector3 bendNormal = CalculateBendNormal(rootPos, targetWorldPos, pHintWorldPos, state, params);
+        state.lastBendNormal = bendNormal;
+        state.hasLastBendNormal = true;
+
+        SR_MATH_NS::Quaternion rootSolved = rootOriginal;
+        SR_MATH_NS::Quaternion midSolved = midOriginal;
+        SolveTwoBoneRotations(rootPos, midPos, tipPos, targetWorldPos, bendNormal, rootSolved, midSolved);
+
         if (params.weight < 1.f) {
-            root.SetGlobalRotation(SR_MATH_NS::Quaternion::Slerp(rootOriginal, root.GetGlobalRotation().NormalizeSafe(), params.weight));
-            mid.SetGlobalRotation(SR_MATH_NS::Quaternion::Slerp(midOriginal,  mid.GetGlobalRotation().NormalizeSafe(),  params.weight));
+            rootSolved = SR_MATH_NS::Quaternion::Slerp(rootOriginal, rootSolved, params.weight).NormalizeSafe();
+            midSolved = SR_MATH_NS::Quaternion::Slerp(midOriginal, midSolved, params.weight).NormalizeSafe();
         }
 
-        /// Apply smoothing (continuous, frame-rate independent)
         if (params.smoothing > 0.f) {
             const float smoothFactor = SR_MATH_NS::Clamp(dt * params.smoothing, 0.f, 1.f);
-            root.SetGlobalRotation(SR_MATH_NS::Quaternion::Slerp(state.lastRootWorld, root.GetGlobalRotation().NormalizeSafe(), smoothFactor));
-            mid.SetGlobalRotation(SR_MATH_NS::Quaternion::Slerp(state.lastMidWorld,  mid.GetGlobalRotation().NormalizeSafe(),  smoothFactor));
+            rootSolved = SR_MATH_NS::Quaternion::Slerp(state.lastRootWorld, rootSolved, smoothFactor).NormalizeSafe();
+            midSolved = SR_MATH_NS::Quaternion::Slerp(state.lastMidWorld, midSolved, smoothFactor).NormalizeSafe();
         }
 
-        state.lastRootWorld = root.GetGlobalRotation().NormalizeSafe();
-        state.lastMidWorld  = mid.GetGlobalRotation().NormalizeSafe();
+        root.SetGlobalRotation(rootSolved);
+        mid.SetGlobalRotation(midSolved);
+
+        state.lastRootWorld = rootSolved;
+        state.lastMidWorld = midSolved;
 
         if (params.tipRotationFromTarget) {
             SR_MATH_NS::Quaternion desiredTip = targetWorldRot.NormalizeSafe();

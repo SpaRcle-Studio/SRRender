@@ -12,7 +12,7 @@ namespace SR_UTILS_NS {
 }
 
 namespace SR_ANIMATIONS_NS {
-    class RetargetIKCorrection final : public RetargetIKCorrectionBase {
+    class SR_GRAPHICS_DLL_API RetargetIKCorrection final : public RetargetIKCorrectionBase {
         SR_CLASS()
         using Super = RetargetIKCorrectionBase;
     public:
@@ -20,14 +20,6 @@ namespace SR_ANIMATIONS_NS {
             bool initialized = false;
 
             float upperLen = 0.f;
-            float lowerLen = 0.f;
-            float totalLen = 0.f;
-
-            SR_MATH_NS::FVector3 rootToMidLocal = SR_MATH_NS::FVector3::Forward();
-            SR_MATH_NS::FVector3 midToTipLocal = SR_MATH_NS::FVector3::Forward();
-
-            SR_MATH_NS::Quaternion rootInitialWorld = SR_MATH_NS::Quaternion::Identity();
-            SR_MATH_NS::Quaternion midInitialWorld  = SR_MATH_NS::Quaternion::Identity();
 
             SR_MATH_NS::Quaternion lastRootWorld = SR_MATH_NS::Quaternion::Identity();
             SR_MATH_NS::Quaternion lastMidWorld  = SR_MATH_NS::Quaternion::Identity();
@@ -53,6 +45,18 @@ namespace SR_ANIMATIONS_NS {
         void ResetState() override;
 
         void Apply(const RetargetAnimationContext& context) const override;
+
+        /// Мировые повороты корня и середины цепочки, приводящие конец в targetPos с серединой со стороны bendDirection.
+        /// Локальный поворот середины меняется только вокруг текущей оси сгиба: иначе сустав скручивается и ломается вбок
+        static void SolveTwoBoneRotations(
+            const SR_MATH_NS::FVector3& rootPos,
+            const SR_MATH_NS::FVector3& midPos,
+            const SR_MATH_NS::FVector3& tipPos,
+            const SR_MATH_NS::FVector3& targetPos,
+            const SR_MATH_NS::FVector3& bendDirection,
+            SR_MATH_NS::Quaternion& rootWorld,
+            SR_MATH_NS::Quaternion& midWorld
+        );
 
     private:
         SR_MATH_NS::FVector3 CalculateBendNormal(

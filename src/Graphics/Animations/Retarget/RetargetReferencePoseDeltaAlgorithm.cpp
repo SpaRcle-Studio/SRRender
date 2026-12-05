@@ -67,6 +67,40 @@ namespace SR_ANIMATIONS_NS {
         frameContext.scaleFactor = m_scaleFactor;
         frameContext.pMapping = &state.mapping;
 
+        auto&& mapping = state.mapping;
+        const auto targetNodesCount = static_cast<uint16_t>(mapping.targetToSourceNode.size());
+
+        if (mapping.pTargetScene) {
+            for (uint16_t node = 0; node < targetNodesCount && node < mapping.targetAlignmentErrors.size(); ++node) {
+                if (mapping.targetAlignmentErrors[node] > m_alignmentWarningAngle) {
+                    SR_WARN("RetargetReferencePoseDeltaAlgorithm::Retarget() : rest directions of bone \"{}\" differ from source bone \"{}\" by {} degrees after alignment, the bones are probably mapped wrong!",
+                        mapping.pTargetScene->GetNodeByIndex(node).name,
+                        mapping.pSourceScene->GetNodeByIndex(mapping.targetToSourceNode[node]).name,
+                        mapping.targetAlignmentErrors[node]
+                    );
+                }
+            }
+        }
+
+        /// FK переносит повороты источника точно, поэтому отличие от него вносит только IK-коррекция
+        const bool hasIKCorrection = context.pProfile && context.pProfile->IKCorrection && mapping.pTargetScene;
+        SR_UTILS_NS::Vector<Bone*> correctedBones;
+        SR_UTILS_NS::Vector<SR_MATH_NS::Quaternion> transferredRotations;
+        SR_UTILS_NS::Vector<float_t> maxCorrections;
+        SR_UTILS_NS::Vector<float_t> maxCorrectionTimes;
+        if (hasIKCorrection) {
+            correctedBones.assign(targetNodesCount, nullptr);
+            transferredRotations.assign(targetNodesCount, SR_MATH_NS::Quaternion::Identity());
+            maxCorrections.assign(targetNodesCount, 0.f);
+            maxCorrectionTimes.assign(targetNodesCount, 0.f);
+
+            for (uint16_t node = 0; node < targetNodesCount; ++node) {
+                if (mapping.targetToSourceNode[node] != SR_UINT16_MAX) {
+                    correctedBones[node] = context.pTargetSkeleton->GetBone(mapping.pTargetScene->GetNodeByIndex(node).name);
+                }
+            }
+        }
+
         for (uint32_t frame = 0; frame < bakedFramesCount; ++frame) {
             if (context.IsCancelled()) {
                 ClearState();
@@ -81,11 +115,39 @@ namespace SR_ANIMATIONS_NS {
 
             RetargetFrame(frameContext, frame);
 
-            if (context.pProfile && context.pProfile->IKCorrection) {
+            if (hasIKCorrection) {
+                for (uint16_t node = 0; node < targetNodesCount; ++node) {
+                    if (auto&& pBone = correctedBones[node]) {
+                        transferredRotations[node] = pBone->GetGameObject()->GetTransform()->GetQuaternion().NormalizeSafe();
+                    }
+                }
+
                 context.pProfile->IKCorrection->Apply(context);
+
+                for (uint16_t node = 0; node < targetNodesCount; ++node) {
+                    if (auto&& pBone = correctedBones[node]) {
+                        const SR_MATH_NS::Quaternion corrected = pBone->GetGameObject()->GetTransform()->GetQuaternion().NormalizeSafe();
+                        const float_t dot = SR_MATH_NS::Abs(SR_MATH_NS::Quaternion::Dot(transferredRotations[node], corrected));
+                        const float_t correction = static_cast<float_t>(SR_DEG(2.f * SR_ACOS(SR_MIN(dot, 1.f))));
+                        if (correction > maxCorrections[node]) {
+                            maxCorrections[node] = correction;
+                            maxCorrectionTimes[node] = time;
+                        }
+                    }
+                }
             }
 
             SaveFrameToAnimation(context, frame, bakedFramesCount, time);
+        }
+
+        for (uint16_t node = 0; node < maxCorrections.size(); ++node) {
+            if (maxCorrections[node] > m_correctionWarningAngle) {
+                SR_WARN("RetargetReferencePoseDeltaAlgorithm::Retarget() : IK correction turns bone \"{}\" by {} degrees from the transferred rotation at {} s, proportions of its chain differ too much from the source!",
+                    mapping.pTargetScene->GetNodeByIndex(node).name,
+                    maxCorrections[node],
+                    maxCorrectionTimes[node]
+                );
+            }
         }
 
         context.targetChannels.erase_if([](const AnimationChannel& channel) {
@@ -257,7 +319,10 @@ namespace SR_ANIMATIONS_NS {
         SR_TRACY_ZONE;
 
         mapping.targetToSourceNode.clear();
+        mapping.targetToSourceBlendNode.clear();
+        mapping.targetToSourceBlendWeights.clear();
         mapping.targetAlignments.clear();
+        mapping.targetAlignmentErrors.clear();
         mapping.pSourceScene = nullptr;
         mapping.pTargetScene = nullptr;
         mapping.translationNode = SR_UINT16_MAX;
@@ -399,6 +464,8 @@ namespace SR_ANIMATIONS_NS {
 
         /// Map target node -> source node using humanoid chains, proportionally along chain depth. The first chain wins.
         mapping.targetToSourceNode.assign(tgtNodesCount, SR_UINT16_MAX);
+        mapping.targetToSourceBlendNode.assign(tgtNodesCount, SR_UINT16_MAX);
+        mapping.targetToSourceBlendWeights.assign(tgtNodesCount, 0.f);
 
         SR_UTILS_NS::EnumReflector::ForEach<SR_ANIMATIONS_NS::HumanoidBoneType>([&](SR_ANIMATIONS_NS::HumanoidBoneType type) {
             if (type == SR_ANIMATIONS_NS::HumanoidBoneType::Unknown) {
@@ -423,14 +490,23 @@ namespace SR_ANIMATIONS_NS {
             const float denomS = static_cast<float>(SR_MAX(1, static_cast<int32_t>(srcNodes.size()) - 1));
 
             for (uint32_t k = 0; k < tgtNodes.size(); ++k) {
-                const float s = static_cast<float>(k) / denomT;
-                const uint32_t j = static_cast<uint32_t>(std::round(s * denomS));
+                const float_t sourcePosition = static_cast<float_t>(k) / denomT * denomS;
+                const uint32_t j = SR_MIN(static_cast<uint32_t>(std::round(sourcePosition)), static_cast<uint32_t>(srcNodes.size() - 1));
 
                 const uint16_t tgtNode = tgtNodes[k];
-                const uint16_t srcNode = srcNodes[SR_MIN(j, static_cast<uint32_t>(srcNodes.size() - 1))];
+                if (tgtNode >= mapping.targetToSourceNode.size() || mapping.targetToSourceNode[tgtNode] != SR_UINT16_MAX) {
+                    continue;
+                }
 
-                if (tgtNode < mapping.targetToSourceNode.size() && mapping.targetToSourceNode[tgtNode] == SR_UINT16_MAX) {
-                    mapping.targetToSourceNode[tgtNode] = srcNode;
+                mapping.targetToSourceNode[tgtNode] = srcNodes[j];
+
+                /// без интерполяции несколько костей цели на одной кости источника получают один мировой поворот,
+                /// и изгиб цепочки источника собирается в одном суставе цели
+                const float_t offset = sourcePosition - static_cast<float_t>(j);
+                const int32_t blendIndex = static_cast<int32_t>(j) + (offset > 0.f ? 1 : -1);
+                if (SR_MATH_NS::Abs(offset) > 0.001f && blendIndex >= 0 && blendIndex < static_cast<int32_t>(srcNodes.size())) {
+                    mapping.targetToSourceBlendNode[tgtNode] = srcNodes[blendIndex];
+                    mapping.targetToSourceBlendWeights[tgtNode] = SR_MATH_NS::Abs(offset);
                 }
             }
         });
@@ -505,6 +581,7 @@ namespace SR_ANIMATIONS_NS {
 
         const auto targetNodesCount = static_cast<uint16_t>(mapping.targetToSourceNode.size());
         mapping.targetAlignments.assign(targetNodesCount, SR_MATH_NS::Quaternion::Identity());
+        mapping.targetAlignmentErrors.assign(targetNodesCount, 0.f);
 
         SR_UTILS_NS::Vector<SR_UTILS_NS::Vector<uint16_t>> targetChildren;
         targetChildren.resize(targetNodesCount);
@@ -571,7 +648,13 @@ namespace SR_ANIMATIONS_NS {
             }
 
             if (!fromDirections.empty()) {
-                mapping.targetAlignments[targetNode] = FitAlignment(fromDirections, toDirections);
+                const SR_MATH_NS::Quaternion alignment = FitAlignment(fromDirections, toDirections);
+                mapping.targetAlignments[targetNode] = alignment;
+
+                for (uint32_t i = 0; i < fromDirections.size(); ++i) {
+                    const float_t error = SR_MATH_NS::FVector3::Angle(alignment * fromDirections[i], toDirections[i]);
+                    mapping.targetAlignmentErrors[targetNode] = SR_MAX(mapping.targetAlignmentErrors[targetNode], error);
+                }
                 continue;
             }
 
@@ -736,7 +819,18 @@ namespace SR_ANIMATIONS_NS {
             const SR_MATH_NS::Quaternion tgtAlignedRefWorld = (mapping.targetAlignments[tgtNode] * tgtRefWorld).NormalizeSafe();
 
             const SR_MATH_NS::Quaternion srcWorld = pSourceBone->GetGameObject()->GetTransform()->GetGlobalRotation().NormalizeSafe();
-            const SR_MATH_NS::Quaternion deltaWorld = (srcWorld * srcRefWorld.Inverse()).NormalizeSafe();
+            SR_MATH_NS::Quaternion deltaWorld = (srcWorld * srcRefWorld.Inverse()).NormalizeSafe();
+
+            const uint16_t blendNode = tgtNode < mapping.targetToSourceBlendNode.size() ? mapping.targetToSourceBlendNode[tgtNode] : SR_UINT16_MAX;
+            if (blendNode < srcRefCSRot.size()) {
+                if (auto&& pBlendBone = context.pSourceSkeleton->GetBone(srcScene.GetNodeByIndex(blendNode).name)) {
+                    const SR_MATH_NS::Quaternion blendRefWorld = (sourceSkeletonWorldRot * srcRefCSRot[blendNode]).NormalizeSafe();
+                    const SR_MATH_NS::Quaternion blendWorld = pBlendBone->GetGameObject()->GetTransform()->GetGlobalRotation().NormalizeSafe();
+                    const SR_MATH_NS::Quaternion blendDeltaWorld = (blendWorld * blendRefWorld.Inverse()).NormalizeSafe();
+                    deltaWorld = SR_MATH_NS::Quaternion::Slerp(deltaWorld, blendDeltaWorld, mapping.targetToSourceBlendWeights[tgtNode]).NormalizeSafe();
+                }
+            }
+
             const SR_MATH_NS::Quaternion desiredWorld = (deltaWorld * tgtAlignedRefWorld).NormalizeSafe();
 
             const SR_MATH_NS::Quaternion targetParentWorld = pTargetBone->GetGameObject()->GetParentTransform()->GetGlobalRotation().NormalizeSafe();
@@ -771,7 +865,10 @@ namespace SR_ANIMATIONS_NS {
         state.pose.SetBonesCount(0);
         state.boneChannels.clear();
         state.mapping.targetToSourceNode.clear();
+        state.mapping.targetToSourceBlendNode.clear();
+        state.mapping.targetToSourceBlendWeights.clear();
         state.mapping.targetAlignments.clear();
+        state.mapping.targetAlignmentErrors.clear();
         state.mapping.pSourceScene = nullptr;
         state.mapping.pTargetScene = nullptr;
     }

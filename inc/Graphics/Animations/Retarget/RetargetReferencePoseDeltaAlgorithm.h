@@ -28,8 +28,14 @@ namespace SR_ANIMATIONS_NS {
             SR_UTILS_NS::Vector<SR_MATH_NS::Quaternion> targetReferenceRotations;
             /// мировой поворот, совмещающий направления кости цели в rest с направлениями соответствующей кости источника в rest
             SR_UTILS_NS::Vector<SR_MATH_NS::Quaternion> targetAlignments;
+            /// максимальный угол между направлениями кости цели после выравнивания и направлениями источника в rest, в градусах
+            SR_UTILS_NS::Vector<float_t> targetAlignmentErrors;
             /// индекс узла источника для каждого узла цели, SR_UINT16_MAX - узел не ретаргетится
             SR_UTILS_NS::Vector<uint16_t> targetToSourceNode;
+            /// соседний по цепочке узел источника, к повороту которого интерполируется поворот узла из targetToSourceNode,
+            /// когда в цепочках разное число костей; SR_UINT16_MAX - без интерполяции
+            SR_UTILS_NS::Vector<uint16_t> targetToSourceBlendNode;
+            SR_UTILS_NS::Vector<float_t> targetToSourceBlendWeights;
             const SR_HTYPES_NS::MeshSceneStructure* pSourceScene = nullptr;
             const SR_HTYPES_NS::MeshSceneStructure* pTargetScene = nullptr;
             /// узел цели, которому переносится трансляция (корень бёдер)
@@ -113,6 +119,11 @@ namespace SR_ANIMATIONS_NS {
         float_t m_bakeFPS = 60.f;
         /// @property @group(Animation) @drag(0.01f)
         float_t m_animationTolerance = 1.0f;
+
+        /// @property @group(Quality) @tooltip(Предупреждать, если направления кости в rest после выравнивания расходятся с источником больше этого угла: обычно ошибка сопоставления костей)
+        float_t m_alignmentWarningAngle = 45.f;
+        /// @property @group(Quality) @tooltip(Предупреждать, если IK-коррекция меняет локальный поворот кости больше этого угла)
+        float_t m_correctionWarningAngle = 30.f;
 
         /// @property @group(Offsets)
         float_t m_scaleFactor = 1.f;
