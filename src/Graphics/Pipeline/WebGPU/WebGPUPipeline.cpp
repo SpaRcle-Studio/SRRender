@@ -1337,7 +1337,7 @@ namespace SR_GRAPH_NS {
         m_internalData->hasClearDepth = true;
     }
 
-    void WebGPUPipeline::ClearBuffers(const ClearColors& clearColors, std::optional<float_t> depth) {
+    void WebGPUPipeline::ClearBuffers(const ClearColors& clearColors, SR_UTILS_NS::Optional<float_t> depth) {
         Super::ClearBuffers(clearColors, depth);
         m_internalData->clearColors.clear();
         m_internalData->hasClearColor = !clearColors.empty();

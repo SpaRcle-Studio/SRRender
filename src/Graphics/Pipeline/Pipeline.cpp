@@ -196,7 +196,7 @@ namespace SR_GRAPH_NS {
         ++m_state.operations;
     }
 
-    void Pipeline::ClearBuffers(const ClearColors& clearColors, std::optional<float_t> depth) {
+    void Pipeline::ClearBuffers(const ClearColors& clearColors, SR_UTILS_NS::Optional<float_t> depth) {
         ++m_state.operations;
     }
 

@@ -240,7 +240,7 @@ namespace SR_GRAPH_NS {
         /// то в colorCount нужно задать их количество
         virtual void ClearBuffers();
         virtual void ClearBuffers(float_t r, float_t g, float_t b, float_t a, float_t depth, uint8_t colorCount);
-        virtual void ClearBuffers(const ClearColors& clearColors, std::optional<float_t> depth);
+        virtual void ClearBuffers(const ClearColors& clearColors, SR_UTILS_NS::Optional<float_t> depth);
 
         virtual void ClearDepthBuffer(float_t depth);
         virtual void ClearColorBuffer(const ClearColors& clearColors);

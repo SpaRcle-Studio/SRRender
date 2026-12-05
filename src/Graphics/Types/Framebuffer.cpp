@@ -215,7 +215,7 @@ namespace SR_GTYPES_NS {
         m_size = size;
     }
 
-    bool Framebuffer::ClearBuffers(const ClearColors& clearColors, std::optional<float_t> depth) {
+    bool Framebuffer::ClearBuffers(const ClearColors& clearColors, SR_UTILS_NS::Optional<float_t> depth) {
         if (IsDepthEnabled() && !depth.has_value()) {
             SR_ERROR("Framebuffer::ClearBuffers() : depth is not set!");
             depth = 1.0f;

@@ -2385,7 +2385,7 @@ namespace SR_GRAPH_NS {
         m_internalData->renderPassBI.pClearValues    = m_internalData->clearValues.data();
     }
 
-    void VulkanPipeline::ClearBuffers(const ClearColors& clearColors, std::optional<float_t> depth) {
+    void VulkanPipeline::ClearBuffers(const ClearColors& clearColors, SR_UTILS_NS::Optional<float_t> depth) {
         Super::ClearBuffers(clearColors, depth);
 
         const uint8_t sampleCount = GetFrameBufferSampleCount();

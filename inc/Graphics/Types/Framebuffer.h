@@ -48,7 +48,7 @@ namespace SR_GTYPES_NS {
         bool Bind();
 
         bool ClearBuffers();
-        bool ClearBuffers(const ClearColors& clearColors, std::optional<float_t> depth);
+        bool ClearBuffers(const ClearColors& clearColors, SR_UTILS_NS::Optional<float_t> depth);
         bool ClearBuffers(const SR_MATH_NS::FColor& clearColor, float_t depth);
 
         void SetViewportScissor();

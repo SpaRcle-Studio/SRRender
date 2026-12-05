@@ -35,7 +35,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD bool IsFrameBufferRendered() const noexcept { return m_isFrameBufferRendered; }
         SR_NODISCARD const ClearColors& GetClearColors() const noexcept { return m_clearColors; }
         SR_NODISCARD ClearColors& GetClearColors() noexcept { return m_clearColors; }
-        SR_NODISCARD std::optional<float_t> GetClearDepth() const noexcept { return m_depth; }
+        SR_NODISCARD const SR_UTILS_NS::Optional<float_t>& GetClearDepth() const noexcept { return m_depth; }
         SR_NODISCARD uint8_t GetLayersCount() const noexcept;
         SR_NODISCARD SR_UTILS_NS::StringAtom GetFrameBufferName() const noexcept { return m_frameBufferName; }
 
