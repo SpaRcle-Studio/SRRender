@@ -25,7 +25,6 @@ option(SR_RENDER_USE_NATIVE_WEBGPU "" OFF)
 option(SR_RENDER_USE_EELY "" OFF)
 option(SR_RENDER_USE_LIBSPNG "" OFF)
 
-option(SR_RENDER_USE_YOGA "" OFF)
 option(SR_RENDER_USE_MSDFGEN "" ON)
 option(SR_RENDER_USE_HARFBUZZ "Enable OpenType GPOS kerning" ON)
 
@@ -238,13 +237,6 @@ endif()
 if (SR_COMMON_USE_NATIVE_WAYLAND_SUPPORTED)
     target_include_directories(Graphics PUBLIC ${SR_WAYLAND_GEN_DIR})
     target_link_libraries(Graphics PUBLIC wayland-client wayland-cursor xkbcommon)
-endif()
-
-if (SR_RENDER_USE_YOGA)
-    add_subdirectory(libs/yoga)
-    target_link_libraries(Graphics PUBLIC yogacore)
-    target_include_directories(Graphics PUBLIC libs/yoga)
-    target_compile_definitions(Graphics PUBLIC SR_RENDER_USE_YOGA)
 endif()
 
 if (SR_RENDER_GLFW)
