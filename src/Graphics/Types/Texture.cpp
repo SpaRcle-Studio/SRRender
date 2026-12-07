@@ -195,11 +195,11 @@ namespace SR_GTYPES_NS {
     }
 
     bool Texture::Calculate() {
-        SR_TRACY_ZONE;
-
-        if (!m_isDirty) {
+        if (!m_isDirty) SR_LIKELY_ATTRIBUTE {
             return true;
         }
+
+        SR_TRACY_ZONE;
 
         SR_TRACY_ZONE_TEXT(GetResourceId());
 

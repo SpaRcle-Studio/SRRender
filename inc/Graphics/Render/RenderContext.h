@@ -78,7 +78,7 @@ namespace SR_GRAPH_NS {
 
         void ReloadGraphicsSettings(bool reload = true);
 
-        void SetDirty();
+        void SetDirty(const char* pCaller = __builtin_FUNCTION());
 
         void OnResize(const SR_MATH_NS::UVector2& size);
         void OnMultiSampleChanged();

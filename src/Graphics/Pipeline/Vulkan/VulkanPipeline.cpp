@@ -109,6 +109,9 @@ namespace SR_GRAPH_NS {
         bool isVBOsDirty = true;
 
         VkDescriptorSet currentDescriptorSet = VK_NULL_HANDLE;
+        /// Набор, привязанный к графической точке currentCmd. Сбрасывается при смене шейдера и начале записи буфера
+        VkDescriptorSet boundGraphicsDescriptorSet = VK_NULL_HANDLE;
+        VkCommandBuffer boundGraphicsDescriptorCmd = VK_NULL_HANDLE;
 
         VkCommandBuffer currentCmd  = VK_NULL_HANDLE;
         VkPipelineLayout currentLayout = VK_NULL_HANDLE;
@@ -675,6 +678,7 @@ namespace SR_GRAPH_NS {
         Pipeline::UseShader(shaderProgram);
 
         m_internalData->currentDescriptorSet = VK_NULL_HANDLE;
+        m_internalData->boundGraphicsDescriptorSet = VK_NULL_HANDLE;
 
         m_currentVkShader = m_memory->GetShaderProgram(shaderProgram);
         m_internalData->currentLayout = m_currentVkShader->GetPipelineLayout();
@@ -2116,6 +2120,7 @@ namespace SR_GRAPH_NS {
         const auto frameIndex = GetCurrentImageIndex();
 
         m_internalData->isVBOsDirty = true;
+        m_internalData->boundGraphicsDescriptorSet = VK_NULL_HANDLE;
 
         if (!m_isComputeState) {
             if (m_state.cmdBufferId == SR_ID_INVALID) {
@@ -2712,9 +2717,8 @@ namespace SR_GRAPH_NS {
         }
     }
 
-    void VulkanPipeline::SetDirty(bool dirty) {
-        SR_TRACY_ZONE;
-        Super::SetDirty(dirty);
+    void VulkanPipeline::SetDirty(bool dirty, const char* pCaller) {
+        Super::SetDirty(dirty, pCaller);
     }
 
     void VulkanPipeline::PushConstants(void* pData, uint64_t size) {
@@ -2824,8 +2828,6 @@ namespace SR_GRAPH_NS {
     }
 
     bool VulkanPipeline::BindDescriptorSet(uint32_t descriptorSet) {
-        SR_TRACY_ZONE;
-
         if (!Super::BindDescriptorSet(descriptorSet)) {
             return false;
         }
@@ -2951,13 +2953,9 @@ namespace SR_GRAPH_NS {
     }
 
     void VulkanPipeline::Draw(uint32_t count) {
-        SR_TRACY_ZONE;
-
         Super::Draw(count);
 
-        if (m_internalData->currentDescriptorSet) {
-            vkCmdBindDescriptorSets(m_internalData->currentCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_internalData->currentLayout, 0, 1, &m_internalData->currentDescriptorSet, 0, nullptr);
-        }
+        FlushGraphicsDescriptorSet();
 
         const VkRect2D scissor = m_scissorsStack.empty() ? m_internalData->scissor : Details::ToVkRect2D(m_scissorsStack.back());
         if (!Details::CompareVkRect2D(m_internalData->activeScissor, scissor)) {
@@ -2986,8 +2984,6 @@ namespace SR_GRAPH_NS {
     }
 
     void VulkanPipeline::DrawIndices(uint32_t count) {
-        SR_TRACY_ZONE;
-
         Super::DrawIndices(count);
 
     #ifdef SR_RENDER_VALIDATION
@@ -3005,9 +3001,7 @@ namespace SR_GRAPH_NS {
         }
     #endif
 
-        if (m_internalData->currentDescriptorSet) {
-            vkCmdBindDescriptorSets(m_internalData->currentCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_internalData->currentLayout, 0, 1, &m_internalData->currentDescriptorSet, 0, nullptr);
-        }
+        FlushGraphicsDescriptorSet();
 
         const VkRect2D scissor = m_scissorsStack.empty() ? m_internalData->scissor : Details::ToVkRect2D(m_scissorsStack.back());
         if (!Details::CompareVkRect2D(m_internalData->activeScissor, scissor)) {
@@ -3871,21 +3865,34 @@ namespace SR_GRAPH_NS {
         if (!m_internalData->isVBOsDirty) {
             return;
         }
-        SR_TRACY_ZONE;
-        static std::vector<VkBuffer> buffers;
-        buffers.clear();
-        buffers.reserve(m_internalData->VBOs.size());
+        std::array<VkBuffer, SR_MAX_VERTEX_INPUT_BINDINGS> buffers = { };
+        uint32_t buffersCount = 0;
         for (auto&& vboBind : m_internalData->VBOs) {
             if (!vboBind.pBuffer) {
                 continue;
             }
-            buffers.emplace_back(vboBind.pBuffer);
+            buffers[buffersCount++] = vboBind.pBuffer;
         }
-        if (!buffers.empty()) {
+        if (buffersCount > 0) {
             static VkDeviceSize offsets[SR_MAX_VERTEX_INPUT_BINDINGS] = { 0 };
-            vkCmdBindVertexBuffers(m_internalData->currentCmd, 0, buffers.size(), buffers.data(), offsets);
+            vkCmdBindVertexBuffers(m_internalData->currentCmd, 0, buffersCount, buffers.data(), offsets);
         }
         m_internalData->isVBOsDirty = false;
+    }
+
+    void VulkanPipeline::FlushGraphicsDescriptorSet() {
+        auto&& data = *m_internalData;
+        if (!data.currentDescriptorSet) {
+            return;
+        }
+
+        if (data.boundGraphicsDescriptorSet == data.currentDescriptorSet && data.boundGraphicsDescriptorCmd == data.currentCmd) {
+            return;
+        }
+
+        vkCmdBindDescriptorSets(data.currentCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, data.currentLayout, 0, 1, &data.currentDescriptorSet, 0, nullptr);
+        data.boundGraphicsDescriptorSet = data.currentDescriptorSet;
+        data.boundGraphicsDescriptorCmd = data.currentCmd;
     }
 
     void VulkanPipeline::InitGLSLCompiler() {

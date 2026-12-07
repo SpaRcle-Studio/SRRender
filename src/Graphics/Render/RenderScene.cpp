@@ -140,9 +140,9 @@ namespace SR_GRAPH_NS {
         PostUpdate();
     }
 
-    void RenderScene::SetDirty() {
+    void RenderScene::SetDirty(const char* pCaller) {
         m_dirtyFrames.set();
-        GetPipeline()->SetDirty(true);
+        GetPipeline()->SetDirty(true, pCaller);
     }
 
     bool RenderScene::IsDirty() const noexcept {

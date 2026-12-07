@@ -66,8 +66,6 @@ namespace SR_GRAPH_NS {
     }
 
     DescriptorManager::BindResult DescriptorManager::Bind(DescriptorManager::VirtualDescriptorSet virtualDescriptorSet) {
-        SR_TRACY_ZONE;
-
         if (virtualDescriptorSet == SR_ID_INVALID) SR_UNLIKELY_ATTRIBUTE {
             SRHalt("DescriptorManager::Bind() : descriptor set is invalid!");
             return BindResult::Failed;

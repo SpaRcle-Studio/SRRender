@@ -80,11 +80,11 @@ namespace SR_GTYPES_NS {
     }
 
     bool ProceduralMesh::Calculate() {
-        SR_TRACY_ZONE;
-
         if (IsCalculated()) {
             return true;
         }
+
+        SR_TRACY_ZONE;
 
         if (!m_vertices || !IsCalculatable() || m_indices.empty()) {
             FreeVideoMemory();

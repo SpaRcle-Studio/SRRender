@@ -73,7 +73,7 @@ namespace SR_GRAPH_NS {
         void OnResize(const SR_MATH_NS::UVector2& size);
 
         /// Можно вызывать не синхронно
-        void SetDirty();
+        void SetDirty(const char* pCaller = __builtin_FUNCTION());
 
         void SetDirtyCameras();
 

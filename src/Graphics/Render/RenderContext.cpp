@@ -448,11 +448,11 @@ namespace SR_GRAPH_NS {
         return m_defaultTextMeshMaterial;
     }
 
-    void RenderContext::SetDirty() {
+    void RenderContext::SetDirty(const char* pCaller) {
         for (auto&& [pScene, pRenderScene] : m_scenes) {
-            pRenderScene->SetDirty();
+            pRenderScene->SetDirty(pCaller);
         }
-        m_pipeline->SetDirty(true);
+        m_pipeline->SetDirty(true, pCaller);
     }
 
     RenderContext::TexturePtr RenderContext::GetDefaultTexture() const {

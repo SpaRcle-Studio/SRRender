@@ -400,9 +400,19 @@ namespace SR_GRAPH_NS {
         }
     }
 
-    void Pipeline::SetDirty(bool dirty) {
+    void Pipeline::SetDirty(bool dirty, const char* pCaller) {
         ++m_state.operations;
         m_dirty = dirty;
+
+    #ifdef SR_TRACY_ENABLE
+        if (dirty && pCaller) {
+            static SR_THREAD_LOCAL SR_UTILS_NS::String zoneName;
+            zoneName.clear();
+            zoneName += "SetDirty <- ";
+            zoneName += pCaller;
+            SR_TRACY_ZONE_S(zoneName.c_str());
+        }
+    #endif
     }
 
     bool Pipeline::PreInit(const PipelinePreInitInfo& info) {

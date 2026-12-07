@@ -117,7 +117,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD bool IsVSyncEnabled() const override;
 
         void SetOverlayEnabled(OverlayType overlayType, bool enabled) override;
-        void SetDirty(bool dirty) override;
+        void SetDirty(bool dirty, const char* pCaller = __builtin_FUNCTION()) override;
 
         void OnResize(const SR_MATH_NS::UVector2& size) override;
 
@@ -201,6 +201,7 @@ namespace SR_GRAPH_NS {
         void InitGLSLCompiler();
         bool InitEvoVulkanHooks();
         void FlushVBOBuffers();
+        void FlushGraphicsDescriptorSet();
 
         void CleanupCompletedRequests();
         void DestroyAsyncComputes();

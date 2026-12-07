@@ -100,8 +100,6 @@ namespace SR_GRAPH_NS {
     }
 
     void IColorBufferPass::SetMeshIndex(SR_GTYPES_NS::IRenderComponent* pMesh) {
-        SR_TRACY_ZONE;
-
         uint64_t colorIndex = m_colorId / m_multiplier;
 
         if (colorIndex - 1 >= m_table.size()) {

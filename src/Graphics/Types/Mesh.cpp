@@ -147,8 +147,6 @@ namespace SR_GTYPES_NS {
     }
 
     bool Mesh::Bind() {
-        SR_TRACY_ZONE;
-
         if (auto&& VBO = GetVBO(); VBO && VBO.value() != SR_ID_INVALID) SR_LIKELY_ATTRIBUTE {
             GetPipeline()->BindVBO(VBO.value(), 0, VertexInputRate::Vertex);
         }
@@ -167,8 +165,6 @@ namespace SR_GTYPES_NS {
     }
 
     void Mesh::Draw() {
-        SR_TRACY_ZONE;
-
         if (!Calculate() || m_hasErrors) SR_UNLIKELY_ATTRIBUTE {
             return;
         }
