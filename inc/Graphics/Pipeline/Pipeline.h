@@ -411,6 +411,8 @@ namespace SR_GRAPH_NS {
             uint64_t readback = SR_ID_INVALID;
             bool submitted = false;
         };
+        /// Запросы создаются и читаются из потока движка, а отправляются из потока рендера (ProcessFrameCaptures)
+        mutable std::mutex m_frameCapturesMutex;
         SR_UTILS_NS::Map<uint64_t, FrameCaptureRequest> m_frameCaptures;
         uint64_t m_nextFrameCapture = 0;
         DescriptorManager* m_descriptorManager = nullptr;

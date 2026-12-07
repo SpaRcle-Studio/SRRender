@@ -359,7 +359,7 @@ namespace SR_GRAPH_NS {
         Resize(m_size.x, m_size.y);
         ///Centralize(); - Централизируем по надобности в Engine::CreateMainWindow().
 
-        ShowWindow(m_hWnd, SW_SHOW);
+        ShowWindow(m_hWnd, SR_UTILS_NS::Input::Instance().IsSystemInputEnabled() ? SW_SHOW : SW_SHOWNA);
     }
 
     void Win32Window::Centralize() {
@@ -393,7 +393,8 @@ namespace SR_GRAPH_NS {
         
         AdjustWindowRectEx(&newRect, m_dwStyle, FALSE, m_dwExStyle);
 
-        if (!SetWindowPos(m_hWnd, NULL, newRect.left, newRect.top, newRect.right, newRect.bottom, SWP_NOMOVE)) {
+        const UINT flags = SR_UTILS_NS::Input::Instance().IsSystemInputEnabled() ? SWP_NOMOVE : (SWP_NOMOVE | SWP_NOACTIVATE);
+        if (!SetWindowPos(m_hWnd, NULL, newRect.left, newRect.top, newRect.right, newRect.bottom, flags)) {
             SRAssert(false);
         }
 
@@ -507,9 +508,15 @@ namespace SR_GRAPH_NS {
 
         SetWindowLongPtr(m_hWnd, GWLP_USERDATA, (LONG_PTR)this);
 
-        ShowWindow(m_hWnd, SW_SHOW);
-        SetForegroundWindow(m_hWnd);
-        SetFocus(m_hWnd);
+        /// Без системного ввода окно не забирает фокус
+        if (SR_UTILS_NS::Input::Instance().IsSystemInputEnabled()) {
+            ShowWindow(m_hWnd, SW_SHOW);
+            SetForegroundWindow(m_hWnd);
+            SetFocus(m_hWnd);
+        }
+        else {
+            ShowWindow(m_hWnd, SW_SHOWNOACTIVATE);
+        }
 
         Resize(m_size.x, m_size.y);
 

@@ -17,16 +17,14 @@
 #include <Codegen/FrameCapture.generated.hpp>
 
 namespace SR_GTYPES_NS {
+    static constexpr uint32_t FRAME_CAPTURE_MAX_SIZE = 8192;
+
     FrameCapture::~FrameCapture() {
         Cancel();
     }
 
     void FrameCapture::Cancel() {
-        if (m_pPipeline && m_request != SR_ID_INVALID) {
-            m_pPipeline->ReleaseFrameCapture(m_request);
-        }
-        m_request = SR_ID_INVALID;
-        m_pPipeline = nullptr;
+        ReleaseTarget(m_target);
     }
 
     bool FrameCapture::Request() {
@@ -34,73 +32,119 @@ namespace SR_GTYPES_NS {
         Cancel();
         auto&& pScene = TryGetScene();
         auto&& pRender = pScene ? dynamic_cast<SR_GRAPH_NS::RenderScene*>(pScene->GetModule("Render")) : nullptr;
-        auto pCamera = pRender ? pRender->GetMainCamera() : nullptr;
-        auto pContext = pRender ? pRender->GetContext() : nullptr;
-        if (!pCamera || !pContext) {
-            return false;
+        return pRender && RequestTarget(pRender, m_target).empty();
+    }
+
+    bool FrameCapture::IsReady() const {
+        return IsTargetReady(m_target);
+    }
+
+    SR_UTILS_NS::String FrameCapture::FetchPng(uint32_t width, uint32_t height) {
+        SR_TRACY_ZONE;
+        if (!IsReady() || width == 0 || height == 0 || width > FRAME_CAPTURE_MAX_SIZE || height > FRAME_CAPTURE_MAX_SIZE) {
+            return {};
         }
-        m_pPipeline = pRender->GetPipeline();
+
+        SR_UTILS_NS::Vector<SR_MATH_NS::FColor> pixels;
+        if (!ReadTarget(m_target, pixels)) {
+            Cancel();
+            return {};
+        }
+
+        auto result = EncodePng(pixels, m_target.width, m_target.height, width, height);
+        Cancel();
+        return result;
+    }
+
+    SR_UTILS_NS::String FrameCapture::RequestTarget(SR_GRAPH_NS::RenderScene* pRenderScene, FrameCaptureTarget& target) {
+        SR_TRACY_ZONE;
+        ReleaseTarget(target);
+
+        auto pCamera = pRenderScene ? pRenderScene->GetMainCamera() : nullptr;
+        auto pContext = pRenderScene ? pRenderScene->GetContext() : nullptr;
+        if (!pCamera || !pContext) {
+            return "no main camera to capture";
+        }
+
         SR_HTYPES_NS::Ref<Framebuffer> pFramebuffer;
         if (pCamera->IsEditorCamera()) {
             pFramebuffer = pContext->FindFramebuffer(pContext->GetSettings().editorSceneImageName, pCamera.Get());
             if (!pFramebuffer || pFramebuffer->IsFramebufferDead()) {
-                Cancel();
-                return false;
+                return "the editor scene view has no framebuffer";
             }
-            m_width = pFramebuffer->GetWidth();
-            m_height = pFramebuffer->GetHeight();
+            target.width = pFramebuffer->GetWidth();
+            target.height = pFramebuffer->GetHeight();
         }
         else {
             auto pWindow = pContext->GetWindow();
             auto&& pWindowImpl = pWindow ? pWindow->GetBaseWindow() : nullptr;
             if (!pWindowImpl) {
-                Cancel();
-                return false;
+                return "no window to capture";
             }
-            m_width = pWindowImpl->GetSurfaceWidth();
-            m_height = pWindowImpl->GetSurfaceHeight();
+            target.width = pWindowImpl->GetSurfaceWidth();
+            target.height = pWindowImpl->GetSurfaceHeight();
         }
-        if (m_width == 0 || m_height == 0 || m_width > 8192 || m_height > 8192) {
-            Cancel();
+
+        if (target.width == 0 || target.height == 0 || target.width > FRAME_CAPTURE_MAX_SIZE || target.height > FRAME_CAPTURE_MAX_SIZE) {
+            return "invalid capture size {}x{} (minimized window?)"_format(target.width, target.height);
+        }
+
+        target.pPipeline = pRenderScene->GetPipeline();
+        target.request = target.pPipeline ? target.pPipeline->RequestFrameCapture(pFramebuffer, target.width, target.height) : SR_ID_INVALID;
+        if (target.request == SR_ID_INVALID) {
+            target.pPipeline = nullptr;
+            return "the render pipeline refused the capture";
+        }
+
+        return {};
+    }
+
+    bool FrameCapture::IsTargetReady(const FrameCaptureTarget& target) {
+        return target.pPipeline && target.request != SR_ID_INVALID && target.pPipeline->IsFrameCaptureReady(target.request);
+    }
+
+    bool FrameCapture::ReadTarget(const FrameCaptureTarget& target, SR_UTILS_NS::Vector<SR_MATH_NS::FColor>& pixels) {
+        SR_TRACY_ZONE;
+        if (!IsTargetReady(target)) {
             return false;
         }
-        m_request = m_pPipeline->RequestFrameCapture(pFramebuffer, m_width, m_height);
-        return m_request != SR_ID_INVALID;
+        pixels.resize(static_cast<uint64_t>(target.width) * target.height);
+        return target.pPipeline->GetFrameCaptureResult(target.request, pixels.data());
     }
 
-    bool FrameCapture::IsReady() const {
-        return m_pPipeline && m_request != SR_ID_INVALID && m_pPipeline->IsFrameCaptureReady(m_request);
+    void FrameCapture::ReleaseTarget(FrameCaptureTarget& target) {
+        if (target.pPipeline && target.request != SR_ID_INVALID) {
+            target.pPipeline->ReleaseFrameCapture(target.request);
+        }
+        target.request = SR_ID_INVALID;
+        target.pPipeline = nullptr;
     }
 
-    SR_UTILS_NS::String FrameCapture::FetchPng(uint32_t width, uint32_t height) {
+    SR_UTILS_NS::String FrameCapture::EncodePng(const SR_UTILS_NS::Vector<SR_MATH_NS::FColor>& pixels,
+        uint32_t sourceWidth, uint32_t sourceHeight, uint32_t width, uint32_t height)
+    {
         SR_TRACY_ZONE;
-        if (!IsReady() || width == 0 || height == 0 || width > 8192 || height > 8192) {
+        if (width == 0 || height == 0 || pixels.size() < static_cast<uint64_t>(sourceWidth) * sourceHeight) {
             return {};
         }
-        SR_UTILS_NS::Vector<SR_MATH_NS::FColor> pixels(m_width * m_height);
-        if (!m_pPipeline->GetFrameCaptureResult(m_request, pixels.data())) {
-            Cancel();
-            return {};
-        }
-        SR_UTILS_NS::Vector<uint8_t> rgb(width * height * 3);
+
+        SR_UTILS_NS::Vector<uint8_t> rgb(static_cast<uint64_t>(width) * height * 3);
         // Center-crop to the requested aspect ratio, excluding letterbox bars.
-        const uint32_t cropWidth = SR_MIN(m_width, static_cast<uint32_t>(static_cast<uint64_t>(m_height) * width / height));
-        const uint32_t cropHeight = SR_MIN(m_height, static_cast<uint32_t>(static_cast<uint64_t>(m_width) * height / width));
+        const uint32_t cropWidth = SR_MIN(sourceWidth, static_cast<uint32_t>(static_cast<uint64_t>(sourceHeight) * width / height));
+        const uint32_t cropHeight = SR_MIN(sourceHeight, static_cast<uint32_t>(static_cast<uint64_t>(sourceWidth) * height / width));
         const auto channelByte = [](float_t value) -> uint8_t {
             return std::isfinite(value) ? static_cast<uint8_t>(SR_CLAMP(value, 0.f, 1.f) * 255.f) : 0;
         };
         for (uint32_t y = 0; y < height; ++y) {
             for (uint32_t x = 0; x < width; ++x) {
-                const uint32_t sourceX = (m_width - cropWidth) / 2 + static_cast<uint64_t>(x) * cropWidth / width;
-                const uint32_t sourceY = (m_height - cropHeight) / 2 + static_cast<uint64_t>(y) * cropHeight / height;
-                const auto& color = pixels[sourceY * m_width + sourceX];
-                rgb[(y * width + x) * 3] = channelByte(color.r);
-                rgb[(y * width + x) * 3 + 1] = channelByte(color.g);
-                rgb[(y * width + x) * 3 + 2] = channelByte(color.b);
+                const uint32_t sourceX = (sourceWidth - cropWidth) / 2 + static_cast<uint64_t>(x) * cropWidth / width;
+                const uint32_t sourceY = (sourceHeight - cropHeight) / 2 + static_cast<uint64_t>(y) * cropHeight / height;
+                auto&& color = pixels[static_cast<uint64_t>(sourceY) * sourceWidth + sourceX];
+                rgb[(static_cast<uint64_t>(y) * width + x) * 3] = channelByte(color.r);
+                rgb[(static_cast<uint64_t>(y) * width + x) * 3 + 1] = channelByte(color.g);
+                rgb[(static_cast<uint64_t>(y) * width + x) * 3 + 2] = channelByte(color.b);
             }
         }
-        auto result = SR_GRAPH_NS::TextureLoader::EncodeRgbPng(rgb.data(), width, height);
-        Cancel();
-        return result;
+        return SR_GRAPH_NS::TextureLoader::EncodeRgbPng(rgb.data(), width, height);
     }
 }

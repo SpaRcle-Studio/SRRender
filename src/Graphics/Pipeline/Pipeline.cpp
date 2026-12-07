@@ -61,6 +61,7 @@ namespace SR_GRAPH_NS {
         if (!width || !height) {
             return SR_ID_INVALID;
         }
+        std::lock_guard lock(m_frameCapturesMutex);
         const uint64_t id = m_nextFrameCapture++;
         auto& request = m_frameCaptures[id];
         request.pFramebuffer = pFramebuffer;
@@ -70,6 +71,7 @@ namespace SR_GRAPH_NS {
     }
 
     void Pipeline::ProcessFrameCaptures() {
+        std::lock_guard lock(m_frameCapturesMutex);
         for (auto& [id, request] : m_frameCaptures) {
             if (!request.submitted) {
                 request.submitted = true;
@@ -90,18 +92,21 @@ namespace SR_GRAPH_NS {
     }
 
     bool Pipeline::IsFrameCaptureReady(uint64_t id) const {
+        std::lock_guard lock(m_frameCapturesMutex);
         auto it = m_frameCaptures.find(id);
         return it != m_frameCaptures.end() && it->second.submitted &&
             (it->second.readback == SR_ID_INVALID || IsPixelRangeReady(it->second.readback));
     }
 
     bool Pipeline::GetFrameCaptureResult(uint64_t id, SR_MATH_NS::FColor* pixels) {
+        std::lock_guard lock(m_frameCapturesMutex);
         auto it = m_frameCaptures.find(id);
         return it != m_frameCaptures.end() && it->second.readback != SR_ID_INVALID &&
             GetPixelRangeResult(it->second.readback, pixels, it->second.width, it->second.height, true);
     }
 
     void Pipeline::ReleaseFrameCapture(uint64_t id) {
+        std::lock_guard lock(m_frameCapturesMutex);
         auto it = m_frameCaptures.find(id);
         if (it == m_frameCaptures.end()) {
             return;
