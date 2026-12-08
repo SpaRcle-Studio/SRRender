@@ -22,7 +22,7 @@ namespace SR_GRAPH_NS {
     void PointLight::UpdateLightParamsImpl() {
         auto&& pTransform = GetTransform();
 
-        m_localParams.position = pTransform->GetTranslation();
+        m_localParams.position = pTransform->GetGlobalTranslation();
         m_localParams.direction = pTransform->Forward().Normalize();
 
         float_t candelas = SR_MAX(m_intensity, 0.f);
