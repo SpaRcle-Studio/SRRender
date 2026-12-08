@@ -32,7 +32,7 @@ namespace SR_GRAPH_NS {
         /// Размер массивов LOCAL_LIGHT_* (ShaderVariables.cpp, Common/local-lights.srsl)
         static constexpr uint32_t LOCAL_LIGHTS_MAX = 32;
         /// Размер LOCAL_SHADOW_MATRICES: слоев теней локальных источников
-        static constexpr uint32_t LOCAL_SHADOW_LAYERS_MAX = 16;
+        static constexpr uint32_t LOCAL_SHADOW_LAYERS_MAX = 48;
         static constexpr uint32_t LOCAL_SHADOW_LIGHTS_MAX = 8;
 
         /// Источник с тенью: точечный занимает 6 слоев (грани куба), прожектор - 1

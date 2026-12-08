@@ -63,8 +63,8 @@ namespace SR_GRAPH_NS {
         uint32_t localShadowMapResolution = 1024;
         /// @property @tooltip(Max point and spot lights with shadows at the same time, 0 - no local shadows)
         uint8_t localShadowLights = 4;
-        /// @property @tooltip(Shadow map layers for local lights: spot light takes 1, point light 6. Up to 16)
-        uint8_t localShadowLayers = 12;
+        /// @property @tooltip(Shadow map layers for local lights: spot light takes 1, point light 6. Up to 48)
+        uint8_t localShadowLayers = 24;
 
     };
 

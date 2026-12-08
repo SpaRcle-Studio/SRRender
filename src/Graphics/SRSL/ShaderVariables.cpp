@@ -82,7 +82,7 @@ namespace SR_SRSL_NS {
         { "LOCAL_LIGHT_PARAMS",             "vec4[32]"      },
         { "LOCAL_LIGHT_SHADOWS",            "vec4[32]"      },
         /// размер массива - LightSystem::LOCAL_SHADOW_LAYERS_MAX
-        { "LOCAL_SHADOW_MATRICES",          "mat4[16]"      },
+        { "LOCAL_SHADOW_MATRICES",          "mat4[48]"      },
     };
 
     const SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, SR_UTILS_NS::StringAtom>& GetDefaultUniforms() {
