@@ -159,7 +159,16 @@ namespace SR_GTYPES_NS {
         createInfo.arrayLayersCount = m_arrayLayersCount;
         createInfo.features = m_features;
 
-        if (!GetPipeline()->AllocateFrameBuffer(createInfo)) {
+        /// Vulkan создает вложение глубины по аспекту, а не по m_depthEnabled
+        const ImageAspect depthAspect = m_depth.aspect;
+        if (!m_depthEnabled) {
+            m_depth.aspect = ImageAspect::None;
+        }
+
+        const bool isAllocated = GetPipeline()->AllocateFrameBuffer(createInfo);
+        m_depth.aspect = depthAspect;
+
+        if (!isAllocated) {
             SR_ERROR("FrameBuffer::Update() : failed to allocate frame buffer!");
             m_hasErrors = true;
             return false;

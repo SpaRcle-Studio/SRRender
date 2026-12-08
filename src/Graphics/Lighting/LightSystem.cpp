@@ -7,6 +7,9 @@
 #include <Graphics/Lighting/LightSystem.h>
 #include <Graphics/Lighting/ILightComponent.h>
 #include <Graphics/Lighting/DirectionalLight.h>
+#include <Graphics/Lighting/PointLight.h>
+#include <Graphics/Pipeline/Pipeline.h>
+#include <Graphics/Types/Camera.h>
 #include <Graphics/Types/Mesh.h>
 #include <Graphics/Types/Shader.h>
 #include <Graphics/Pipeline/ShaderUtils.h>
@@ -68,6 +71,13 @@ namespace SR_GRAPH_NS {
 
         if (pLightComponent->GetLightType() == LightType::Directional) {
             UpdateDirectionalLights();
+        }
+
+        for (uint32_t i = 0; i < m_localShadowsCount; ++i) {
+            if (m_localShadows[i].pLight == pLightComponent) {
+                ClearLocalShadows();
+                break;
+            }
         }
 
         m_renderScene->SetDirty();
@@ -226,6 +236,328 @@ namespace SR_GRAPH_NS {
 
         m_secondaryDirectionalLightParams.intensity *= directScale;
         m_secondaryDirectionalLightParams.diskIntensity *= 1.f - overcast;
+    }
+
+    void LightSystem::BeginFrame() {
+        m_localLightsUsed = 0;
+        m_isLocalShadowsUpdated = false;
+    }
+
+    void LightSystem::UseLocalLightUniforms(SR_GTYPES_NS::Shader& shader, const SR_GTYPES_NS::Camera* pCamera) {
+        auto&& data = GetLocalLights(pCamera);
+
+        shader.SetInt(SHADER_LOCAL_LIGHT_COUNT, static_cast<int32_t>(data.count));
+        if (data.count == 0) {
+            return;
+        }
+
+        shader.SetValue<false>(SHADER_LOCAL_LIGHT_POSITIONS, data.positions.data());
+        shader.SetValue<false>(SHADER_LOCAL_LIGHT_COLORS, data.colors.data());
+        shader.SetValue<false>(SHADER_LOCAL_LIGHT_DIRECTIONS, data.directions.data());
+        shader.SetValue<false>(SHADER_LOCAL_LIGHT_PARAMS, data.params.data());
+        shader.SetValue<false>(SHADER_LOCAL_LIGHT_SHADOWS, data.shadows.data());
+
+        if (m_localShadowsCount > 0) {
+            UseLocalShadowUniforms(shader);
+        }
+    }
+
+    void LightSystem::UseLocalShadowUniforms(SR_GTYPES_NS::Shader& shader) const {
+        shader.SetValue<false>(SHADER_LOCAL_SHADOW_MATRICES, m_localShadowMatrices.data());
+    }
+
+    const LightSystem::LocalLightsData& LightSystem::GetLocalLights(const SR_GTYPES_NS::Camera* pCamera) {
+        for (uint32_t i = 0; i < m_localLightsUsed; ++i) {
+            if (m_localLights[i].pCamera == pCamera) {
+                return m_localLights[i];
+            }
+        }
+
+        if (m_localLightsUsed == m_localLights.size()) {
+            m_localLights.emplace_back();
+        }
+
+        auto&& data = m_localLights[m_localLightsUsed];
+        ++m_localLightsUsed;
+
+        data.pCamera = pCamera;
+        BuildLocalLights(data);
+
+        return data;
+    }
+
+    void LightSystem::BuildLocalLights(LocalLightsData& data) {
+        data.count = 0;
+
+        auto&& pointLights = m_lights[SR_UTILS_NS::EnumReflector::AsInt(LightType::Point)];
+        auto&& spotLights = m_lights[SR_UTILS_NS::EnumReflector::AsInt(LightType::Spot)];
+        if (pointLights.empty() && spotLights.empty()) {
+            return;
+        }
+
+        SR_TRACY_ZONE;
+
+        CollectLocalLights(data.pCamera, false);
+
+        if (m_localLightCandidates.size() > LOCAL_LIGHTS_MAX) {
+            std::sort(m_localLightCandidates.begin(), m_localLightCandidates.end(), [](const LocalLightCandidate& left, const LocalLightCandidate& right) {
+                return left.importance > right.importance;
+            });
+        }
+
+        const uint32_t count = SR_MIN(static_cast<uint32_t>(m_localLightCandidates.size()), LOCAL_LIGHTS_MAX);
+        for (uint32_t i = 0; i < count; ++i) {
+            auto&& candidate = m_localLightCandidates[i];
+            auto&& params = *candidate.pParams;
+
+            const float_t radius = params.attenuationRadius;
+            const SR_MATH_NS::FColor color = params.color * candidate.fade;
+
+            data.positions[i] = SR_MATH_NS::FVector4(params.position.x, params.position.y, params.position.z, 1.f / (radius * radius));
+            data.colors[i] = SR_MATH_NS::FVector4(color.x, color.y, color.z, params.falloffExponent);
+            data.directions[i] = SR_MATH_NS::FVector4(params.direction.x, params.direction.y, params.direction.z, params.spotScale);
+            data.params[i] = SR_MATH_NS::FVector4(params.spotOffset, params.sourceRadius, params.specularScale, 0.f);
+
+            if (auto&& pShadow = FindLocalShadow(candidate.pParams)) {
+                data.shadows[i] = SR_MATH_NS::FVector4(static_cast<float_t>(pShadow->firstLayer), pShadow->texelScale, params.shadowSlopeBias, params.shadowBias);
+            }
+            else {
+                data.shadows[i] = SR_MATH_NS::FVector4(-1.f, 0.f, 0.f, 0.f);
+            }
+        }
+
+        data.count = count;
+    }
+
+    void LightSystem::CollectLocalLights(const SR_GTYPES_NS::Camera* pCamera, bool castShadowsOnly) {
+        m_localLightCandidates.clear();
+
+        const SR_MATH_NS::FVector3 cameraPosition = pCamera ? pCamera->GetPosition() : SR_MATH_NS::FVector3();
+
+        auto&& addLight = [&](const ILightComponent* pLight) {
+            auto&& params = static_cast<const PointLight*>(pLight)->GetLocalParams();
+            if (params.color.x <= 0.f && params.color.y <= 0.f && params.color.z <= 0.f) {
+                return;
+            }
+
+            if (castShadowsOnly && !params.castShadows) {
+                return;
+            }
+
+            const float_t radius = params.attenuationRadius;
+            const float_t distance = (params.position - cameraPosition).Length();
+
+            float_t fade = 1.f;
+            if (params.maxDrawDistance > 0.f) {
+                if (distance > params.maxDrawDistance) {
+                    return;
+                }
+                if (params.maxDistanceFadeRange > 0.f) {
+                    fade = SR_CLAMP((params.maxDrawDistance - distance) / params.maxDistanceFadeRange, 0.f, 1.f);
+                }
+            }
+
+            if (pCamera) {
+                for (auto&& plane : pCamera->GetFrustum().planes) {
+                    if (plane.Distance(params.position) < -radius) {
+                        return;
+                    }
+                }
+            }
+
+            LocalLightCandidate candidate;
+            candidate.pLight = pLight;
+            candidate.pParams = &params;
+            candidate.fade = fade;
+            candidate.importance = radius / SR_MAX(distance - radius, 0.01f);
+            m_localLightCandidates.emplace_back(candidate);
+        };
+
+        for (ILightComponent* pLight : m_lights[SR_UTILS_NS::EnumReflector::AsInt(LightType::Point)]) {
+            addLight(pLight);
+        }
+
+        for (ILightComponent* pLight : m_lights[SR_UTILS_NS::EnumReflector::AsInt(LightType::Spot)]) {
+            addLight(pLight);
+        }
+    }
+
+    void LightSystem::SetLocalShadowsCapacity(uint32_t lights, uint32_t layers, uint32_t resolution) {
+        m_localShadowLightsCapacity = SR_MIN(lights, LOCAL_SHADOW_LIGHTS_MAX);
+        m_localShadowLayersCapacity = SR_MIN(layers, LOCAL_SHADOW_LAYERS_MAX);
+        m_localShadowResolution = SR_MAX(resolution, 1u);
+        ClearLocalShadows();
+    }
+
+    void LightSystem::ClearLocalShadows() {
+        m_localShadowsCount = 0;
+        ++m_localShadowsRevision;
+    }
+
+    const LightSystem::LocalShadow* LightSystem::FindLocalShadow(const LocalLightParams* pParams) const {
+        for (uint32_t i = 0; i < m_localShadowsCount; ++i) {
+            if (m_localShadows[i].pParams == pParams) {
+                return &m_localShadows[i];
+            }
+        }
+        return nullptr;
+    }
+
+    void LightSystem::UpdateLocalShadows() {
+        if (m_isLocalShadowsUpdated) {
+            return;
+        }
+
+        m_isLocalShadowsUpdated = true;
+
+        if (m_localShadowLightsCapacity == 0 || m_localShadowLayersCapacity == 0) {
+            if (m_localShadowsCount > 0) {
+                ClearLocalShadows();
+            }
+            return;
+        }
+
+        auto&& pointLights = m_lights[SR_UTILS_NS::EnumReflector::AsInt(LightType::Point)];
+        auto&& spotLights = m_lights[SR_UTILS_NS::EnumReflector::AsInt(LightType::Spot)];
+        if (pointLights.empty() && spotLights.empty()) {
+            if (m_localShadowsCount > 0) {
+                ClearLocalShadows();
+            }
+            return;
+        }
+
+        SR_TRACY_ZONE;
+
+        auto&& pCamera = m_renderScene ? m_renderScene->GetMainCamera() : RenderScene::CameraPtr();
+        CollectLocalLights(pCamera.Get(), true);
+
+        /// Гистерезис: смена набора слотов перезаписывает командные буферы
+        for (auto&& candidate : m_localLightCandidates) {
+            if (FindLocalShadow(candidate.pParams)) {
+                candidate.importance *= 2.f;
+            }
+        }
+
+        std::sort(m_localLightCandidates.begin(), m_localLightCandidates.end(), [](const LocalLightCandidate& left, const LocalLightCandidate& right) {
+            return left.importance > right.importance;
+        });
+
+        std::array<LocalShadow, LOCAL_SHADOW_LIGHTS_MAX> selected;
+        uint32_t selectedCount = 0;
+        uint32_t usedLayers = 0;
+
+        for (auto&& candidate : m_localLightCandidates) {
+            if (selectedCount >= m_localShadowLightsCapacity) {
+                break;
+            }
+
+            const uint32_t layersCount = candidate.pLight->GetLightType() == LightType::Point ? 6 : 1;
+            if (usedLayers + layersCount > m_localShadowLayersCapacity) {
+                continue;
+            }
+
+            auto&& shadow = selected[selectedCount];
+            shadow.pLight = candidate.pLight;
+            shadow.pParams = candidate.pParams;
+            shadow.layersCount = layersCount;
+            ++selectedCount;
+            usedLayers += layersCount;
+        }
+
+        std::array<LocalShadow, LOCAL_SHADOW_LIGHTS_MAX> ordered;
+        uint32_t orderedCount = 0;
+        std::array<bool, LOCAL_SHADOW_LIGHTS_MAX> isOrdered = { };
+
+        for (uint32_t i = 0; i < m_localShadowsCount; ++i) {
+            for (uint32_t j = 0; j < selectedCount; ++j) {
+                if (!isOrdered[j] && selected[j].pParams == m_localShadows[i].pParams) {
+                    ordered[orderedCount++] = selected[j];
+                    isOrdered[j] = true;
+                    break;
+                }
+            }
+        }
+
+        for (uint32_t j = 0; j < selectedCount; ++j) {
+            if (!isOrdered[j]) {
+                ordered[orderedCount++] = selected[j];
+            }
+        }
+
+        bool isChanged = orderedCount != m_localShadowsCount;
+        uint32_t firstLayer = 0;
+        for (uint32_t i = 0; i < orderedCount; ++i) {
+            ordered[i].firstLayer = firstLayer;
+            firstLayer += ordered[i].layersCount;
+
+            if (!isChanged) {
+                auto&& previous = m_localShadows[i];
+                isChanged = previous.pParams != ordered[i].pParams || previous.layersCount != ordered[i].layersCount;
+            }
+        }
+
+        for (uint32_t i = 0; i < orderedCount; ++i) {
+            m_localShadows[i] = ordered[i];
+            BuildLocalShadowMatrices(m_localShadows[i]);
+        }
+        m_localShadowsCount = orderedCount;
+
+        if (isChanged) {
+            ++m_localShadowsRevision;
+        }
+    }
+
+    void LightSystem::BuildLocalShadowMatrices(LocalShadow& shadow) {
+        auto&& params = *shadow.pParams;
+
+        const float_t radius = params.attenuationRadius;
+        const float_t resolution = static_cast<float_t>(m_localShadowResolution);
+        const float_t nearPlane = SR_CLAMP(radius * 0.005f, 0.02f, 0.5f);
+
+        auto&& pPipeline = m_renderScene ? m_renderScene->GetPipeline() : RenderScene::PipelinePtr();
+        const bool isReverseDepth = pPipeline && pPipeline->IsReverseDepth();
+
+        auto&& storeMatrix = [&](uint32_t layer, const SR_MATH_NS::Matrix4x4& matrix) {
+            /// Отсечение - по обычной глубине, в шейдеры - с глубиной конвейера
+            m_localShadowMatrices[layer] = isReverseDepth ? SR_MATH_NS::Matrix4x4::ReverseDepth() * matrix : matrix;
+        };
+
+        auto&& makeView = [&](const SR_MATH_NS::FVector3& direction) {
+            const SR_MATH_NS::FVector3 up = SR_MATH_NS::Abs(direction.y) > 0.99f ? SR_MATH_NS::FVector3::UnitZ() : SR_MATH_NS::FVector3::Up();
+            return SR_MATH_NS::Matrix4x4::LookAt(params.position, params.position + direction, up);
+        };
+
+        if (shadow.layersCount == 1) {
+            const float_t cosOuter = SR_CLAMP(-params.spotOffset / SR_MAX(params.spotScale, 1e-4f), -1.f, 1.f);
+            const float_t fov = SR_MIN(2.f * std::acos(cosOuter) + SR_RAD(2.f), SR_RAD(170.f));
+            const SR_MATH_NS::Matrix4x4 matrix = SR_MATH_NS::Matrix4x4::Perspective(fov, 1.f, nearPlane, radius) * makeView(params.direction);
+
+            shadow.texelScale = 2.f * std::tan(fov * 0.5f) / resolution;
+            shadow.frustum = ExtractFrustum(matrix);
+            storeMatrix(shadow.firstLayer, matrix);
+            return;
+        }
+
+        /// Грань выбирает шейдер по наибольшей оси направления от источника, порядок слоев: +X, -X, +Y, -Y, +Z, -Z.
+        /// Угол граней чуть больше 90 градусов, чтобы фильтр PCF у стыка не выходил за карту
+        static const SR_MATH_NS::FVector3 faceDirections[6] = {
+            SR_MATH_NS::FVector3(1.f, 0.f, 0.f), SR_MATH_NS::FVector3(-1.f, 0.f, 0.f),
+            SR_MATH_NS::FVector3(0.f, 1.f, 0.f), SR_MATH_NS::FVector3(0.f, -1.f, 0.f),
+            SR_MATH_NS::FVector3(0.f, 0.f, 1.f), SR_MATH_NS::FVector3(0.f, 0.f, -1.f),
+        };
+
+        const float_t tanHalfFov = 1.f + 6.f / resolution;
+        const SR_MATH_NS::Matrix4x4 projection = SR_MATH_NS::Matrix4x4::Perspective(2.f * std::atan(tanHalfFov), 1.f, nearPlane, radius);
+
+        for (uint32_t face = 0; face < 6; ++face) {
+            storeMatrix(shadow.firstLayer + face, projection * makeView(faceDirections[face]));
+        }
+
+        shadow.texelScale = 2.f * tanHalfFov / resolution;
+        shadow.frustum = ExtractFrustum(
+            SR_MATH_NS::Matrix4x4::Ortho(-radius, radius, radius, -radius, -radius, radius) *
+            SR_MATH_NS::Matrix4x4::LookAt(params.position, params.position + SR_MATH_NS::FVector3::UnitZ(), SR_MATH_NS::FVector3::Up())
+        );
     }
 
     void LightSystem::UseSkyUniforms(SR_GTYPES_NS::Shader& shader) const {

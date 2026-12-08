@@ -172,6 +172,7 @@ namespace SR_GRAPH_NS {
             shader.SetFloat(SHADER_SHADOW_STRENGTH, dirLightParams.shadowStrength);
             shader.SetFloat(SHADER_AMBIENT_INTENSITY, dirLightParams.ambientIntensity);
             GetRenderScene()->GetLightSystem()->UseSkyUniforms(shader);
+            GetRenderScene()->GetLightSystem()->UseLocalLightUniforms(shader, GetCamera());
 
             /// Объемный туман считается только до поверхности сцены: полупрозрачное поверх неё учитывает его само
             if (auto&& pFog = GetRenderScene()->GetVolumetricFog()) {

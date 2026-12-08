@@ -23,6 +23,31 @@ namespace SR_GRAPH_NS {
         Emission, ReflectLight
     )
 
+    SR_ENUM_NS_CLASS_T(LightUnits, uint8_t,
+        Candelas, Lumens
+    )
+
+    /// Освещенность от источника - intensity / d^2 в единицах освещенности направленного света (SUN_INTENSITY)
+    struct LocalLightParams {
+        SR_MATH_NS::FVector3 position;
+        SR_MATH_NS::FVector3 direction;
+        /// rgb - цвет, умноженный на силу света в канделах
+        SR_MATH_NS::FColor color;
+        float_t attenuationRadius = 10.f;
+        /// 0 - обратные квадраты с окном по радиусу
+        float_t falloffExponent = 0.f;
+        /// конус: saturate(cos * spotScale + spotOffset)^2, у точечного scale 0 и offset 1
+        float_t spotScale = 0.f;
+        float_t spotOffset = 1.f;
+        float_t sourceRadius = 0.f;
+        float_t specularScale = 1.f;
+        float_t maxDrawDistance = 0.f;
+        float_t maxDistanceFadeRange = 0.f;
+        float_t shadowBias = 0.5f;
+        float_t shadowSlopeBias = 0.5f;
+        bool castShadows = true;
+    };
+
     struct DirectionalLightParams {
         SR_MATH_NS::FVector3 direction;
         SR_MATH_NS::FColor lightColor;

@@ -95,6 +95,19 @@ namespace SR_GRAPH_NS {
 
     SR_INLINE SR_UTILS_NS::StringAtom SHADER_SHADOW_STRENGTH = "SHADOW_STRENGTH";
 
+    /// Локальные источники (LightSystem::UseLocalLightUniforms, Common/local-lights.srsl), массивы по LightSystem::LOCAL_LIGHTS_MAX:
+    /// позиции - xyz, w 1/R^2; цвета - rgb × сила света, w показатель затухания (0 - обратные квадраты);
+    /// направления - xyz, w spotScale; параметры - spotOffset, радиус источника, множитель блика;
+    /// тени - первый слой localShadowMap (-1 - без тени), размер текселя на единицу расстояния, смещения по нормали и к источнику.
+    /// Матрицы слоев - LOCAL_SHADOW_MATRICES (LightSystem::LOCAL_SHADOW_LAYERS_MAX)
+    SR_INLINE SR_UTILS_NS::StringAtom SHADER_LOCAL_LIGHT_COUNT = "LOCAL_LIGHT_COUNT";
+    SR_INLINE SR_UTILS_NS::StringAtom SHADER_LOCAL_LIGHT_SHADOWS = "LOCAL_LIGHT_SHADOWS";
+    SR_INLINE SR_UTILS_NS::StringAtom SHADER_LOCAL_SHADOW_MATRICES = "LOCAL_SHADOW_MATRICES";
+    SR_INLINE SR_UTILS_NS::StringAtom SHADER_LOCAL_LIGHT_POSITIONS = "LOCAL_LIGHT_POSITIONS";
+    SR_INLINE SR_UTILS_NS::StringAtom SHADER_LOCAL_LIGHT_COLORS = "LOCAL_LIGHT_COLORS";
+    SR_INLINE SR_UTILS_NS::StringAtom SHADER_LOCAL_LIGHT_DIRECTIONS = "LOCAL_LIGHT_DIRECTIONS";
+    SR_INLINE SR_UTILS_NS::StringAtom SHADER_LOCAL_LIGHT_PARAMS = "LOCAL_LIGHT_PARAMS";
+
     /// Форма мира (SR_UTILS_NS::WorldShape::GetShaderParams, Common/world-shape.srsl)
     SR_INLINE SR_UTILS_NS::StringAtom SHADER_WORLD_SHAPE = "WORLD_SHAPE";
     /// Абсолютное начало координат (SR_UTILS_NS::FloatingOrigin), для процедурики в абсолютных координатах
@@ -171,6 +184,10 @@ namespace SR_GRAPH_NS {
     SR_INLINE SR_UTILS_NS::StringAtom SHADER_MACRO_SR_WEBGPU = "SR_WEBGPU";
     SR_INLINE SR_UTILS_NS::StringAtom SHADER_MACRO_SR_DEFINE_CASCADED_SHADOW_MAP_PASS = "SR_DEFINE_CASCADED_SHADOW_MAP_PASS";
     SR_INLINE SR_UTILS_NS::StringAtom SHADER_MACRO_SR_DEFINE_USE_CASCADED_SHADOW_MAP = "SR_DEFINE_USE_CASCADED_SHADOW_MAP";
+    /// Проход теней локальных источников: вместе с SR_DEFINE_CASCADED_SHADOW_MAP_PASS, матрицы - LOCAL_SHADOW_MATRICES
+    SR_INLINE SR_UTILS_NS::StringAtom SHADER_MACRO_SR_DEFINE_LOCAL_SHADOW_MAP_PASS = "SR_DEFINE_LOCAL_SHADOW_MAP_PASS";
+    /// Проход, читающий тени локальных источников (сэмплер localShadowMap)
+    SR_INLINE SR_UTILS_NS::StringAtom SHADER_MACRO_SR_LOCAL_SHADOWS = "SR_LOCAL_SHADOWS";
     SR_INLINE SR_UTILS_NS::StringAtom SHADER_MACRO_SR_DEFINE_HAS_NORMAL = "HAS_NORMAL";
     SR_INLINE SR_UTILS_NS::StringAtom SHADER_MACRO_SR_DEFINE_HAS_SSS = "HAS_SSS";
     SR_INLINE SR_UTILS_NS::StringAtom SHADER_MACRO_SR_DEFINE_HAS_METALIC = "HAS_METALIC";

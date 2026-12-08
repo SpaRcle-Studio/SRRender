@@ -4,6 +4,8 @@
 
 #include <Graphics/Render/RenderTechniquePreset.h>
 #include <Graphics/Pass/CascadedShadowMapPass.h>
+#include <Graphics/Pass/LocalShadowMapPass.h>
+#include <Graphics/Lighting/LightSystem.h>
 #include <Graphics/Pass/ColorBufferPass.h>
 #include <Graphics/Pass/FrameBufferPass.h>
 #include <Graphics/Pass/SwapchainPass.h>
@@ -223,6 +225,53 @@ namespace SR_GRAPH_NS {
 
         pFrameBufferPass->AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pShadowPass));
         SR_UTILS_NS::DynamicPointerCast<GroupPass>(data.pass)->AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pFrameBufferPass));
+
+        if (!IsLocalShadowsEnabled(params)) {
+            return;
+        }
+
+        const uint32_t localShadowLayers = SR_MIN(static_cast<uint32_t>(shadowPreset.localShadowLayers), LightSystem::LOCAL_SHADOW_LAYERS_MAX);
+
+        FrameBufferController::Ptr pLocalShadowMapController = new FrameBufferController();
+        pLocalShadowMapController->SetName(localShadowMapControllerName);
+        pLocalShadowMapController->SetSize(SR_MATH_NS::IVector2(static_cast<int32_t>(shadowPreset.localShadowMapResolution)));
+        pLocalShadowMapController->SetColorFormats({});
+        pLocalShadowMapController->GetFeatures().colorShaderRead = false;
+        pLocalShadowMapController->GetFeatures().depthShaderRead = true;
+        pLocalShadowMapController->SetDepthAspect(ImageAspect::Depth);
+        pLocalShadowMapController->SetSamples(1);
+        pLocalShadowMapController->SetDynamicResizing(false);
+        pLocalShadowMapController->SetLayersCount(1);
+        pLocalShadowMapController->SetArrayLayersCount(localShadowLayers);
+        data.frameBuffers.emplace_back(pLocalShadowMapController);
+
+        FrameBufferPass::Ptr pLocalFrameBufferPass = new LocalShadowFrameBufferPass();
+        pLocalFrameBufferPass->SetCustomName(localShadowMapControllerName);
+        pLocalFrameBufferPass->SetFrameBufferName(localShadowMapControllerName);
+
+        LocalShadowMapPass::Ptr pLocalShadowPass = new LocalShadowMapPass();
+        pLocalShadowPass->SetCustomName(localShadowMapControllerName);
+        pLocalShadowPass->SetCapacity(shadowPreset.localShadowLights, localShadowLayers, shadowPreset.localShadowMapResolution);
+        pLocalShadowPass->SetFrustumCulling(true);
+        pLocalShadowPass->AddShaderDefine(SHADER_MACRO_SR_DEFINE_CASCADED_SHADOW_MAP_PASS);
+        pLocalShadowPass->AddShaderDefine(SHADER_MACRO_SR_DEFINE_LOCAL_SHADOW_MAP_PASS);
+
+        for (const SR_UTILS_NS::StringAtom& layer : pShadowPass->GetAllowedLayers()) {
+            pLocalShadowPass->GetAllowedLayers().insert(layer);
+        }
+
+        pLocalFrameBufferPass->AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pLocalShadowPass));
+        SR_UTILS_NS::DynamicPointerCast<GroupPass>(data.pass)->AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pLocalFrameBufferPass));
+    }
+
+    bool RenderTechniquePresetIntegrationShadows::IsLocalShadowsEnabled(const Params& params) const {
+        const Quality shadowsQuality = params.activeGraphicsSettings.shadowsQuality;
+        if (shadowsQuality == Quality::None || !params.instancing) {
+            return false;
+        }
+
+        const ShadowQualityPreset& shadowPreset = params.pRenderSettings->GetShadowQualityPreset(shadowsQuality);
+        return shadowPreset.localShadowLights > 0 && shadowPreset.localShadowLayers > 0 && shadowPreset.localShadowMapResolution > 0;
     }
 
     void RenderTechniquePresetIntegrationColorBuffer::Integrate(const Technique& technique, const Params& params) const {
@@ -432,6 +481,15 @@ namespace SR_GRAPH_NS {
                             shadowSampler.usageType = SamplerDataUsageType::FrameBufferDepth;
                             pMeshDrawerPass->GetSamplersData().AddSampler(shadowSampler);
                             pMeshDrawerPass->GetUniformsData().shared.useFromPass.insert(pShadowIntegration->shadowMapControllerName);
+
+                            if (pShadowIntegration->IsLocalShadowsEnabled(params)) {
+                                pMeshDrawerPass->AddShaderDefine(SHADER_MACRO_SR_LOCAL_SHADOWS);
+                                SamplerData localShadowSampler;
+                                localShadowSampler.fboName = pShadowIntegration->localShadowMapControllerName;
+                                localShadowSampler.id = pShadowIntegration->localShadowVariableName;
+                                localShadowSampler.usageType = SamplerDataUsageType::FrameBufferDepth;
+                                pMeshDrawerPass->GetSamplersData().AddSampler(localShadowSampler);
+                            }
                         }
                     }
                     pMeshDrawerPass->SetFrustumCulling(layerInfo.frustumCulling);
@@ -638,6 +696,9 @@ namespace SR_GRAPH_NS {
 
         FrameBufferController::Ptr pFrameBufferController = new FrameBufferController();
         pFrameBufferController->SetName(m_SSAOname);
+        pFrameBufferController->SetColorFormats({ ImageFormat::RGBA8_UNORM, ImageFormat::R32_SFLOAT });
+        pFrameBufferController->SetDepthEnabled(false);
+        pFrameBufferController->SetSamples(1);
 
         const Quality SSAOQuality = params.activeGraphicsSettings.SSAO;
         //if (SSAOQuality == Quality::None) {
@@ -696,7 +757,9 @@ namespace SR_GRAPH_NS {
             FrameBufferPass::Ptr pFrameBufferPass = new FrameBufferPass();
             pFrameBufferPass->SetCustomName(m_SSAOname);
             pFrameBufferPass->SetFrameBufferName(m_SSAOname);
-            pFrameBufferPass->GetFrameBufferPassData().GetClearColors().emplace_back(SR_MATH_NS::FColor(0.f, 0.f, 0.f, 1.f));
+            pFrameBufferPass->GetFrameBufferPassData().SetClearDepth(SR_UTILS_NS::Optional<float_t>());
+            pFrameBufferPass->GetFrameBufferPassData().GetClearColors().emplace_back(SR_MATH_NS::FColor(1.f, 1.f, 1.f, 1.f));
+            pFrameBufferPass->GetFrameBufferPassData().GetClearColors().emplace_back(SR_MATH_NS::FColor(1e6f, 0.f, 0.f, 1.f));
 
             pFrameBufferPass->AddPass(pSSAO.StaticCast<BasePass>());
             pMainGroup->InsertPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pFrameBufferPass), index + 1);
@@ -711,6 +774,9 @@ namespace SR_GRAPH_NS {
         //BlurPass
         pFrameBufferController = new FrameBufferController();
         pFrameBufferController->SetName(m_SSAOBlurname);
+        pFrameBufferController->SetColorFormats({ ImageFormat::RGBA8_UNORM, ImageFormat::R32_SFLOAT });
+        pFrameBufferController->SetDepthEnabled(false);
+        pFrameBufferController->SetSamples(1);
 
         if (params.pCameraParams) {
             if (params.pCameraParams->screenSize) {
@@ -747,10 +813,16 @@ namespace SR_GRAPH_NS {
         blurSampler.id = "image";
         pBlur->GetSamplersData().AddSampler(blurSampler);
 
+        blurSampler.index = 1;
+        blurSampler.id = "imageDepth";
+        pBlur->GetSamplersData().AddSampler(blurSampler);
+
         FrameBufferPass::Ptr pFrameBufferPass = new FrameBufferPass();
         pFrameBufferPass->SetCustomName(m_SSAOBlurname);
         pFrameBufferPass->SetFrameBufferName(m_SSAOBlurname);
-        pFrameBufferPass->GetFrameBufferPassData().GetClearColors().emplace_back(SR_MATH_NS::FColor(0.f, 0.f, 0.f, 1.f));
+        pFrameBufferPass->GetFrameBufferPassData().SetClearDepth(SR_UTILS_NS::Optional<float_t>());
+        pFrameBufferPass->GetFrameBufferPassData().GetClearColors().emplace_back(SR_MATH_NS::FColor(1.f, 1.f, 1.f, 1.f));
+        pFrameBufferPass->GetFrameBufferPassData().GetClearColors().emplace_back(SR_MATH_NS::FColor(1e6f, 0.f, 0.f, 1.f));
 
         pFrameBufferPass->AddPass(pBlur.StaticCast<BasePass>());
         pMainGroup->InsertPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pFrameBufferPass), index + 2);
@@ -770,6 +842,12 @@ namespace SR_GRAPH_NS {
             finalSampler.usageType = SamplerDataUsageType::FrameBufferColor;
             finalSampler.id = "SSAO";
             pPostProcessPass->GetSamplersData().AddSampler(finalSampler);
+
+            finalSampler.index = 1;
+            finalSampler.id = "SSAODepth";
+            pPostProcessPass->GetSamplersData().AddSampler(finalSampler);
+
+            AddGBufferSamplers(pPostProcessPass->GetSamplersData(), pMainViewIntegration->offscreenControllerName, false);
         }
         else {
             SR_ERROR("RenderTechniquePresetIntegrationAutoExposure::Integrate() : failed to find post process pass for auto exposure integration! \n\tController name: {}", pMainViewIntegration->offscreenControllerName);

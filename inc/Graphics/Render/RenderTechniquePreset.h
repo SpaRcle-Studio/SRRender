@@ -76,11 +76,18 @@ namespace SR_GRAPH_NS {
     public:
         void Integrate(const Technique& technique, const Params& params) const override;
 
+        /// Тени локальных источников: пресет качества и gl_Layer из вершинного шейдера
+        SR_NODISCARD bool IsLocalShadowsEnabled(const Params& params) const;
+
     public:
         /// @property
         SR_UTILS_NS::StringAtom shadowMapControllerName = "DepthCascades";
         /// @property
         SR_UTILS_NS::StringAtom shaderVariableName = "shadowMap";
+        /// @property
+        SR_UTILS_NS::StringAtom localShadowMapControllerName = "LocalShadowMap";
+        /// @property
+        SR_UTILS_NS::StringAtom localShadowVariableName = "localShadowMap";
 
     private:
         /// @property

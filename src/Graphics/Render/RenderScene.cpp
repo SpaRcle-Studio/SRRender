@@ -190,6 +190,8 @@ namespace SR_GRAPH_NS {
             m_lightSystem->SetObserverUp(SR_UTILS_NS::WorldShape::FindUp(m_scene.Get(), pCamera->GetPosition()), hasCelestialSystem);
         }
 
+        m_lightSystem->BeginFrame();
+
         auto&& pMainCamera = GetMainCamera();
         m_skyBodies.Update(m_scene.Get(), pMainCamera ? pMainCamera->GetFar() : 0.f);
 

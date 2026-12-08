@@ -133,7 +133,7 @@ namespace SR_GRAPH_NS::VulkanTools {
 
         /// Depth attachment
 
-        if (info.pDepth->texture[info.frame] != SR_ID_INVALID) {
+        if (info.frame < info.pDepth->texture.size() && info.pDepth->texture[info.frame] != SR_ID_INVALID) {
             EvoVulkan::Types::Texture*& pTextureRef = m_texturePool.At(info.pDepth->texture[info.frame]);
             delete pTextureRef;
             pTextureRef = pFBO->AllocateDepthTextureReference(-1);

@@ -74,6 +74,15 @@ namespace SR_SRSL_NS {
         { "CLOUDS_ZONE_SHAPES",             "vec4[16]"      },
         { "ATMOSPHERE_PARAMS",              "vec4"          },
         { "ATMOSPHERE_COLOR",               "vec4"          },
+        /// размер массивов - LightSystem::LOCAL_LIGHTS_MAX
+        { "LOCAL_LIGHT_COUNT",              "int"           },
+        { "LOCAL_LIGHT_POSITIONS",          "vec4[32]"      },
+        { "LOCAL_LIGHT_COLORS",             "vec4[32]"      },
+        { "LOCAL_LIGHT_DIRECTIONS",         "vec4[32]"      },
+        { "LOCAL_LIGHT_PARAMS",             "vec4[32]"      },
+        { "LOCAL_LIGHT_SHADOWS",            "vec4[32]"      },
+        /// размер массива - LightSystem::LOCAL_SHADOW_LAYERS_MAX
+        { "LOCAL_SHADOW_MATRICES",          "mat4[16]"      },
     };
 
     const SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, SR_UTILS_NS::StringAtom>& GetDefaultUniforms() {
