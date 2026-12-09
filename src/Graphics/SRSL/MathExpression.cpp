@@ -42,11 +42,6 @@ namespace SR_SRSL_NS {
                 return nullptr;
             }
 
-            if (minPriority != 0 && operation.value == ".") {
-                m_currentLexem = currentLexem;
-                return pLeftExpr;
-            }
-
             if (operation.value == "]" || operation.value == ",") {
                 return pLeftExpr;
             }
@@ -66,41 +61,27 @@ namespace SR_SRSL_NS {
                     return pLeftExpr;
                 }
 
-                currentLexem = m_currentLexem;
-                ParseToken(m_tokenBufferTmp);
-                if (m_tokenBufferTmp == ")") {
-                    m_currentLexem = currentLexem;
-                    return pLeftExpr;
-                }
-                m_currentLexem = currentLexem;
-
-                auto&& pRightExpr = ParseBinaryExpression(priority);
-
-                /// лексемы закончились
-                if (!pRightExpr) {
-                    return pLeftExpr;
-                }
-
-                if (pRightExpr->args.size() != 1) {
-                    m_result = SRSLResult(SRSLReturnCode::InvalidIncrementOrDecrement);
-                    return pLeftExpr;
-                }
-                else {
-                    pLeftExpr = AllocateLexicalUnit<SRSLExpr>(*m_pAllocator,
-                        std::move(pRightExpr->token),
-                        pLeftExpr,
-                        SR_UTILS_NS::Exchange(pRightExpr->args[0], nullptr)
-                    );
-                }
+                continue;
             }
             else {
-                if (InBounds()) {
-                    auto&& pRightExpr = ParseBinaryExpression(priority);
-                    pLeftExpr = AllocateLexicalUnit<SRSLExpr>(*m_pAllocator, operation.value, pLeftExpr, pRightExpr);
+                if (!InBounds()) {
+                    m_result = SRSLResult(SRSLReturnCode::IncompleteExpression, GetLexem(-1));
+                    return nullptr;
                 }
-                else {
-                    return pLeftExpr;
+
+                const bool isRightAssociative = priority == GetPriority("=", false) || priority == GetPriority("+=", false) || operation.value == ":";
+
+                auto&& pRightExpr = ParseBinaryExpression(isRightAssociative ? priority - 1 : priority);
+                if (IsHasErrors()) {
+                    return nullptr;
                 }
+
+                if (!pRightExpr) {
+                    m_result = SRSLResult(SRSLReturnCode::IncompleteExpression, GetLexem(-1));
+                    return nullptr;
+                }
+
+                pLeftExpr = AllocateLexicalUnit<SRSLExpr>(*m_pAllocator, operation.value, pLeftExpr, pRightExpr);
             }
 
             if (!InBounds() || GetCurrentLexem()->kind == LexemKind::OpeningSquareBracket || GetLexem(-1)->kind == LexemKind::Comma) {
@@ -125,7 +106,13 @@ namespace SR_SRSL_NS {
             return nullptr;
         }
 
-        if (SR_MATH_NS::IsNumber(token.value) || SR_UTILS_NS::LexerDetails::IsIdentifier(token.value)) {
+        if (SR_MATH_NS::IsNumber(token.value)) {
+            auto&& pNumberExpr = AllocateLexicalUnit<SRSLExpr>(*m_pAllocator, token.value);
+            ParseNumberSuffix(pNumberExpr);
+            return pNumberExpr;
+        }
+
+        if (SR_UTILS_NS::LexerDetails::IsIdentifier(token.value)) {
             auto&& pBasicExpr = AllocateLexicalUnit<SRSLExpr>(*m_pAllocator, token.value);
 
             /// parse function call
@@ -148,7 +135,7 @@ namespace SR_SRSL_NS {
 
                 if (pLexem->kind == LexemKind::ClosingBracket) {
                     ++m_currentLexem;
-                    return pBasicExpr;
+                    return ParsePostfixExpression(pBasicExpr);
                 }
 
                 auto&& pArgExpr = ParseBinaryExpression(0);
@@ -159,122 +146,24 @@ namespace SR_SRSL_NS {
                 goto retryFnArg;
             }
 
-        retrySubExpr:
-            if (auto&& pLexem = GetCurrentLexem(); pLexem && pLexem->kind == LexemKind::OpeningSquareBracket) {
-                ++m_currentLexem;
-
-                if (m_bracketLexemsSize >= m_bracketLexems.size()) {
-                    SRHalt("SRSLMathExpression::ParseSimpleExpression() : too many nested brackets!");
-                    return nullptr;
-                }
-
-                auto&& bracketLexems = m_bracketLexems[m_bracketLexemsSize++];
-                bracketLexems.clear();
-                bracketLexems.reserve(16);
-
-                int32_t bracketCount = 1;
-
-                while (InBounds() && bracketCount > 0) {
-                    auto&& pNextLexem = GetCurrentLexem();
-                    if (pNextLexem->kind == LexemKind::OpeningSquareBracket) {
-                        ++bracketCount;
-                    }
-                    else if (pNextLexem->kind == LexemKind::ClosingSquareBracket) {
-                        --bracketCount;
-                        if (bracketCount == 0) {
-                            ++m_currentLexem;
-                            break;
-                        }
-                    }
-                    bracketLexems.emplace_back(*pNextLexem);
-                    ++m_currentLexem;
-                }
-
-                if (bracketLexems.empty()) {
-                    pBasicExpr = AllocateLexicalUnit<SRSLExpr>(*m_pAllocator, "[", pBasicExpr, nullptr);
-                }
-                else {
-                    const int64_t stashLexem = m_currentLexem;
-                    std::span<Lexem> oldLexems = m_lexems;
-
-                    auto&& pInnerExpr = SRSLMathExpression::Instance().Analyze(m_pAllocator, bracketLexems);
-                    if (pInnerExpr.second.HasErrors()) {
-                        m_result = pInnerExpr.second;
-                        SR_ERROR("SRSLMathExpression::ParseSimpleExpression() : failed to parse inner expression!");
-                        m_bracketLexemsSize--;
-                        return nullptr;
-                    }
-
-                    m_currentLexem = stashLexem;
-                    m_lexems = oldLexems;
-
-                    pBasicExpr = AllocateLexicalUnit<SRSLExpr>(*m_pAllocator, "[", pBasicExpr, pInnerExpr.first);
-                }
-                m_bracketLexemsSize--;
-
-                //if (auto&& pNextLexem = GetCurrentLexem(); pNextLexem && pNextLexem->kind == LexemKind::ClosingSquareBracket) {
-                //    ++m_currentLexem;
-                //    pBasicExpr = new SRSLExpr("[", pBasicExpr, nullptr);
-                //    goto retrySubExpr;
-                //}
-
-                //auto&& pExpr = ParseBinaryExpression(30 /** = */);
-
-                goto retrySubExpr;
-            }
-            else if (pLexem && pLexem->kind == LexemKind::Dot) {
-                ++m_currentLexem;
-                std::string_view field = GetCurrentLexem()->value;
-                auto&& pExpr = AllocateLexicalUnit<SRSLExpr>(*m_pAllocator, field);
-                pBasicExpr = AllocateLexicalUnit<SRSLExpr>(*m_pAllocator, ".", pBasicExpr, pExpr);
-                ++m_currentLexem;
-                goto retrySubExpr;
-            }
-            else if (pLexem && pLexem->kind == LexemKind::Identifier && pLexem->value.starts_with('x')) {
-                if (pBasicExpr->token == "0") {
-                    pBasicExpr->token += pLexem->value;
-                    ++m_currentLexem;
-                }
-            }
-            else if (pLexem && pLexem->kind == LexemKind::Identifier && pLexem->value.starts_with('u')) {
-                if (SR_MATH_NS::IsNumber(pBasicExpr->token)) {
-                    pBasicExpr->token += pLexem->value;
-                    ++m_currentLexem;
-                }
-            }
-            else if (pLexem && pLexem->kind == LexemKind::Identifier && pLexem->value.starts_with('e')) {
-                if (SR_MATH_NS::IsNumber(pBasicExpr->token)) {
-                    pBasicExpr->token += pLexem->value;
-                    ++m_currentLexem;
-                    if (auto&& pNextMinusLexem = GetCurrentLexem(); pNextMinusLexem && pNextMinusLexem->kind == LexemKind::Minus) {
-                        pBasicExpr->token += pNextMinusLexem->value;
-                        ++m_currentLexem;
-                        while (InBounds() && SR_MATH_NS::IsNumber(GetCurrentLexem()->value)) {
-                            pBasicExpr->token += GetCurrentLexem()->value;
-                            ++m_currentLexem;
-                        }
-                    }
-                }
-            }
-
-            return pBasicExpr;
+            return ParsePostfixExpression(pBasicExpr);
         }
 
         if (token.value.size() == 1 && (token.value == "(")) {
             auto&& pExpr = ParseBinaryExpression(0);
 
             if (!InBounds()) {
-                m_result = SRSLResult(SRSLReturnCode::InvalidComplexExpression, GetCurrentLexem());
+                m_result = SRSLResult(SRSLReturnCode::InvalidComplexExpression, GetLexem(-1));
                 return nullptr;
             }
 
             ParseToken(m_tokenBufferTmp);
             if (m_tokenBufferTmp != ")") {
-                m_result = SRSLResult(SRSLReturnCode::InvalidComplexExpression, GetCurrentLexem());
+                m_result = SRSLResult(SRSLReturnCode::InvalidComplexExpression, GetLexem(-1));
                 return nullptr;
             }
 
-            return pExpr;
+            return ParsePostfixExpression(pExpr);
         }
 
         /// parse list { ... }
@@ -309,7 +198,8 @@ namespace SR_SRSL_NS {
         }
 
         if (!InBounds()) {
-            return AllocateLexicalUnit<SRSLExpr>(*m_pAllocator, token.value);
+            m_result = SRSLResult(SRSLReturnCode::IncompleteExpression, GetLexem(-1));
+            return nullptr;
         }
 
         auto&& pArgExpr = ParseSimpleExpression();
@@ -322,7 +212,166 @@ namespace SR_SRSL_NS {
             return AllocateLexicalUnit<SRSLExpr>(*m_pAllocator, AllocateLexicalUnit<SRSLExpr>(*m_pAllocator, token.value), pArgExpr);
         }
 
+        if (token.value == "+") {
+            return pArgExpr;
+        }
+
         return AllocateLexicalUnit<SRSLExpr>(*m_pAllocator, token.value, pArgExpr);
+    }
+
+    void SRSLMathExpression::ParseNumberSuffix(SRSLExpr* pExpr) {
+        auto&& pLexem = GetCurrentLexem();
+        if (!pLexem || pLexem->kind != LexemKind::Identifier || pLexem->value.empty()) {
+            return;
+        }
+
+        const SR_UTILS_NS::StringView suffix = pLexem->value;
+        const char first = suffix.front();
+
+        if ((first == 'x' || first == 'X') && pExpr->token == "0") {
+            pExpr->token += suffix;
+            if (pExpr->token.back() == 'U') {
+                pExpr->token.back() = 'u';
+            }
+            ++m_currentLexem;
+            return;
+        }
+
+        if (first == 'e' || first == 'E') {
+            ++m_currentLexem;
+            pExpr->token += 'e';
+
+            SR_UTILS_NS::StringView exponent = suffix.substr(1);
+            if (!exponent.empty()) {
+                if (exponent.back() == 'f' || exponent.back() == 'F') {
+                    exponent.remove_suffix(1);
+                }
+                pExpr->token += exponent;
+                return;
+            }
+
+            if (auto&& pSign = GetCurrentLexem(); pSign && (pSign->kind == LexemKind::Minus || pSign->kind == LexemKind::Plus)) {
+                if (pSign->kind == LexemKind::Minus) {
+                    pExpr->token += '-';
+                }
+                ++m_currentLexem;
+            }
+
+            bool hasDigits = false;
+            while (InBounds() && GetCurrentLexem()->kind == LexemKind::Integer) {
+                pExpr->token += GetCurrentLexem()->value;
+                hasDigits = true;
+                ++m_currentLexem;
+            }
+
+            if (!hasDigits) {
+                m_result = SRSLResult(SRSLReturnCode::InvalidNumericToken, GetLexem(-1));
+                return;
+            }
+
+            if (auto&& pFloatSuffix = GetCurrentLexem(); pFloatSuffix && pFloatSuffix->kind == LexemKind::Identifier && (pFloatSuffix->value == "f" || pFloatSuffix->value == "F")) {
+                ++m_currentLexem;
+            }
+
+            return;
+        }
+
+        if (suffix == "f" || suffix == "F") {
+            if (pExpr->token.find('.') == SR_UTILS_NS::String::npos) {
+                pExpr->token += ".0";
+            }
+            ++m_currentLexem;
+            return;
+        }
+
+        if (suffix == "u" || suffix == "U") {
+            pExpr->token += 'u';
+            ++m_currentLexem;
+        }
+    }
+
+    SRSLExpr* SRSLMathExpression::ParsePostfixExpression(SRSLExpr* pBasicExpr) {
+    retrySubExpr:
+        if (auto&& pLexem = GetCurrentLexem(); pLexem && pLexem->kind == LexemKind::OpeningSquareBracket) {
+            ++m_currentLexem;
+
+            if (m_bracketLexemsSize >= m_bracketLexems.size()) {
+                SRHalt("SRSLMathExpression::ParsePostfixExpression() : too many nested brackets!");
+                return nullptr;
+            }
+
+            auto&& bracketLexems = m_bracketLexems[m_bracketLexemsSize++];
+            bracketLexems.clear();
+            bracketLexems.reserve(16);
+
+            int32_t bracketCount = 1;
+
+            while (InBounds() && bracketCount > 0) {
+                auto&& pNextLexem = GetCurrentLexem();
+                if (pNextLexem->kind == LexemKind::OpeningSquareBracket) {
+                    ++bracketCount;
+                }
+                else if (pNextLexem->kind == LexemKind::ClosingSquareBracket) {
+                    --bracketCount;
+                    if (bracketCount == 0) {
+                        ++m_currentLexem;
+                        break;
+                    }
+                }
+                bracketLexems.emplace_back(*pNextLexem);
+                ++m_currentLexem;
+            }
+
+            if (bracketCount != 0) {
+                m_result = SRSLResult(SRSLReturnCode::IncompleteExpression, GetLexem(-1));
+                m_bracketLexemsSize--;
+                return nullptr;
+            }
+
+            if (bracketLexems.empty()) {
+                pBasicExpr = AllocateLexicalUnit<SRSLExpr>(*m_pAllocator, "[", pBasicExpr, nullptr);
+            }
+            else {
+                const int64_t stashLexem = m_currentLexem;
+                std::span<Lexem> oldLexems = m_lexems;
+
+                auto&& pInnerExpr = SRSLMathExpression::Instance().Analyze(m_pAllocator, bracketLexems);
+                if (!pInnerExpr.second.HasErrors() && pInnerExpr.second.processedLexems < bracketLexems.size()) {
+                    pInnerExpr.second = SRSLResult(SRSLReturnCode::UnexceptedLexem, &bracketLexems[pInnerExpr.second.processedLexems]);
+                }
+
+                if (pInnerExpr.second.HasErrors()) {
+                    m_result = pInnerExpr.second;
+                    SR_ERROR("SRSLMathExpression::ParsePostfixExpression() : failed to parse inner expression!");
+                    m_bracketLexemsSize--;
+                    return nullptr;
+                }
+
+                m_currentLexem = stashLexem;
+                m_lexems = oldLexems;
+
+                pBasicExpr = AllocateLexicalUnit<SRSLExpr>(*m_pAllocator, "[", pBasicExpr, pInnerExpr.first);
+            }
+            m_bracketLexemsSize--;
+
+            goto retrySubExpr;
+        }
+        else if (pLexem && pLexem->kind == LexemKind::Dot) {
+            ++m_currentLexem;
+
+            auto&& pFieldLexem = GetCurrentLexem();
+            if (!pFieldLexem || pFieldLexem->kind != LexemKind::Identifier) {
+                m_result = SRSLResult(SRSLReturnCode::UnexceptedDot, GetLexem(-1));
+                return nullptr;
+            }
+
+            auto&& pExpr = AllocateLexicalUnit<SRSLExpr>(*m_pAllocator, pFieldLexem->value);
+            pBasicExpr = AllocateLexicalUnit<SRSLExpr>(*m_pAllocator, ".", pBasicExpr, pExpr);
+            ++m_currentLexem;
+            goto retrySubExpr;
+        }
+
+        return pBasicExpr;
     }
 
     SRSLExpr* SRSLMathExpression::TryParseString() {
@@ -585,7 +634,7 @@ namespace SR_SRSL_NS {
                     m_currentLexem += 2;
                     return; /// +=
                 }
-                else if (pNext && pNext->kind == LexemKind::Plus) {
+                else if (pNext && pNext->kind == LexemKind::Plus && IsAdjacent(m_lexems[m_currentLexem], *pNext)) {
                     token += m_lexems[m_currentLexem].value;
                     token += m_lexems[m_currentLexem + 1].value;
                     m_currentLexem += 2;
@@ -602,7 +651,7 @@ namespace SR_SRSL_NS {
                     m_currentLexem += 2;
                     return; /// -=
                 }
-                else if (pNext && pNext->kind == LexemKind::Minus) {
+                else if (pNext && pNext->kind == LexemKind::Minus && IsAdjacent(m_lexems[m_currentLexem], *pNext)) {
                     token += m_lexems[m_currentLexem].value;
                     token += m_lexems[m_currentLexem + 1].value;
                     m_currentLexem += 2;
@@ -656,6 +705,10 @@ namespace SR_SRSL_NS {
 
     bool SRSLMathExpression::IsIncrementOrDecrement(const std::string_view& operation) const {
         return operation == "++" || operation == "--";
+    }
+
+    bool SRSLMathExpression::IsAdjacent(const Lexem& first, const Lexem& second) {
+        return first.fileIndex == second.fileIndex && first.offset + first.length == second.offset;
     }
 
     bool SRSLMathExpression::IsPrefix() const noexcept {

@@ -106,6 +106,38 @@ namespace SR_SRSL_NS {
 
         /// Пытается определить WGSL-тип выражения. Возвращает пустую строку, если тип неизвестен.
         SR_NODISCARD SR_UTILS_NS::StringView InferExprType(const SRSLExpr* pExpr) const;
+        SR_NODISCARD SR_UTILS_NS::StringView InferStructFieldType(SR_UTILS_NS::StringView structType, SR_UTILS_NS::StringView field) const;
+        SR_NODISCARD static SR_UTILS_NS::StringView InferLiteralType(SR_UTILS_NS::StringView token);
+        SR_NODISCARD static char GetPromotedKind(char left, char right);
+        /// Литерал без суффикса типа (или его отрицание): WGSL сам приводит его к типу второго операнда
+        SR_NODISCARD static bool IsAbstractLiteral(const SRSLExpr* pExpr);
+
+        /// WGSL-тип объявления с учетом размерностей и у имени, и у типа ("float[3] a", "float a[3]")
+        SR_NODISCARD SR_UTILS_NS::String GetVariableType(const SRSLVariable* pVariable) const;
+
+        /// Выбор перегрузки по числу и типам аргументов вызова
+        SR_NODISCARD const SRSLFunction* ResolveFunction(const SRSLExpr* pCall) const;
+        SR_NODISCARD SR_UTILS_NS::StringView GetFunctionName(const SRSLFunction* pFunction) const;
+        void CollectFunctionNames(const SRSLShader* pShader) const;
+
+        void HoistIncrements(SR_UTILS_NS::String& code, const SRSLExpr* pExpr, int32_t deep, bool isRoot) const;
+        void CollectAtomicFields(const SRSLLexicalTree* pTree) const;
+        void CollectAtomicFields(const SRSLExpr* pExpr) const;
+        /// Чтение/запись скалярного элемента атомарного поля SSBO
+        SR_NODISCARD bool IsAtomicAccess(const SRSLExpr* pExpr) const;
+        SR_NODISCARD static bool IsNegativeLiteral(const SRSLExpr* pExpr);
+
+        void AppendBinaryOperation(SR_UTILS_NS::String& code, SR_UTILS_NS::StringView operation, const SRSLExpr* pLeft, const SRSLExpr* pRight) const;
+        void AppendConverted(SR_UTILS_NS::String& code, const SRSLExpr* pExpr, SR_UTILS_NS::StringView targetType) const;
+        void AppendInitializer(SR_UTILS_NS::String& code, const SRSLExpr* pExpr, SR_UTILS_NS::StringView type) const;
+        SR_NODISCARD bool TryAppendSwizzleAssignment(SR_UTILS_NS::String& code, const SRSLExpr* pExpr, int32_t deep) const;
+
+        SR_NODISCARD SR_UTILS_NS::Vector<const SRSLVariable*> CollectUsedConstants(const SRSLShader* pShader) const;
+        SR_NODISCARD SR_UTILS_NS::String GenerateModuleVariables(const SRSLShader* pShader) const;
+        SR_NODISCARD SR_UTILS_NS::String GenerateMutableGlobalsInit(const SRSLShader* pShader, ShaderStage stage) const;
+        SR_NODISCARD bool IsUsedInStage(const SRSLShader* pShader, ShaderStage stage, SR_UTILS_NS::StringView name) const;
+        SR_NODISCARD bool IsUsedAnywhere(const SRSLShader* pShader, SR_UTILS_NS::StringView name) const;
+        SR_NODISCARD static bool IsMutableGlobal(const SRSLVariable* pVariable);
 
         /// Генерирует тела вспомогательных функций (inverse, преобразования матриц и т.д.),
         /// которые были использованы при генерации кода. В WGSL нет этих встроенных функций.
@@ -149,17 +181,6 @@ namespace SR_SRSL_NS {
 
         SR_NODISCARD SR_UTILS_NS::String GenerateUniforms(const SRSLShader* pShader) const;
 
-        /// Generates function-local `let` aliases for push constant fields used in the given stage.
-        SR_NODISCARD SR_UTILS_NS::String GeneratePushConstantAliases(const SRSLShader* pShader, ShaderStage stage) const;
-
-        /// Generates function-local `let` aliases for all UBO block fields used in the given stage.
-        /// In GLSL UBO fields are globally visible; in WGSL they require `block.field` access.
-        SR_NODISCARD SR_UTILS_NS::String GenerateUniformBlockAliases(const SRSLShader* pShader, ShaderStage stage) const;
-
-        /// Generates function-local `let` aliases for SSBO fields used in the given stage.
-        /// For non-array fields: `let field = blockVar.field;`
-        /// For dynamic-array fields: emits nothing (access is rewritten at expression level via m_ssboFieldToBlock).
-        SR_NODISCARD SR_UTILS_NS::String GenerateSSBOBlockAliases(const SRSLShader* pShader, ShaderStage stage) const;
 
     private:
         /// Set for the duration of a GenerateStages() call so that GenerateExpression()
@@ -168,9 +189,24 @@ namespace SR_SRSL_NS {
         SR_UTILS_NS::Set<const SRSLFunction*> m_emittedFunctions;
         mutable bool m_forceExplicitTextureLod = false;
 
-        /// Populated during GenerateUniforms(): maps SSBO field name → "blockVarName.fieldName"
+        /// Populated during GenerateUniforms(): maps uniform/SSBO/push constant field name → "blockVarName.fieldName"
         /// so that GenerateExpression() can rewrite bare field references.
-        mutable SR_UTILS_NS::Map<SR_UTILS_NS::StringView, SR_UTILS_NS::String> m_ssboFieldToQualified;
+        mutable SR_UTILS_NS::Map<SR_UTILS_NS::StringView, SR_UTILS_NS::String> m_fieldToQualified;
+
+        /// Имена функций в модуле: перегрузки получают уникальные имена, WGSL перегрузок не поддерживает
+        mutable SR_UTILS_NS::Map<const SRSLFunction*, SR_UTILS_NS::String> m_functionNames;
+
+        /// Возвращаемый тип функции, тело которой генерируется сейчас
+        mutable SR_UTILS_NS::String m_currentReturnType;
+
+        /// Поля SSBO, которые передаются в atomic*-функции: в WGSL это atomic<T>, доступ только через atomic*-функции
+        mutable SR_UTILS_NS::Set<SR_UTILS_NS::String> m_atomicFields;
+        /// Генерируется указатель на атомарное поле (первый аргумент atomic*-функции)
+        mutable bool m_isAtomicPointer = false;
+
+        /// ++/-- внутри выражения: WGSL допускает их только оператором, значение выносится до оператора
+        mutable SR_UTILS_NS::Map<const SRSLExpr*, SR_UTILS_NS::String> m_hoistedIncrements;
+        mutable uint32_t m_hoistedIncrementsCount = 0;
 
         /// Таблица типов (имя переменной -> WGSL тип), нужна для вывода типов в GenerateExpression().
         mutable SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringView, SR_UTILS_NS::String> m_variableTypes;

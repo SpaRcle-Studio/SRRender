@@ -41,28 +41,24 @@ namespace SR_GRAPH_NS::VulkanTools {
     }
 
     SR_MAYBE_UNUSED static void AbstractPushConstantToVkPushConstants(const SRShaderCreateInfo& createInfo, std::vector<VkPushConstantRange>& pushConstants) {
-        static std::vector<std::pair<ShaderStage, VkPushConstantRange>> pushConstantsMap;
-        pushConstantsMap.clear();
         pushConstants.clear();
+
+        /// все стадии читают один блок push-констант: один диапазон с общими флагами стадий,
+        /// иначе vkCmdPushConstants пришлось бы вызывать для каждой стадии отдельно
+        VkPushConstantRange range = { };
+        bool hasPushConstants = false;
 
         for (auto&& [stage, info] : createInfo.stages) {
             for (auto&& pushConstant : info.pushConstants) {
-                auto pIt = std::ranges::find_if(pushConstantsMap, [stage](auto&& pair) { return pair.first == stage; });
-                if (pIt == pushConstantsMap.end()) {
-                    pushConstantsMap.emplace_back();
-                    pIt = std::prev(pushConstantsMap.end());
-                }
-
-                auto&& pushConstantRange = pIt->second;
-                pushConstantRange.size = pushConstant.size;
-                pushConstantRange.offset = pushConstant.offset;
-                pushConstantRange.stageFlags |= AbstractShaderToVkShader(stage); /// NOLINT
+                range.offset = pushConstant.offset;
+                range.size = SR_MAX(range.size, static_cast<uint32_t>(pushConstant.size));
+                range.stageFlags |= AbstractShaderToVkShader(stage); /// NOLINT
+                hasPushConstants = true;
             }
         }
 
-        pushConstants.reserve(pushConstantsMap.size());
-        for (auto&& [stage, pushConstant] : pushConstantsMap) {
-            pushConstants.emplace_back(pushConstant);
+        if (hasPushConstants) {
+            pushConstants.emplace_back(range);
         }
     }
 

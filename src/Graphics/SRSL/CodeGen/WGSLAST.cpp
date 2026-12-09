@@ -8,8 +8,64 @@
 #include <Graphics/SRSL/CodeGen/WGSLDetail.h>
 
 namespace SR_SRSL_NS {
+    void WGSLGenerator::HoistIncrements(SR_UTILS_NS::String& code, const SRSLExpr* pExpr, int32_t deep, bool isRoot) const {
+        if (!pExpr) {
+            return;
+        }
+
+        const bool isIncrement = pExpr->token.empty() && pExpr->args.size() == 2 && pExpr->args[0] && pExpr->args[1]
+            && (pExpr->args[0]->token == "++" || pExpr->args[0]->token == "--" || pExpr->args[1]->token == "++" || pExpr->args[1]->token == "--");
+
+        if (!isIncrement) {
+            for (auto&& pArg : pExpr->args) {
+                HoistIncrements(code, pArg, deep, false);
+            }
+            return;
+        }
+
+        if (isRoot) {
+            return;
+        }
+
+        const bool isPrefix = pExpr->args[0]->token == "++" || pExpr->args[0]->token == "--";
+        const SRSLExpr* pVariable = isPrefix ? pExpr->args[1] : pExpr->args[0];
+        const SR_UTILS_NS::StringView operation = (isPrefix ? pExpr->args[0]->token : pExpr->args[1]->token) == "++" ? " += 1;\n" : " -= 1;\n";
+
+        SR_UTILS_NS::String replacement;
+        if (isPrefix) {
+            AppendExpression(replacement, pVariable);
+        }
+        else {
+            SR_UTILS_NS::FormatTo(replacement, "_sr_increment{}", m_hoistedIncrementsCount++);
+            CodeGenDetail::Append(code, GenerateTab(deep), "let ", replacement, " = ");
+            AppendExpression(code, pVariable);
+            code += ";\n";
+        }
+
+        code += GenerateTab(deep);
+        AppendExpression(code, pVariable);
+        code += operation;
+
+        m_hoistedIncrements[pExpr] = replacement;
+    }
+
     void WGSLGenerator::AppendStatement(SR_UTILS_NS::String& code, const SRSLLexicalUnit* unit, int32_t deep, SR_UTILS_NS::StringView returnCode, bool linewise) const {
         SR_TRACY_ZONE;
+        m_hoistedIncrements.clear();
+
+        CodeGenDetail::VisitStatement(unit, [&](auto* node) {
+            using T = std::remove_cv_t<std::remove_pointer_t<decltype(node)>>;
+            if constexpr (std::is_same_v<T, SRSLExpr>) {
+                HoistIncrements(code, node, deep, true);
+            }
+            else if constexpr (std::is_same_v<T, SRSLVariable>) {
+                HoistIncrements(code, node->pExpr, deep, false);
+            }
+            else if constexpr (std::is_same_v<T, SRSLReturn>) {
+                HoistIncrements(code, node->pExpr, deep, false);
+            }
+        });
+
         CodeGenDetail::VisitStatement(unit, [&](auto* node) {
             using T = std::remove_cv_t<std::remove_pointer_t<decltype(node)>>;
             if constexpr (std::is_same_v<T, SRSLVariable>) {
@@ -21,18 +77,25 @@ namespace SR_SRSL_NS {
             } else if constexpr (std::is_same_v<T, SRSLLexicalTree>) {
                 AppendLexicalTree(code, node, deep, returnCode);
             } else if constexpr (std::is_same_v<T, SRSLExpr>) {
-                const size_t start = code.size();
-                AppendExpression(code, node, deep);
-                size_t begin = start;
-                while (begin < code.size() && (code[begin] == ' ' || code[begin] == '\t')) {
-                    ++begin;
+                if (TryAppendSwizzleAssignment(code, node, deep)) {
+                    code += linewise ? "\n" : "";
+                    return;
                 }
-                // The parser may place an assignment under a binary node.
-                if (begin < code.size() && code[begin] == '(' && code.back() == ')' &&
-                    code.find(" = ", begin + 1) != SR_UTILS_NS::String::npos) {
-                    code.erase(code.size() - 1, 1);
-                    code.erase(begin, 1);
+
+                const bool isAssignment = node->token == "=" || WGSLDetail::IsCompoundAssignment(node->token);
+                const bool isIncrement = node->token == "++" || node->token == "--" || (node->token.empty() && node->args.size() == 2);
+                const bool isKeyword = node->args.empty() && (node->token == "break" || node->token == "continue" || node->token == "discard");
+
+                /// в WGSL выражение без присваивания не является оператором
+                if (!isAssignment && !isIncrement && !isKeyword && !node->isCall) {
+                    code += GenerateTab(deep);
+                    code += "_ = ";
+                    AppendExpression(code, node, 0);
                 }
+                else {
+                    AppendExpression(code, node, deep);
+                }
+
                 code += linewise ? ";\n" : ";";
             } else if constexpr (std::is_same_v<T, SRSLIfStatement>) {
                 AppendIfStatement(code, node, deep, returnCode);
@@ -57,12 +120,14 @@ namespace SR_SRSL_NS {
                     code += "return";
                     if (node->pExpr) {
                         code += ' ';
-                        AppendExpression(code, node->pExpr);
+                        AppendConverted(code, node->pExpr, m_currentReturnType);
                     }
                     code += ";\n";
                 }
             }
         });
+
+        m_hoistedIncrements.clear();
     }
 
     SR_UTILS_NS::String WGSLGenerator::GenerateVariable(const SRSLVariable* pVariable, int32_t deep) const {
@@ -98,19 +163,14 @@ namespace SR_SRSL_NS {
         }
 
         if (pVariable->pType) {
-            m_tmpBuffer.clear();
-            const SR_UTILS_NS::StringView rawType = pVariable->pType->ToString(0, m_tmpBuffer);
-            const auto* tree = m_pCurrentShader ? m_pCurrentShader->GetAnalyzedTree() : nullptr;
-            const auto baseType = WGSLDetail::GenerateType(DescribeType(rawType, tree).base);
-            const auto dimensions =
-                pVariable->pName && pVariable->pName->isArray
-                    ? SRSLTypeInfo::Instance().GetDimension(
-                          pVariable->pName, m_pCurrentShader ? m_pCurrentShader->GetAnalyzedTree() : nullptr)
-                    : SR_UTILS_NS::Vector<uint64_t>();
-            if (dimensions.empty()) {
-                variableType = baseType;
-            } else {
-                arrayType = WGSLDetail::ToWGSLArrayType(baseType, dimensions);
+            arrayType = GetVariableType(pVariable);
+            variableType = arrayType;
+        }
+
+        /// размер локального массива без размера берется из инициализатора
+        if (variableType.starts_with("array<") && WGSLDetail::FindLast(variableType, ',') == SR_UTILS_NS::StringView::npos && pVariable->pExpr) {
+            if (const SR_UTILS_NS::StringView initializerType = InferExprType(pVariable->pExpr); initializerType.starts_with("array<")) {
+                arrayType = SR_UTILS_NS::String(initializerType);
                 variableType = arrayType;
             }
         }
@@ -127,22 +187,28 @@ namespace SR_SRSL_NS {
         }
 
         if (pVariable->pExpr) {
-            if (!variableType.empty() && pVariable->pName && pVariable->pName->isArray && pVariable->pExpr->isList) {
-                CodeGenDetail::Append(code, " = ", variableType, "(");
-                for (uint32_t i = 0; i < pVariable->pExpr->args.size(); ++i) {
-                    if (i > 0) {
-                        code += ", ";
-                    }
-                    AppendExpression(code, pVariable->pExpr->args[i], 0);
-                }
-                code += ")";
-            } else {
-                code += " = ";
-                AppendExpression(code, pVariable->pExpr, 0);
-            }
+            code += " = ";
+            AppendInitializer(code, pVariable->pExpr, variableType);
         }
 
         return;
+    }
+
+    void WGSLGenerator::AppendInitializer(SR_UTILS_NS::String& code, const SRSLExpr* pExpr, SR_UTILS_NS::StringView type) const {
+        if (!pExpr->isList || !type.starts_with("array<")) {
+            AppendConverted(code, pExpr, type);
+            return;
+        }
+
+        const SR_UTILS_NS::StringView elementType = WGSLDetail::ArrayElementType(type);
+        CodeGenDetail::Append(code, type, "(");
+        for (uint32_t i = 0; i < pExpr->args.size(); ++i) {
+            if (i > 0) {
+                code += ", ";
+            }
+            AppendInitializer(code, pExpr->args[i], elementType);
+        }
+        code += ")";
     }
 
     void WGSLGenerator::AppendLexicalTree(SR_UTILS_NS::String& code, const SRSLLexicalTree* pLexicalTree, int32_t deep,
@@ -315,12 +381,12 @@ namespace SR_SRSL_NS {
                     SR_UTILS_NS::String fieldName;
                     SR_UTILS_NS::String fieldType;
                     if (pVariable->pName) {
-                        m_tmpBuffer.clear();
-                        fieldName = pVariable->pName->ToString(0, m_tmpBuffer);
+                        fieldName = WGSLDetail::SafeIdentifier(pVariable->pName->isArray && !pVariable->pName->args.empty()
+                            ? pVariable->pName->args[0]->GetAsName()
+                            : pVariable->pName->GetAsName());
                     }
                     if (pVariable->pType) {
-                        m_tmpBuffer.clear();
-                        fieldType = WGSLDetail::GenerateType(pVariable->pType->ToString(0, m_tmpBuffer));
+                        fieldType = GetVariableType(pVariable);
                     }
                     if (!fieldType.empty() && !fieldName.empty()) {
                         CodeGenDetail::Append(code, GenerateTab(deep + 1), fieldName, " : ", fieldType, ",\n");
@@ -345,7 +411,7 @@ namespace SR_SRSL_NS {
             if (IsShaderEntryPoint(pFunction->GetName())) {
                 code += pFunction->GetName().data();
             } else {
-                code += WGSLDetail::SafeIdentifier(pFunction->pName->token);
+                code += GetFunctionName(pFunction);
             }
         }
 
@@ -399,83 +465,22 @@ namespace SR_SRSL_NS {
 
         code += ")";
 
+        m_currentReturnType.clear();
         if (pFunction->pType) {
             m_tmpBuffer.clear();
             SR_UTILS_NS::String retType = WGSLDetail::GenerateType(pFunction->pType->ToString(0, m_tmpBuffer));
             if (!retType.empty() && retType != "void") {
                 CodeGenDetail::Append(code, " -> ", retType);
+                m_currentReturnType = retType;
             }
         }
 
         if (pFunction->pLexicalTree) {
-            SR_UTILS_NS::String preCode = parameterAliases;
-            if (m_pCurrentShader && !IsShaderEntryPoint(pFunction->GetName())) {
-                if (auto&& pUseStackFunction = m_pCurrentShader->GetUseStack()->FindFunction(pFunction->GetName())) {
-                    auto isDeclared = [&](auto&& self, const SRSLLexicalTree* pTree,
-                                          SR_UTILS_NS::StringView name) -> bool {
-                        if (!pTree) {
-                            return false;
-                        }
-                        for (auto&& pUnit : pTree->lexicalTree) {
-                            if (auto&& pVariable = dynamic_cast<SRSLVariable*>(pUnit)) {
-                                if (pVariable->pName && pVariable->pName->GetAsName() == name) {
-                                    return true;
-                                }
-                            } else if (auto&& pNestedTree = dynamic_cast<SRSLLexicalTree*>(pUnit)) {
-                                if (self(self, pNestedTree, name)) {
-                                    return true;
-                                }
-                            } else if (auto&& pIfStatement = dynamic_cast<SRSLIfStatement*>(pUnit)) {
-                                if (self(self, pIfStatement->pLexicalTree, name)) {
-                                    return true;
-                                }
-                            } else if (auto&& pForStatement = dynamic_cast<SRSLForStatement*>(pUnit)) {
-                                if ((pForStatement->pVar && pForStatement->pVar->pName &&
-                                     pForStatement->pVar->pName->GetAsName() == name) ||
-                                    self(self, pForStatement->pLexicalTree, name)) {
-                                    return true;
-                                }
-                            } else if (auto&& pWhileStatement = dynamic_cast<SRSLWhileStatement*>(pUnit)) {
-                                if (self(self, pWhileStatement->pLexicalTree, name)) {
-                                    return true;
-                                }
-                            }
-                        }
-                        return false;
-                    };
-
-                    for (auto&& [blockName, uniformBlock] : m_pCurrentShader->GetUniformBlocks()) {
-                        for (auto&& field : uniformBlock.fields) {
-                            bool isUsed = false;
-                            for (auto&& variable : pUseStackFunction->variables) {
-                                isUsed = isUsed || variable == field.name;
-                            }
-                            if (!isUsed) {
-                                continue;
-                            }
-
-                            bool isShadowed = false;
-                            for (auto&& arg : pFunction->args) {
-                                isShadowed = isShadowed || (arg->pName && arg->pName->GetAsName() == field.name);
-                            }
-                            if (isShadowed || isDeclared(isDeclared, pFunction->pLexicalTree, field.name)) {
-                                continue;
-                            }
-
-                            const SR_UTILS_NS::StringView typeName = GetResourceType(field.type);
-                            if (!typeName.empty()) {
-                                SR_UTILS_NS::FormatTo(
-                                    preCode, "{}let {} : {} = {}.{};\n", GenerateTab(deep + 1),
-                                    field.name.ToStringView(), typeName, blockName.ToStringView(),
-                                    WGSLDetail::SafeIdentifier(field.name.ToStringView()));
-                            }
-                        }
-                    }
-                }
-            }
             code += " ";
-            AppendLexicalTree(code, pFunction->pLexicalTree, deep, preCode, SR_UTILS_NS::String());
+            AppendLexicalTree(code, pFunction->pLexicalTree, deep, parameterAliases, SR_UTILS_NS::String());
         }
+
+        m_currentReturnType.clear();
 
         return;
     }

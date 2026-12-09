@@ -21,7 +21,24 @@ namespace SR_SRSL_NS {
         SR_NODISCARD SRSLCodeGenRes GenerateStages(SR_UTILS_NS::IAllocator* pAllocator, const SRSLShader* pShader) override;
 
     private:
-        SR_NODISCARD SR_UTILS_NS::String GenerateStage(ShaderStage stage, const SR_UTILS_NS::String& preCode = SR_UTILS_NS::String());
+        struct Varying {
+            SR_UTILS_NS::StringView name;
+            SR_UTILS_NS::String type;
+            bool isFlat = false;
+        };
+
+        SR_NODISCARD SR_UTILS_NS::String GenerateStage(ShaderStage stage, const SR_UTILS_NS::String& globalsCode = SR_UTILS_NS::String());
+
+        SR_NODISCARD SR_UTILS_NS::Vector<Varying> CollectVaryings() const;
+        SR_NODISCARD bool IsVaryingName(const SR_UTILS_NS::Vector<Varying>& varyings, SR_UTILS_NS::StringView name) const;
+        SR_NODISCARD bool IsSharedName(SR_UTILS_NS::StringView name) const;
+        SR_NODISCARD SR_UTILS_NS::String GetFallbackAttributeType(SR_UTILS_NS::VertexAttribute attribute) const;
+
+        SR_NODISCARD SR_UTILS_NS::String GenerateConstants(ShaderStage stage) const;
+        SR_NODISCARD SR_UTILS_NS::String GenerateMutableGlobals(ShaderStage stage) const;
+        SR_NODISCARD SR_UTILS_NS::String GenerateMutableGlobalsInit(ShaderStage stage) const;
+        SR_NODISCARD SR_UTILS_NS::String GeneratePrototypes(ShaderStage stage) const;
+        SR_NODISCARD static bool IsMutableGlobal(const SRSLVariable* pVariable);
 
         SR_NODISCARD SR_UTILS_NS::String GenerateVertexStage();
         SR_NODISCARD SR_UTILS_NS::String GenerateFragmentStage();
@@ -70,6 +87,8 @@ namespace SR_SRSL_NS {
 
     private:
         const SRSLShader* m_shader = nullptr;
+        /// код, который точка входа выполняет перед каждым return
+        const SR_UTILS_NS::String* m_pEntryPostCode = nullptr;
     };
 } // namespace SR_SRSL_NS
 

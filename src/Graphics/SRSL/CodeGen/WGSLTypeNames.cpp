@@ -101,14 +101,29 @@ namespace SR_SRSL_NS::WGSLDetail {
         static constexpr SR_UTILS_NS::StringView types[4][4] = {{"f32", "vec2<f32>", "vec3<f32>", "vec4<f32>"},
                                                                 {"i32", "vec2<i32>", "vec3<i32>", "vec4<i32>"},
                                                                 {"u32", "vec2<u32>", "vec3<u32>", "vec4<u32>"},
-                                                                {"f16", "vec2<f16>", "vec3<f16>", "vec4<f16>"}};
+                                                                /// форматы float16x* WebGPU подаются в шейдер как f32
+                                                                {"f32", "vec2<f32>", "vec3<f32>", "vec4<f32>"}};
         return types[static_cast<uint8_t>(CodeGenDetail::GetVertexScalarKind(format))][count - 1];
     }
 
     bool IsWGSLReservedKeyword(SR_UTILS_NS::StringView token) {
         SR_TRACY_ZONE;
         // https://www.w3.org/TR/WGSL/#reserved-words
-        static const SR_HTYPES_NS::FlatHashSet<SR_UTILS_NS::StringView> reserved = {"target",
+        static const SR_HTYPES_NS::FlatHashSet<SR_UTILS_NS::StringView> reserved = {"alias",
+                                                                                    "const_assert",
+                                                                                    "continuing",
+                                                                                    "diagnostic",
+                                                                                    "enable",
+                                                                                    "fn",
+                                                                                    "let",
+                                                                                    "loop",
+                                                                                    "override",
+                                                                                    "requires",
+                                                                                    "var",
+                                                                                    "NULL",
+                                                                                    "Self",
+                                                                                    "noncoherent",
+                                                                                    "target",
                                                                                     "result",
                                                                                     "output",
                                                                                     "input",
@@ -343,6 +358,113 @@ namespace SR_SRSL_NS::WGSLDetail {
                wgslType.find("bool") != SR_UTILS_NS::String::npos;
     }
 
+    char ScalarKind(SR_UTILS_NS::StringView wgslType) {
+        if (wgslType == "f32" || wgslType.starts_with("vec2<f32") || wgslType.starts_with("vec3<f32") || wgslType.starts_with("vec4<f32")) {
+            return 'f';
+        }
+        if (wgslType == "i32" || wgslType.starts_with("vec2<i32") || wgslType.starts_with("vec3<i32") || wgslType.starts_with("vec4<i32")) {
+            return 'i';
+        }
+        if (wgslType == "u32" || wgslType.starts_with("vec2<u32") || wgslType.starts_with("vec3<u32") || wgslType.starts_with("vec4<u32")) {
+            return 'u';
+        }
+        if (wgslType == "bool" || wgslType.starts_with("vec2<bool") || wgslType.starts_with("vec3<bool") || wgslType.starts_with("vec4<bool")) {
+            return 'b';
+        }
+        return 0;
+    }
+
+    uint32_t VectorSize(SR_UTILS_NS::StringView wgslType) {
+        if (wgslType == "f32" || wgslType == "i32" || wgslType == "u32" || wgslType == "bool") {
+            return 1;
+        }
+        if (wgslType.size() > 4 && wgslType.starts_with("vec") && wgslType[4] == '<') {
+            return static_cast<uint32_t>(wgslType[3] - '0');
+        }
+        return 0;
+    }
+
+    SR_UTILS_NS::StringView MakeNumericType(char scalarKind, uint32_t size) {
+        static constexpr SR_UTILS_NS::StringView types[4][4] = {
+            { "f32", "vec2<f32>", "vec3<f32>", "vec4<f32>" },
+            { "i32", "vec2<i32>", "vec3<i32>", "vec4<i32>" },
+            { "u32", "vec2<u32>", "vec3<u32>", "vec4<u32>" },
+            { "bool", "vec2<bool>", "vec3<bool>", "vec4<bool>" }
+        };
+
+        if (size == 0 || size > 4) {
+            return { };
+        }
+
+        switch (scalarKind) {
+            case 'f':
+                return types[0][size - 1];
+            case 'i':
+                return types[1][size - 1];
+            case 'u':
+                return types[2][size - 1];
+            case 'b':
+                return types[3][size - 1];
+            default:
+                return { };
+        }
+    }
+
+    uint32_t SwizzleIndex(char component) {
+        switch (component) {
+            case 'x':
+            case 'r':
+            case 's':
+                return 0;
+            case 'y':
+            case 'g':
+            case 't':
+                return 1;
+            case 'z':
+            case 'b':
+            case 'p':
+                return 2;
+            case 'w':
+            case 'a':
+            case 'q':
+                return 3;
+            default:
+                return 4;
+        }
+    }
+
+    SR_UTILS_NS::SizeType FindLast(SR_UTILS_NS::StringView text, char character) {
+        for (SR_UTILS_NS::SizeType i = text.size(); i > 0; --i) {
+            if (text[i - 1] == character) {
+                return i - 1;
+            }
+        }
+        return SR_UTILS_NS::StringView::npos;
+    }
+
+    SR_UTILS_NS::StringView ArrayElementType(SR_UTILS_NS::StringView arrayType) {
+        if (!arrayType.starts_with("array<") || arrayType.size() < 8) {
+            return { };
+        }
+
+        const auto lastComma = FindLast(arrayType, ',');
+        const auto lastAngle = FindLast(arrayType, '>');
+        const bool hasCount = lastComma != SR_UTILS_NS::StringView::npos && arrayType.find('>', lastComma) == lastAngle;
+        return arrayType.substr(6, (hasCount ? lastComma : lastAngle) - 6);
+    }
+
+    bool IsSwizzle(SR_UTILS_NS::StringView member) {
+        if (member.empty() || member.size() > 4) {
+            return false;
+        }
+        for (SR_UTILS_NS::SizeType i = 0; i < member.size(); ++i) {
+            if (SwizzleIndex(member[i]) > 3) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     bool IsNumericLiteral(SR_UTILS_NS::StringView token) {
         SR_TRACY_ZONE;
         if (token.empty()) {
@@ -408,6 +530,16 @@ namespace SR_SRSL_NS::WGSLDetail {
             return ""; // handled in GenerateExpression as %
         if (token == "atan")
             return "atan2";
+        if (token == "bitCount")
+            return "countOneBits";
+        if (token == "findMSB")
+            return "firstLeadingBit";
+        if (token == "findLSB")
+            return "firstTrailingBit";
+        if (token == "bitfieldExtract")
+            return "extractBits";
+        if (token == "bitfieldReverse")
+            return "reverseBits";
         // texture/textureSample/textureLod are handled specially in GenerateExpression
         // to inject the sampler argument — these mappings are kept as fallback identifiers.
         if (token == "texture")
@@ -423,23 +555,29 @@ namespace SR_SRSL_NS::WGSLDetail {
         if (token == "barrier")
             return "workgroupBarrier";
 
-        // GLSL builtins → WGSL equivalents
+        // GLSL builtins → модульные private-переменные, которые заполняет точка входа
         if (token == "gl_Position")
-            return "vsOut.position";
+            return "OUT_POSITION";
         if (token == "gl_FragCoord")
-            return "fsIn.position";
+            return "FRAG_COORD";
+        if (token == "gl_FragDepth")
+            return "FRAG_DEPTH";
+        if (token == "gl_PointSize")
+            return "_sr_point_size";
         if (token == "gl_VertexIndex")
-            return "vertexIndex";
+            return "VERTEX_INDEX";
+        if (token == "gl_InstanceIndex")
+            return "INSTANCE_INDEX";
         if (token == "gl_GlobalInvocationID")
-            return "global_id";
+            return "GLOBAL_INVOCATION_ID";
         if (token == "gl_LocalInvocationID")
-            return "local_id";
+            return "LOCAL_INVOCATION_ID";
         if (token == "gl_WorkGroupID")
-            return "workgroup_id";
+            return "WORK_GROUP_ID";
         if (token == "gl_NumWorkGroups")
-            return "num_workgroups";
+            return "NUM_WORK_GROUPS";
         if (token == "gl_LocalInvocationIndex")
-            return "local_index";
+            return "LOCAL_INVOCATION_INDEX";
 
         return token;
     }

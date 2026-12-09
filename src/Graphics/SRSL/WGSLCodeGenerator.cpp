@@ -48,6 +48,22 @@ namespace SR_SRSL_NS {
         CodeGenDetail::Append(code, "/// Shader type: ", SR_UTILS_NS::EnumReflector::ToStringAtom(pShader->GetType()), "\n\n");
 
         CollectDeclaredTypes(pShader);
+        CollectFunctionNames(pShader);
+
+        m_atomicFields.clear();
+        CollectAtomicFields(pShader->GetAnalyzedTree()->pLexicalTree);
+        {
+            SR_UTILS_NS::Set<SR_UTILS_NS::String> ssboAtomicFields;
+            for (auto&& [blockName, block] : pShader->GetSSBOBlocks()) {
+                for (auto&& field : block.fields) {
+                    SR_UTILS_NS::String fieldName(field.name);
+                    if (m_atomicFields.count(fieldName) > 0) {
+                        ssboAtomicFields.insert(fieldName);
+                    }
+                }
+            }
+            m_atomicFields = std::move(ssboAtomicFields);
+        }
 
         for (const auto* unit : pShader->GetAnalyzedTree()->pLexicalTree->lexicalTree) {
             if (unit->GetLexicalUnitType() != LexicalUnitType::Struct) { continue; }
@@ -86,6 +102,9 @@ namespace SR_SRSL_NS {
         // These are [[shared]] variables that must be passed from vertex to fragment via
         // VertexOutput interpolants. Collect them for inclusion in VertexOutput struct.
         auto&& sharedVars = pShader->GetShared();
+
+        const bool isVertexIndexInFragment = IsUsedInStage(pShader, ShaderStage::Fragment, "VERTEX_INDEX")
+            || IsUsedInStage(pShader, ShaderStage::Fragment, "gl_VertexIndex");
 
         // ---- VertexInput struct ----
         auto&& vertexLayoutDescriptions = pShader->GetCreateInfo().vertexLayoutDescriptions;
@@ -131,6 +150,9 @@ namespace SR_SRSL_NS {
                     SR_UTILS_NS::FormatTo(code, "\t@location({}) {}_s_{} : {},\n", locationIdx++, interpolate, name.ToStringView(), typeName);
                 }
             }
+            if (isVertexIndexInFragment) {
+                SR_UTILS_NS::FormatTo(code, "\t@location({}) @interpolate(flat) _sr_vertex_index : i32,\n", locationIdx++);
+            }
             code += "};\n\n";
         }
 
@@ -155,11 +177,13 @@ namespace SR_SRSL_NS {
             code += "\n";
         }
 
+        code += GenerateModuleVariables(pShader);
+
         // ---- FragmentOutput struct ----
         auto&& fragmentEntryPoint = SR_SRSL_ENTRY_POINTS.at(ShaderStage::Fragment);
         auto&& pFragmentStageFunction = pShader->GetAnalyzedTree()->pLexicalTree->FindFunction(fragmentEntryPoint);
 
-        bool hasFragmentOutput = false;
+        bool hasFragmentOutput = IsUsedInStage(pShader, ShaderStage::Fragment, "gl_FragDepth") || IsUsedInStage(pShader, ShaderStage::Fragment, "FRAG_DEPTH");
         for (auto&& macro : SR_SRSL_DEFAULT_OUT_LAYERS_USE_MACRO) {
             hasFragmentOutput = hasFragmentOutput || pShader->IsMacroDefined(macro);
         }
@@ -173,6 +197,9 @@ namespace SR_SRSL_NS {
                 }
                 ++outLocation;
             }
+            if (IsUsedInStage(pShader, ShaderStage::Fragment, "gl_FragDepth") || IsUsedInStage(pShader, ShaderStage::Fragment, "FRAG_DEPTH")) {
+                code += "\t@builtin(frag_depth) _sr_frag_depth : f32,\n";
+            }
             code += "};\n\n";
         }
 
@@ -181,7 +208,7 @@ namespace SR_SRSL_NS {
         if (pFragmentStageFunction && pFragmentUseStackFunction) {
             const bool isColorPassDefined = pShader->IsMacroDefined(SHADER_MACRO_SR_DEFINE_COLOR_PASS);
             const bool isColorUsed = isColorPassDefined || pFragmentUseStackFunction->IsVariableUsed("COLOR");
-            const bool isFragCoordUsed = pFragmentUseStackFunction->IsVariableUsed("FRAG_COORD");
+            const bool isFragCoordUsed = pFragmentUseStackFunction->IsVariableUsed("FRAG_COORD") || pFragmentUseStackFunction->IsVariableUsed("gl_FragCoord");
 
             if (isColorUsed) {
                 code += "var<private> COLOR : vec4<f32>;\n\n";

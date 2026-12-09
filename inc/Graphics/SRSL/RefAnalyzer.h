@@ -13,7 +13,7 @@ namespace SR_GRAPH_NS {
 
 namespace SR_SRSL_NS {
     struct SRSLUseStackHolder;
-    struct SRSLUseStack {
+    struct SR_GRAPHICS_DLL_API SRSLUseStack {
         using Ptr = std::shared_ptr<SRSLUseStack>;
 
         SR_NODISCARD SR_UTILS_NS::Set<SR_GRAPH_NS::ShaderStage> IsVariableUsedInEntryPointsExt(const std::string_view& name) const;
@@ -57,6 +57,7 @@ namespace SR_SRSL_NS {
         SR_NODISCARD SRSLUseStack::Ptr AnalyzeTree(Stack& stack, SRSLLexicalTree* pTree);
 
         void PreprocessUseStack(SRSLUseStack::Ptr& pUseStack, const SR_SRSL_NS::ShaderParams& params);
+        SR_NODISCARD bool HasRecursion(const SRSLUseStack& root, const SR_UTILS_NS::String& name, SR_UTILS_NS::Map<SR_UTILS_NS::String, uint8_t>& visitStates) const;
 
         void AnalyzeVariable(SRSLUseStack::Ptr& pUseStack, Stack& stack, SRSLVariable* pVariable);
         void AnalyzeExpression(SRSLUseStack::Ptr& pUseStack, Stack& stack, SRSLExpr* pExpr);

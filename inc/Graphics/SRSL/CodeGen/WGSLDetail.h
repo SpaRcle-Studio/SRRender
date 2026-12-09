@@ -29,6 +29,17 @@ namespace SR_SRSL_NS::WGSLDetail {
     uint32_t SquareMatrixDimension(SR_UTILS_NS::StringView wgslType);
     uint32_t MatrixColumns(SR_UTILS_NS::StringView wgslType);
 
+    /// 'f', 'i', 'u', 'b' для скаляров и векторов, 0 для остальных типов
+    char ScalarKind(SR_UTILS_NS::StringView wgslType);
+    /// 1 для скаляра, N для vecN, 0 для остальных типов
+    uint32_t VectorSize(SR_UTILS_NS::StringView wgslType);
+    SR_UTILS_NS::StringView MakeNumericType(char scalarKind, uint32_t size);
+    bool IsSwizzle(SR_UTILS_NS::StringView member);
+    SR_UTILS_NS::SizeType FindLast(SR_UTILS_NS::StringView text, char character);
+    /// "array<T, N>" и "array<T>" -> "T"
+    SR_UTILS_NS::StringView ArrayElementType(SR_UTILS_NS::StringView arrayType);
+    uint32_t SwizzleIndex(char component);
+
     bool IsWGSLReservedKeyword(SR_UTILS_NS::StringView token);
     bool IsCompoundAssignment(SR_UTILS_NS::StringView token);
     bool IsScalarType(SR_UTILS_NS::StringView wgslType);

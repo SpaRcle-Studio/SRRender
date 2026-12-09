@@ -173,7 +173,10 @@ namespace SR_SRSL_NS {
 
     class SRSLFunction : public SRSLLexicalUnit {
     public:
-        SRSLFunction(SR_UTILS_NS::IAllocator&) : SRSLLexicalUnit(LexicalUnitType::Function) { }
+        SRSLFunction(SR_UTILS_NS::IAllocator& allocator)
+            : SRSLLexicalUnit(LexicalUnitType::Function)
+            , args(&allocator)
+        { }
 
         SR_UTILS_NS::StringView ToString(uint32_t deep, SR_UTILS_NS::String& buffer) const override;
         SR_NODISCARD SR_UTILS_NS::StringView GetName() const { return pName->token; }

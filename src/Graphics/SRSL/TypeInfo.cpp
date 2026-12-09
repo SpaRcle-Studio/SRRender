@@ -25,7 +25,7 @@ namespace SR_SRSL_NS {
 
         if (pExpr->isArray) {
             if (pExpr->args.size() == 2) {
-                dimension.emplace_back(static_cast<uint64_t>(SRSLEvaluator::Instance().Evaluate(pExpr->args[1])));
+                dimension.emplace_back(static_cast<uint64_t>(SRSLEvaluator::Instance().Evaluate(pExpr->args[1], pAnalyzedTree)));
             }
             else {
                 dimension.emplace_back(0);
@@ -68,7 +68,7 @@ namespace SR_SRSL_NS {
 
         if (pExpr->isArray) {
             if (pExpr->args.size() == 2) {
-                multiplier = static_cast<uint64_t>(SRSLEvaluator::Instance().Evaluate(pExpr->args[1]));
+                multiplier = static_cast<uint64_t>(SRSLEvaluator::Instance().Evaluate(pExpr->args[1], pAnalyzedTree));
             }
             else {
                 return 0;
@@ -103,7 +103,7 @@ namespace SR_SRSL_NS {
 
         if (pExpr->isArray) {
             if (pExpr->args.size() == 2) {
-                multiplier = static_cast<uint64_t>(SRSLEvaluator::Instance().Evaluate(pExpr->args[1]));
+                multiplier = static_cast<uint64_t>(SRSLEvaluator::Instance().Evaluate(pExpr->args[1], pAnalyzedTree));
             }
             else {
                 return 0;
@@ -136,7 +136,27 @@ namespace SR_SRSL_NS {
     }
 
     uint64_t SRSLTypeInfo::GetStructSize(SR_UTILS_NS::StringView name, const SRSLAnalyzedTree* pAnalyzedTree) {
-        SRHalt("TODO");
+        if (!pAnalyzedTree || !pAnalyzedTree->pLexicalTree) {
+            return 0;
+        }
+
+        for (auto&& pUnit : pAnalyzedTree->pLexicalTree->lexicalTree) {
+            auto&& pStructure = dynamic_cast<const SRSLStructureStatement*>(pUnit);
+            if (!pStructure || !pStructure->pName || pStructure->pName->token != name || !pStructure->pLexicalTree) {
+                continue;
+            }
+
+            uint64_t size = 0;
+            for (auto&& pFieldUnit : pStructure->pLexicalTree->lexicalTree) {
+                auto&& pField = dynamic_cast<const SRSLVariable*>(pFieldUnit);
+                if (pField && pField->pType) {
+                    size += GetTypeSize(pField->pType, pAnalyzedTree);
+                }
+            }
+            return size;
+        }
+
+        SR_ERROR("SRSLTypeInfo::GetStructSize() : unknown type \"{}\"!", name);
         return 0;
     }
 

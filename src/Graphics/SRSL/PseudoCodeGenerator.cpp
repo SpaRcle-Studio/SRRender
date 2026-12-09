@@ -141,7 +141,11 @@ namespace SR_SRSL_NS {
             code += ")";
         }
         else if (pExpr->isArray) {
-            code += GenerateExpression(pExpr->args[0], 0) + "[" + GenerateExpression(pExpr->args[1], 0) + "]";
+            code += GenerateExpression(pExpr->args[0], 0) + "[";
+            if (pExpr->args.size() == 2 && pExpr->args[1]) {
+                code += GenerateExpression(pExpr->args[1], 0);
+            }
+            code += "]";
         }
         else if (pExpr->args.empty()) {
             code += pExpr->token;

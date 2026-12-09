@@ -220,13 +220,17 @@ namespace SR_SRSL_NS {
         { "int",          4         },
         { "float",        4         },
 
-        { "bvec2",        1 * 2     },
-        { "bvec3",        1 * 3     },
-        { "bvec4",        1 * 4     },
+        { "bvec2",        4 * 2     },
+        { "bvec3",        4 * 3     },
+        { "bvec4",        4 * 4     },
 
         { "ivec2",        4 * 2     },
         { "ivec3",        4 * 3     },
         { "ivec4",        4 * 4     },
+
+        { "uvec2",        4 * 2     },
+        { "uvec3",        4 * 3     },
+        { "uvec4",        4 * 4     },
 
         { "vec2",         4 * 2     },
         { "vec3",         4 * 3     },
@@ -240,6 +244,21 @@ namespace SR_SRSL_NS {
     bool IsShaderEntryPoint(SR_UTILS_NS::StringView name) {
         for (auto&& [stage, entryPoint] : SR_SRSL_ENTRY_POINTS) {
             if (entryPoint == name) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    bool IsShaderSetting(SR_UTILS_NS::StringView name) {
+        static constexpr SR_UTILS_NS::StringView settings[] = {
+            "ShaderType", "PolygonMode", "CullMode", "DepthCompare", "PrimitiveTopology",
+            "BlendEnabled", "BlendMode", "AlphaCoverage", "DepthWrite", "DepthTest", "VertexType"
+        };
+
+        for (auto&& setting : settings) {
+            if (setting == name) {
                 return true;
             }
         }

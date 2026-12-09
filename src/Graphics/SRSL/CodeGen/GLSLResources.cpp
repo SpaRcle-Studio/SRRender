@@ -21,7 +21,7 @@ namespace SR_SRSL_NS {
             SR_UTILS_NS::StringView fieldType = field.type;
             SR_UTILS_NS::StringView fieldName = field.name;
 
-            auto&& typeName = ReplaceToken(DescribeType(fieldType, m_shader->GetAnalyzedTree()).base, true);
+            auto&& typeName = ReplaceToken(DescribeType(fieldType, m_shader->GetAnalyzedTree()).base, false);
             auto&& dimension = DescribeType(fieldType, m_shader->GetAnalyzedTree()).dimensions;
 
             SR_UTILS_NS::String strDimension;
@@ -72,7 +72,7 @@ namespace SR_SRSL_NS {
 
                 hasUsage |= pFunction->IsVariableUsed(field.name);
 
-                auto&& typeName = ReplaceToken(DescribeType(field.type, m_shader->GetAnalyzedTree()).base, true);
+                auto&& typeName = ReplaceToken(DescribeType(field.type, m_shader->GetAnalyzedTree()).base, false);
                 auto&& dimension = DescribeType(field.type, m_shader->GetAnalyzedTree()).dimensions;
 
                 SR_UTILS_NS::String strDimension;
@@ -93,6 +93,9 @@ namespace SR_SRSL_NS {
         }
 
         for (auto&& [name, uniformBlock] : m_shader->GetSSBOBlocks()) {
+            if (uniformBlock.stages.count(stage) == 0) {
+                continue;
+            }
             GenerateSSBOBlock(uniformsCode, name, uniformBlock, pFunction);
         }
 
@@ -131,7 +134,7 @@ namespace SR_SRSL_NS {
             for (auto&& field : m_shader->GetPushConstants().fields) {
                 hasUsage |= pFunction->IsVariableUsed(field.name);
 
-                auto&& typeName = ReplaceToken(DescribeType(field.type, m_shader->GetAnalyzedTree()).base, true);
+                auto&& typeName = ReplaceToken(DescribeType(field.type, m_shader->GetAnalyzedTree()).base, false);
 
                 auto&& dimension = DescribeType(field.type, m_shader->GetAnalyzedTree()).dimensions;
 

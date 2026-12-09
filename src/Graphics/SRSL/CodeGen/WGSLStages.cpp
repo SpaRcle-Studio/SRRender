@@ -72,25 +72,23 @@ namespace SR_SRSL_NS {
         auto&& entryPoint = SR_SRSL_ENTRY_POINTS.at(ShaderStage::Vertex);
         auto&& pStageFunction = pShader->GetAnalyzedTree()->pLexicalTree->FindFunction(entryPoint);
         auto&& pUseStackFunction = pShader->GetUseStack()->FindFunction(entryPoint);
-        if (!pStageFunction) {
+        if (!pStageFunction || !pUseStackFunction) {
             return { };
         }
 
+        /// неявный LOD (производные) доступен только во fragment-стадии
+        const bool previousForceExplicitLod = m_forceExplicitTextureLod;
+        m_forceExplicitTextureLod = true;
+
         resultCode = GenerateDependencies(pShader, ShaderStage::Vertex);
 
-        const bool isOutPositionUsed = pUseStackFunction->IsVariableUsed("OUT_POSITION");
-
-        // Inject UBO field aliases, SSBO scalar aliases and push constant aliases (must be inside function, not module scope)
-        preCode += GenerateUniformBlockAliases(pShader, ShaderStage::Vertex);
-        preCode += GenerateSSBOBlockAliases(pShader, ShaderStage::Vertex);
-        preCode += GeneratePushConstantAliases(pShader, ShaderStage::Vertex);
+        const bool isOutPositionUsed = pUseStackFunction->IsVariableUsed("OUT_POSITION") || pUseStackFunction->IsVariableUsed("gl_Position");
+        const bool isVertexIndexUsed = IsUsedAnywhere(pShader, "VERTEX_INDEX") || IsUsedAnywhere(pShader, "gl_VertexIndex");
+        const bool isInstanceIndexUsed = IsUsedAnywhere(pShader, "INSTANCE_INDEX") || IsUsedAnywhere(pShader, "gl_InstanceIndex");
+        const bool isVertexIndexInFragment = IsUsedInStage(pShader, ShaderStage::Fragment, "VERTEX_INDEX") || IsUsedInStage(pShader, ShaderStage::Fragment, "gl_VertexIndex");
 
         preCode += GenerateTab(1);
         preCode += "var vsOut : VertexOutput;\n";
-        if (isOutPositionUsed) {
-            preCode += GenerateTab(1);
-            preCode += "var OUT_POSITION : vec4<f32>;\n";
-        }
 
         auto&& vertexLayoutDescriptions = pShader->GetCreateInfo().vertexLayoutDescriptions;
         if (vertexLayoutDescriptions.GetAttributesCount() > 0) {
@@ -102,14 +100,25 @@ namespace SR_SRSL_NS {
             SR_UTILS_NS::FormatTo(preCode, "{}{} = input.{}_INPUT;\n", GenerateTab(1), attributeName, attributeName);
         });
 
-        if (pShader->GetUseStack()->IsVariableUsedInEntryPoints("VERTEX_INDEX")) {
+        if (isVertexIndexUsed) {
             preCode += GenerateTab(1);
-            preCode += "var VERTEX_INDEX : u32 = vertexIndex;\n";
+            preCode += "VERTEX_INDEX = i32(vertexIndex);\n";
             if (!preArgs.empty()) {
                 preArgs += ", ";
             }
             preArgs += "@builtin(vertex_index) vertexIndex : u32";
         }
+
+        if (isInstanceIndexUsed) {
+            preCode += GenerateTab(1);
+            preCode += "INSTANCE_INDEX = i32(instanceIndex);\n";
+            if (!preArgs.empty()) {
+                preArgs += ", ";
+            }
+            preArgs += "@builtin(instance_index) instanceIndex : u32";
+        }
+
+        preCode += GenerateMutableGlobalsInit(pShader, ShaderStage::Vertex);
 
         if (isOutPositionUsed) {
             if (pShader->GetType() == ShaderType::PostProcessing) {
@@ -147,6 +156,11 @@ namespace SR_SRSL_NS {
             }
         }
 
+        if (isVertexIndexInFragment) {
+            postCode += GenerateTab(1);
+            postCode += "vsOut._sr_vertex_index = VERTEX_INDEX;\n";
+        }
+
         postCode += GenerateTab(1);
         postCode += "return vsOut;\n";
 
@@ -154,6 +168,8 @@ namespace SR_SRSL_NS {
 
         static const SR_UTILS_NS::String vertexOutputId = "VertexOutput";
         AppendFunction(resultCode, pStageFunction, 0, preArgs, preCode, postCode, vertexOutputId);
+
+        m_forceExplicitTextureLod = previousForceExplicitLod;
 
         return resultCode;
     }
@@ -175,14 +191,11 @@ namespace SR_SRSL_NS {
         const bool isColorPassDefined = pShader->IsMacroDefined(SHADER_MACRO_SR_DEFINE_COLOR_PASS);
         const bool isCascadedMapPassDefined = pShader->IsMacroDefined(SHADER_MACRO_SR_DEFINE_CASCADED_SHADOW_MAP_PASS);
         const bool isColorUsed = isColorPassDefined || pUseStackFunction->IsVariableUsed("COLOR");
-        const bool isFragCoordUsed = pUseStackFunction->IsVariableUsed("FRAG_COORD");
+        const bool isFragCoordUsed = pUseStackFunction->IsVariableUsed("FRAG_COORD") || pUseStackFunction->IsVariableUsed("gl_FragCoord");
+        const bool isFragDepthUsed = pUseStackFunction->IsVariableUsed("FRAG_DEPTH") || pUseStackFunction->IsVariableUsed("gl_FragDepth");
+        const bool isVertexIndexUsed = pUseStackFunction->IsVariableUsed("VERTEX_INDEX") || pUseStackFunction->IsVariableUsed("gl_VertexIndex");
 
         code = GenerateDependencies(pShader, ShaderStage::Fragment);
-
-        // Inject UBO field aliases, SSBO scalar aliases and push constant aliases
-        preCode += GenerateUniformBlockAliases(pShader, ShaderStage::Fragment);
-        preCode += GenerateSSBOBlockAliases(pShader, ShaderStage::Fragment);
-        preCode += GeneratePushConstantAliases(pShader, ShaderStage::Fragment);
 
         // Fragment input: vertex output interpolants
         SR_UTILS_NS::String fragArgs;
@@ -190,15 +203,30 @@ namespace SR_SRSL_NS {
         auto&& sharedVarsF = pShader->GetShared();
         const bool needsFsIn = vertexLayoutDescriptions.GetAttributesCount() > 0
                             || isFragCoordUsed
+                            || isFragDepthUsed
+                            || isVertexIndexUsed
                             || !sharedVarsF.empty();
         if (needsFsIn) {
             fragArgs = "fsIn : VertexOutput";
         }
 
+        /// FRAG_COORD читают и вспомогательные функции, поэтому это модульная переменная, а не локальная
         if (isFragCoordUsed) {
             preCode += GenerateTab(1);
-            preCode += "var FRAG_COORD : vec4<f32> = fsIn.position;\n\n";
+            preCode += "FRAG_COORD = fsIn.position;\n\n";
         }
+
+        if (isFragDepthUsed) {
+            preCode += GenerateTab(1);
+            preCode += "FRAG_DEPTH = fsIn.position.z;\n";
+        }
+
+        if (isVertexIndexUsed) {
+            preCode += GenerateTab(1);
+            preCode += "VERTEX_INDEX = fsIn._sr_vertex_index;\n";
+        }
+
+        preCode += GenerateMutableGlobalsInit(pShader, ShaderStage::Fragment);
 
         // Copy vertex interpolants into private vars
         vertexLayoutDescriptions.ForEachAttribute([&](const SR_UTILS_NS::VertexAttributeDescription& vertexAttribute, uint32_t) {
@@ -228,14 +256,14 @@ namespace SR_SRSL_NS {
         uint64_t outLocation = 0;
         for (auto&& layer : SR_SRSL_DEFAULT_OUT_LAYERS) {
             const bool isNeedMain = layer == SR_SRSL_MAIN_OUT_LAYER && isColorUsed;
-            if (isNeedMain || pUseStackFunction->IsVariableUsed(layer)) {
+            if (isNeedMain && !pUseStackFunction->IsVariableUsed(layer)) {
                 preCode += GenerateTab(1);
                 SR_UTILS_NS::FormatTo(preCode, "var {} : vec4<f32>; /// location {}\n", layer, outLocation);
             }
             ++outLocation;
         }
 
-        bool hasFragmentOutput = false;
+        bool hasFragmentOutput = isFragDepthUsed;
         for (auto&& macro : SR_SRSL_DEFAULT_OUT_LAYERS_USE_MACRO) {
             hasFragmentOutput = hasFragmentOutput || pShader->IsMacroDefined(macro);
         }
@@ -258,7 +286,13 @@ namespace SR_SRSL_NS {
                 postCode += "fragment_color_buffer_discard();\n";
             }
             preCode += GenerateTab(1);
-            SR_UTILS_NS::FormatTo(preCode, "COLOR = vec4<f32>({}, 1.0);\n", SHADER_PC_COLOR_BUFFER_VALUE);
+            auto&& qualified = m_fieldToQualified.find(SHADER_PC_COLOR_BUFFER_VALUE.ToStringView());
+            if (qualified != m_fieldToQualified.end()) {
+                SR_UTILS_NS::FormatTo(preCode, "COLOR = vec4<f32>({}, 1.0);\n", qualified->second);
+            }
+            else {
+                SR_UTILS_NS::FormatTo(preCode, "COLOR = vec4<f32>({}, 1.0);\n", SHADER_PC_COLOR_BUFFER_VALUE);
+            }
         }
         else if (isCascadedMapPassDefined) {
             const bool discardExists = pShader->GetAnalyzedTree()->pLexicalTree->FindFunction("fragment_depth_buffer_discard") != nullptr;
@@ -279,6 +313,11 @@ namespace SR_SRSL_NS {
                     }
                 }
                 ++outLocation;
+            }
+
+            if (isFragDepthUsed) {
+                postCode += GenerateTab(1);
+                postCode += "fsOut._sr_frag_depth = FRAG_DEPTH;\n";
             }
 
             postCode += GenerateTab(1);
@@ -307,45 +346,34 @@ namespace SR_SRSL_NS {
             return { };
         }
 
-        // Inject UBO field aliases, SSBO scalar aliases and push constant aliases
-        preCode += GenerateUniformBlockAliases(pShader, ShaderStage::Compute);
-        preCode += GenerateSSBOBlockAliases(pShader, ShaderStage::Compute);
-        preCode += GeneratePushConstantAliases(pShader, ShaderStage::Compute);
-
-        // Always declare ALL compute builtins as parameters.
-        // The shader body may use gl_GlobalInvocationID, gl_LocalInvocationIndex etc. directly
-        // (which ReplaceToken maps to the WGSL builtin names), so they must be in scope regardless
-        // of whether the SRSL alias (GLOBAL_INVOCATION_ID etc.) was used.
         preArgs = "@builtin(global_invocation_id) global_id : vec3<u32>, "
                   "@builtin(workgroup_id) workgroup_id : vec3<u32>, "
                   "@builtin(num_workgroups) num_workgroups : vec3<u32>, "
                   "@builtin(local_invocation_id) local_id : vec3<u32>, "
                   "@builtin(local_invocation_index) local_index : u32";
 
-        if (pShader->GetUseStack()->IsVariableUsedInEntryPoints("GLOBAL_INVOCATION_ID")) {
-            preCode += GenerateTab(1);
-            preCode += "var GLOBAL_INVOCATION_ID : vec3<u32> = global_id;\n";
+        struct ComputeBuiltIn {
+            SR_UTILS_NS::StringView name;
+            SR_UTILS_NS::StringView alias;
+            SR_UTILS_NS::StringView source;
+        };
+
+        static constexpr ComputeBuiltIn builtIns[] = {
+            { "GLOBAL_INVOCATION_ID", "gl_GlobalInvocationID", "global_id" },
+            { "WORK_GROUP_ID", "gl_WorkGroupID", "workgroup_id" },
+            { "NUM_WORK_GROUPS", "gl_NumWorkGroups", "num_workgroups" },
+            { "LOCAL_INVOCATION_ID", "gl_LocalInvocationID", "local_id" },
+            { "LOCAL_INVOCATION_INDEX", "gl_LocalInvocationIndex", "local_index" },
+        };
+
+        /// встроенные значения - модульные переменные, их читают и вспомогательные функции
+        for (auto&& builtIn : builtIns) {
+            if (pUseStackFunction->IsVariableUsed(builtIn.name) || pUseStackFunction->IsVariableUsed(builtIn.alias)) {
+                SR_UTILS_NS::FormatTo(preCode, "{}{} = {};\n", GenerateTab(1), builtIn.name, builtIn.source);
+            }
         }
 
-        if (pShader->GetUseStack()->IsVariableUsedInEntryPoints("WORK_GROUP_ID")) {
-            preCode += GenerateTab(1);
-            preCode += "var WORK_GROUP_ID : vec3<u32> = workgroup_id;\n";
-        }
-
-        if (pShader->GetUseStack()->IsVariableUsedInEntryPoints("NUM_WORK_GROUPS")) {
-            preCode += GenerateTab(1);
-            preCode += "var NUM_WORK_GROUPS : vec3<u32> = num_workgroups;\n";
-        }
-
-        if (pShader->GetUseStack()->IsVariableUsedInEntryPoints("LOCAL_INVOCATION_ID")) {
-            preCode += GenerateTab(1);
-            preCode += "var LOCAL_INVOCATION_ID : vec3<u32> = local_id;\n";
-        }
-
-        if (pShader->GetUseStack()->IsVariableUsedInEntryPoints("LOCAL_INVOCATION_INDEX")) {
-            preCode += GenerateTab(1);
-            preCode += "var LOCAL_INVOCATION_INDEX : u32 = local_index;\n";
-        }
+        preCode += GenerateMutableGlobalsInit(pShader, ShaderStage::Compute);
 
         // Emit @workgroup_size decorator
         auto&& computeGroupSize = pShader->GetComputeWorkGroupSize();
@@ -367,9 +395,14 @@ namespace SR_SRSL_NS {
             }
         }
 
+        const bool previousForceExplicitLod = m_forceExplicitTextureLod;
+        m_forceExplicitTextureLod = true;
+
         code = GenerateDependencies(pShader, ShaderStage::Compute);
         code += workgroupDecorator;
         AppendFunction(code, pStageFunction, 0, preArgs, preCode);
+
+        m_forceExplicitTextureLod = previousForceExplicitLod;
 
         return code;
     }

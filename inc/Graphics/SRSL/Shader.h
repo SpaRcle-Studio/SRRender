@@ -39,7 +39,8 @@ namespace SR_SRSL_NS {
             std::optional<ShaderPropertyData> defaultValue;
         };
 
-        void Align(const SRSLAnalyzedTree* pAnalyzedTree);
+        /// @param isStd140 uniform-блок (std140), иначе push-константы (std430)
+        SR_NODISCARD bool Align(const SRSLAnalyzedTree* pAnalyzedTree, bool isStd140);
 
         std::optional<bool> isReadOnly; /// true - read only, false - write only, nullopt - read/write
         bool isVolatile = false;
@@ -122,6 +123,9 @@ namespace SR_SRSL_NS {
         SR_NODISCARD uint64_t GetHash() const;
 
         bool Prepare();
+        SR_NODISCARD bool CheckDuplicateFunctions() const;
+        void CollectWrittenVariables(const SRSLExpr* pExpr, SR_UTILS_NS::Set<SR_UTILS_NS::String>& writtenVariables) const;
+        void CollectWrittenVariables(const SRSLLexicalTree* pTree, SR_UTILS_NS::Set<SR_UTILS_NS::String>& writtenVariables) const;
         bool PrepareSettings();
         bool PrepareUniformBlocks();
         bool PrepareSamplers();

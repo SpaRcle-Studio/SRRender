@@ -34,6 +34,14 @@ namespace SR_SRSL_NS {
             }
         }
 
+        if (!IsHasErrors() && (m_ifStack.size() > 1 || m_deadBranches > 0)) {
+            m_result.AddError(SR_UTILS_NS::LexerDetails::LexerMessage(SRSLReturnCode::UnexceptedError).SetDescription("Unterminated #if/#ifdef/#ifndef!"));
+        }
+
+        if (!IsHasErrors() && m_state != PPState::Idle) {
+            m_result.AddError(SR_UTILS_NS::LexerDetails::LexerMessage(SRSLReturnCode::UnexceptedError).SetDescription("Incomplete preprocessor directive at the end of file!"));
+        }
+
         includes = std::move(m_includes);
         for (auto&& include : includes) {
             SRAssert(!include.name.ToStringView().starts_with(CoreResLoader::GetResPath()));
@@ -57,6 +65,8 @@ namespace SR_SRSL_NS {
         m_state = PPState::Idle;
         m_ifStack = {};
         m_ifStack.emplace_back(true);
+        m_ifTaken = {};
+        m_ifTaken.emplace_back(true);
         m_includes.clear();
         m_include.clear();
     }
@@ -79,6 +89,37 @@ namespace SR_SRSL_NS {
 
     const Lexem* SRSLPreProcessor::GetCurrentLexem() const {
         return GetLexem(0);
+    }
+
+    bool SRSLPreProcessor::ProcessConditionExpression(const Lexem& directive, bool& condition) {
+        const int64_t startLexem = m_currentLexem;
+        m_expressionLexems.clear();
+
+        while (GetCurrentLexem() && GetCurrentLexem()->kind != LexemKind::MacroEnd) {
+            m_expressionLexems.emplace_back(*GetCurrentLexem());
+            m_currentLexem++;
+        }
+
+        m_lexems.erase(m_lexems.begin() + startLexem, m_lexems.begin() + m_currentLexem);
+        m_currentLexem = startLexem;
+
+        if (m_expressionLexems.empty()) {
+            m_result.AddError(SR_UTILS_NS::LexerDetails::LexerMessage(SRSLReturnCode::EmptyExpression, &directive).SetDescription("Condition expected!"));
+            return false;
+        }
+
+        auto&& [pExpr, result] = SRSLMathExpression::Instance().Analyze(m_pAllocator, m_expressionLexems);
+        if (!pExpr || result.HasErrors() || result.processedLexems < m_expressionLexems.size()) {
+            m_result.AddError(SR_UTILS_NS::LexerDetails::LexerMessage(SRSLReturnCode::InvalidExpression, &directive).SetDescription("Invalid preprocessor condition!"));
+            return false;
+        }
+
+        if (!SRSLEvaluator::Instance().MacroEvaluate(pExpr, *m_params, condition)) {
+            m_result.AddError(SR_UTILS_NS::LexerDetails::LexerMessage(SRSLReturnCode::InvalidExpression, &directive).SetDescription("Preprocessor condition cannot be evaluated!"));
+            return false;
+        }
+
+        return true;
     }
 
     void SRSLPreProcessor::ProcessMain() {
@@ -121,12 +162,8 @@ namespace SR_SRSL_NS {
                     include.name = SR_EXCHANGE(m_include, {});
                     SRAssert(!include.name.ToStringView().starts_with(CoreResLoader::GetResPath()));
 
-                    auto&& lexems = SR_UTILS_NS::Lexer::Instance().Parse(m_pAllocator, 256, includePath, include.buffer, m_include.size());
-                    if (lexems.empty()) {
-                        SR_ERROR("SRSLPreProcessor::ProcessMain() : failed to parse lexems!\n\tPath: " + includePath.ToString());
-                        m_result.AddError(SR_UTILS_NS::LexerDetails::LexerMessage(SRSLReturnCode::IncludeError, GetCurrentLexem())).SetDescription(includePath.ToString());
-                        return;
-                    }
+                    const auto fileIndex = static_cast<uint16_t>(m_includes.size() - 1);
+                    auto&& lexems = SR_UTILS_NS::Lexer::Instance().Parse(m_pAllocator, 256, includePath, include.buffer, fileIndex);
 
                     m_lexems.insert(m_lexems.begin() + m_currentLexem, lexems.begin(), lexems.end());
 
@@ -137,71 +174,79 @@ namespace SR_SRSL_NS {
             case LexemKind::Identifier:
                 if (m_state == PPState::MacroName) {
                     std::string_view value = GetCurrentLexem()->value;
+                    const bool isActive = m_ifStack.back();
 
-                    if (m_ifStack.back() && value == "include") {
+                    if (isActive && value == "include") {
                         m_state = PPState::IncludeOpen;
                         m_lexems.erase(m_lexems.begin() + m_currentLexem);
                     }
-                    else if (value == "define") {
-                        m_lexems.erase(m_lexems.begin() + m_currentLexem);
-                        std::string_view macroName = GetCurrentLexem() ? GetCurrentLexem()->value : "";
-                        m_params->AddDefine(macroName);
+                    else if (value == "define" || value == "undef") {
+                        const Lexem directive = *GetCurrentLexem();
                         m_lexems.erase(m_lexems.begin() + m_currentLexem);
                         m_state = PPState::Idle;
-                    }
-                    else if (value == "undef") {
+
+                        if (!GetCurrentLexem() || GetCurrentLexem()->kind != LexemKind::Identifier) {
+                            m_result.AddError(SR_UTILS_NS::LexerDetails::LexerMessage(SRSLReturnCode::WrongMacroName, &directive).SetDescription("Macro name expected!"));
+                            return;
+                        }
+
+                        if (isActive && value == "define") {
+                            m_params->AddDefine(GetCurrentLexem()->value);
+                        }
+                        else if (isActive) {
+                            m_params->RemoveDefine(GetCurrentLexem()->value);
+                        }
+
                         m_lexems.erase(m_lexems.begin() + m_currentLexem);
-                        std::string_view macroName = GetCurrentLexem() ? GetCurrentLexem()->value : "";
-                        m_params->RemoveDefine(macroName);
-                        m_lexems.erase(m_lexems.begin() + m_currentLexem);
-                        m_state = PPState::Idle;
                     }
                     else if (value == "if" || value == "ifdef" || value == "ifndef")
                     {
-                        if (!m_ifStack.back()) {
+                        if (!isActive) {
                             m_lexems.erase(m_lexems.begin() + m_currentLexem);
                             m_state = PPState::Idle;
                             ++m_deadBranches;
                             break;
                         }
+
+                        const Lexem directive = *GetCurrentLexem();
                         m_state = PPState::Idle;
                         m_lexems.erase(m_lexems.begin() + m_currentLexem);
+
+                        bool condition = false;
+
                         if (value == "if") {
-                            const int64_t startLexem = m_currentLexem;
-                            m_expressionLexems.clear();
-                            while (GetCurrentLexem()->kind != LexemKind::MacroEnd) {
-                                m_expressionLexems.emplace_back(*GetCurrentLexem());
-                                m_currentLexem++;
+                            if (!ProcessConditionExpression(directive, condition)) {
+                                return;
                             }
-
-                            m_lexems.erase(m_lexems.begin() + startLexem, m_lexems.begin() + m_currentLexem);
-                            /// лексемы выражения удалены - текущая лексема снова на startLexem (MacroEnd)
-                            m_currentLexem = startLexem;
-
-                            auto&& result = SRSLMathExpression::Instance().Analyze(m_pAllocator, m_expressionLexems);
-                            if (!result.first) {
-                                SR_ERROR("SRSLPreProcessor::ProcessMain() : failed to evaluate expression!\n\tExpression: {}", result.second.ToString(m_includes));
-                                m_ifStack.emplace_back(false);
-                            }
-                            else {
-                                const bool expression = SRSLEvaluator::Instance().MacroEvaluate(result.first, *m_params);
-                                /// выражение выделено в m_pAllocator (арена), освобождается вместе с ним
-                                m_ifStack.emplace_back(expression && m_ifStack.back());
-                            }
-                        }
-                        else if (value == "ifdef") {
-                            std::string_view macroName = GetCurrentLexem() ? GetCurrentLexem()->value : "";
-                            m_lexems.erase(m_lexems.begin() + m_currentLexem);
-                            m_ifStack.emplace_back(m_params->IsDefined(macroName) && m_ifStack.back());
-                        }
-                        else if (value == "ifndef") {
-                            std::string_view macroName = GetCurrentLexem() ? GetCurrentLexem()->value : "";
-                            m_lexems.erase(m_lexems.begin() + m_currentLexem);
-                            m_ifStack.emplace_back(!m_params->IsDefined(macroName) && m_ifStack.back());
                         }
                         else {
-                            SRHalt("Not implemented!");
+                            if (!GetCurrentLexem() || GetCurrentLexem()->kind != LexemKind::Identifier) {
+                                m_result.AddError(SR_UTILS_NS::LexerDetails::LexerMessage(SRSLReturnCode::WrongMacroName, &directive).SetDescription("Macro name expected!"));
+                                return;
+                            }
+                            condition = m_params->IsDefined(GetCurrentLexem()->value) == (value == "ifdef");
+                            m_lexems.erase(m_lexems.begin() + m_currentLexem);
                         }
+
+                        m_ifStack.emplace_back(condition);
+                        m_ifTaken.emplace_back(condition);
+                    }
+                    else if (value == "elif" && m_deadBranches == 0) {
+                        const Lexem directive = *GetCurrentLexem();
+                        m_state = PPState::Idle;
+                        if (m_ifStack.size() <= 1) {
+                            m_result.AddError(SR_UTILS_NS::LexerDetails::LexerMessage(SRSLReturnCode::UnknownLexem, &directive).SetDescription("Unexpected elif!"));
+                            return;
+                        }
+                        m_lexems.erase(m_lexems.begin() + m_currentLexem);
+
+                        bool condition = false;
+                        if (!ProcessConditionExpression(directive, condition)) {
+                            return;
+                        }
+
+                        m_ifStack.back() = !m_ifTaken.back() && condition;
+                        m_ifTaken.back() = m_ifTaken.back() || condition;
                     }
                     else if (value == "else" && m_deadBranches == 0) {
                         m_state = PPState::Idle;
@@ -209,9 +254,8 @@ namespace SR_SRSL_NS {
                             m_result.AddError(SR_UTILS_NS::LexerDetails::LexerMessage(SRSLReturnCode::UnknownLexem, GetCurrentLexem()).SetDescription("Unexpected else!"));
                             return;
                         }
-                        bool top = m_ifStack.back();
-                        m_ifStack.pop_back();
-                        m_ifStack.emplace_back(!top && m_ifStack.back());
+                        m_ifStack.back() = !m_ifTaken.back();
+                        m_ifTaken.back() = true;
                         m_lexems.erase(m_lexems.begin() + m_currentLexem);
                     }
                     else if (value == "endif") {
@@ -228,6 +272,7 @@ namespace SR_SRSL_NS {
                             return;
                         }
                         m_ifStack.pop_back();
+                        m_ifTaken.pop_back();
                         m_lexems.erase(m_lexems.begin() + m_currentLexem);
                     }
                     else if (m_ifStack.back()) {
@@ -274,6 +319,13 @@ namespace SR_SRSL_NS {
                         m_result.AddError(SR_UTILS_NS::LexerDetails::LexerMessage(SRSLReturnCode::UnknownLexem, GetCurrentLexem()));
                         return;
                 }
+                break;
+            case LexemKind::MacroEnd:
+                if (m_state != PPState::Idle) {
+                    m_result.AddError(SR_UTILS_NS::LexerDetails::LexerMessage(SRSLReturnCode::UnexceptedLexem, GetLexem(-1)).SetDescription("Incomplete preprocessor directive!"));
+                    return;
+                }
+                ++m_currentLexem;
                 break;
             default:
                 ++m_currentLexem;

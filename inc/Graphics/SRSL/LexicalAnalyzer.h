@@ -39,6 +39,13 @@ namespace SR_SRSL_NS {
         SR_NODISCARD const SR_UTILS_NS::LexerDetails::Lexem* GetLexem(int64_t offset) const;
         SR_NODISCARD const SR_UTILS_NS::LexerDetails::Lexem* GetCurrentLexem() const;
 
+        template<typename T> SR_NODISCARD T* GetLastUnit() const {
+            if (m_lexicalTree.empty() || m_lexicalTree.back()->lexicalTree.empty()) {
+                return nullptr;
+            }
+            return dynamic_cast<T*>(m_lexicalTree.back()->lexicalTree.back());
+        }
+
     private:
         SR_UTILS_NS::Vector<SRSLLexicalTree*> m_lexicalTree;
         SR_UTILS_NS::IAllocator* m_pAllocator = nullptr;

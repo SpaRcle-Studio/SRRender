@@ -10,25 +10,32 @@
 namespace SR_SRSL_NS {
     SR_UTILS_NS::String WGSLGenerator::GenerateUniforms(const SRSLShader* pShader) const {
         SR_TRACY_ZONE;
-        // This function generates the combined uniforms block for the whole shader module.
-        // It should be called ONCE per shader, not per stage.
         SR_UTILS_NS::String code;
+
+        m_fieldToQualified.clear();
+
+        auto&& registerQualified = [this](SR_UTILS_NS::StringView blockVarName, SR_UTILS_NS::StringView fieldName) {
+            auto&& qualifiedName = m_fieldToQualified[fieldName];
+            qualifiedName = SR_UTILS_NS::String(&m_scratch);
+            qualifiedName.reserve(blockVarName.size() + 2 + fieldName.size());
+            CodeGenDetail::Append(qualifiedName, blockVarName, ".");
+            WGSLDetail::AppendIdentifier(qualifiedName, fieldName);
+        };
 
         // ---- Uniform Blocks → @group(0) @binding(N) var<uniform> Name : StructName; ----
         for (auto&& [name, uniformBlock] : pShader->GetUniformBlocks()) {
-            // Emit an anonymous struct for the UBO fields
             SR_UTILS_NS::String structName;
             structName.reserve(name.size() + 2);
             CodeGenDetail::Append(structName, name.ToStringView(), "_t");
             CodeGenDetail::Append(code, "struct ", structName, " {\n");
             for (auto&& field : uniformBlock.fields) {
-                auto&& baseType = WGSLDetail::GenerateType(
-                    DescribeType(field.type, pShader->GetAnalyzedTree()).base
-                );
-                if (baseType.empty()) { continue; }
                 SR_UTILS_NS::StringView fieldType = GetResourceType(field.type);
+                if (fieldType.empty()) {
+                    continue;
+                }
                 SR_UTILS_NS::FormatTo(code, "\t// ({} bytes) {}\n", field.size, field.isPublic ? "public" : "private");
-                SR_UTILS_NS::FormatTo(code, "\t{} : {},\n", field.name.ToStringView(), fieldType);
+                SR_UTILS_NS::FormatTo(code, "\t{} : {},\n", WGSLDetail::SafeIdentifier(field.name.ToStringView()), fieldType);
+                registerQualified(name.ToStringView(), field.name.ToStringView());
             }
             code += "};\n";
             SR_UTILS_NS::FormatTo(code, "@group(0) @binding({}) var<uniform> {} : {};\n\n",
@@ -36,12 +43,7 @@ namespace SR_SRSL_NS {
         }
 
         // ---- SSBO Blocks → struct StorageBuffer_<Name> + var<storage> ----
-        // Always emit a wrapper struct so that field names remain stable and accessible
-        // via blockVar.fieldName. The expression generator rewrites bare field references
-        // (e.g. `samples[i]`) to their qualified form (e.g. `SSAOKernel.samples[i]`).
-        m_ssboFieldToQualified.clear();
         for (auto&& [name, ssboBlock] : pShader->GetSSBOBlocks()) {
-            // Determine access mode
             SR_UTILS_NS::StringView accessMode = "read_write";
             if (ssboBlock.isReadOnly.has_value()) {
                 accessMode = ssboBlock.isReadOnly.value() ? "read" : "read_write";
@@ -53,21 +55,35 @@ namespace SR_SRSL_NS {
             CodeGenDetail::Append(structName, "StorageBuffer_", blockVarName);
 
             CodeGenDetail::Append(code, "struct ", structName, " {\n");
-            for (auto&& field : ssboBlock.fields) {
-                auto&& baseType = WGSLDetail::GenerateType(
-                    DescribeType(field.type, pShader->GetAnalyzedTree()).base
-                );
-                if (baseType.empty()) { continue; }
-                SR_UTILS_NS::StringView fieldType = GetResourceType(field.type);
-                SR_UTILS_NS::FormatTo(code, "\t{} : {},\n", field.name.ToStringView(), fieldType);
 
-                // Register field → qualified access for expression rewriting
-                const SR_UTILS_NS::StringView fieldName = field.name.ToStringView();
-                auto& qualifiedName = m_ssboFieldToQualified[fieldName];
-                qualifiedName = SR_UTILS_NS::String(&m_scratch);
-                qualifiedName.reserve(blockVarName.size() + 1 + fieldName.size());
-                CodeGenDetail::Append(qualifiedName, blockVarName, ".", fieldName);
+            /// массив без размера допустим только последним полем структуры
+            static constexpr bool passes[] = { false, true };
+            for (const bool isRuntimeArrayPass : passes) {
+                for (auto&& field : ssboBlock.fields) {
+                    auto&& dimensions = DescribeType(field.type, pShader->GetAnalyzedTree()).dimensions;
+                    const bool isRuntimeArray = !dimensions.empty() && dimensions.front() == 0;
+                    if (isRuntimeArray != isRuntimeArrayPass) {
+                        continue;
+                    }
+
+                    SR_UTILS_NS::StringView fieldType = GetResourceType(field.type);
+                    if (fieldType.empty()) {
+                        continue;
+                    }
+
+                    SR_UTILS_NS::String atomicType;
+                    if (m_atomicFields.count(SR_UTILS_NS::String(field.name)) > 0) {
+                        SR_UTILS_NS::String elementType;
+                        CodeGenDetail::Append(elementType, "atomic<", WGSLDetail::GenerateType(DescribeType(field.type, pShader->GetAnalyzedTree()).base), ">");
+                        atomicType = WGSLDetail::ToWGSLArrayType(elementType, dimensions);
+                        fieldType = atomicType;
+                    }
+
+                    SR_UTILS_NS::FormatTo(code, "\t{} : {},\n", WGSLDetail::SafeIdentifier(field.name.ToStringView()), fieldType);
+                    registerQualified(blockVarName, field.name.ToStringView());
+                }
             }
+
             code += "};\n";
             SR_UTILS_NS::FormatTo(code, "@group(0) @binding({}) var<storage, {}> {} : {};\n\n",
                 ssboBlock.binding, accessMode, blockVarName, structName);
@@ -104,16 +120,16 @@ namespace SR_SRSL_NS {
             ++samplerBinding;
         }
 
-        // ---- Push constants → emulated as @group(2) @binding(0) var<uniform> PushConstants : PushConstants_t ----
-        // WGSL does NOT allow module-scope variable initializers that reference uniform buffers.
-        // We emit only the struct and binding declaration here; the field aliases are emitted
-        // as function-local `let` statements in preCode of each stage function.
+        // ---- Push constants → emulated as @group(2) @binding(0) var<uniform> _pushConstants : PushConstants_t ----
         if (!pShader->GetPushConstants().fields.empty()) {
             code += "struct PushConstants_t {\n";
             for (auto&& field : pShader->GetPushConstants().fields) {
-                    const SR_UTILS_NS::StringView typeName = GetResourceType(field.type);
-                if (typeName.empty()) { continue; }
+                const SR_UTILS_NS::StringView typeName = GetResourceType(field.type);
+                if (typeName.empty()) {
+                    continue;
+                }
                 SR_UTILS_NS::FormatTo(code, "\t{} : {},\n", WGSLDetail::SafeIdentifier(field.name.ToStringView()), typeName);
+                registerQualified("_pushConstants", field.name.ToStringView());
             }
             code += "};\n";
             code += "@group(2) @binding(0) var<uniform> _pushConstants : PushConstants_t;\n\n";
@@ -122,136 +138,252 @@ namespace SR_SRSL_NS {
         return code;
     }
 
-    SR_UTILS_NS::String WGSLGenerator::GeneratePushConstantAliases(const SRSLShader* pShader, ShaderStage stage) const {
-        SR_TRACY_ZONE;
-        SR_UTILS_NS::String code;
-
-        if (pShader->GetPushConstants().fields.empty()) {
-            return code;
+    SR_UTILS_NS::String WGSLGenerator::GetVariableType(const SRSLVariable* pVariable) const {
+        if (!pVariable || !pVariable->pType) {
+            return { };
         }
 
-        auto&& pFunction = pShader->GetUseStack()->FindFunction(SR_SRSL_ENTRY_POINTS.at(stage));
-        if (!pFunction) {
-            return code;
+        auto&& pTree = m_pCurrentShader ? m_pCurrentShader->GetAnalyzedTree() : nullptr;
+
+        m_tmpBuffer.clear();
+        const SR_UTILS_NS::StringView rawType = KeepText(pVariable->pType->ToString(0, m_tmpBuffer));
+        auto&& description = DescribeType(rawType, pTree);
+        const SR_UTILS_NS::String baseType(WGSLDetail::GenerateType(description.base));
+        if (baseType.empty()) {
+            return { };
         }
 
-        // Emit function-local let-bindings for each push constant field used in this stage.
-        // WGSL disallows initializing module-scope vars from uniform buffers, but let-bindings
-        // inside functions are fine.
-        for (auto&& field : pShader->GetPushConstants().fields) {
-            if (!pFunction->IsVariableUsed(field.name)) {
+        const auto dimensions = pVariable->pName && pVariable->pName->isArray
+            ? SRSLTypeInfo::Instance().GetDimension(pVariable->pName, pTree)
+            : description.dimensions;
+
+        if (dimensions.empty()) {
+            return baseType;
+        }
+
+        return WGSLDetail::ToWGSLArrayType(baseType, dimensions);
+    }
+
+    void WGSLGenerator::CollectFunctionNames(const SRSLShader* pShader) const {
+        m_functionNames.clear();
+
+        SR_UTILS_NS::Map<SR_UTILS_NS::String, uint32_t> overloads;
+
+        for (auto&& pUnit : pShader->GetAnalyzedTree()->pLexicalTree->lexicalTree) {
+            auto&& pFunction = dynamic_cast<const SRSLFunction*>(pUnit);
+            if (!pFunction || !pFunction->pName) {
                 continue;
             }
-            const SR_UTILS_NS::StringView typeName = GetResourceType(field.type);
-            if (typeName.empty()) { continue; }
-            const SR_UTILS_NS::String safeFieldName = WGSLDetail::SafeIdentifier(field.name.ToStringView());
-            SR_UTILS_NS::FormatTo(code, "{}let {} : {} = _pushConstants.{};\n",
-                GenerateTab(1), field.name.ToStringView(), typeName, safeFieldName);
-        }
 
-        return code;
+            const SR_UTILS_NS::String name(pFunction->GetName());
+            auto&& index = overloads[name];
+
+            SR_UTILS_NS::String uniqueName = WGSLDetail::SafeIdentifier(pFunction->GetName());
+            if (index > 0) {
+                SR_UTILS_NS::FormatTo(uniqueName, "_sr_overload{}", index);
+            }
+            ++index;
+
+            m_functionNames[pFunction] = uniqueName;
+        }
     }
 
-    SR_UTILS_NS::String WGSLGenerator::GenerateUniformBlockAliases(const SRSLShader* pShader, ShaderStage stage) const {
-        SR_TRACY_ZONE;
-        SR_UTILS_NS::String code;
-
-        auto&& pFunction = pShader->GetUseStack()->FindFunction(SR_SRSL_ENTRY_POINTS.at(stage));
-        if (!pFunction) {
-            return code;
+    SR_UTILS_NS::StringView WGSLGenerator::GetFunctionName(const SRSLFunction* pFunction) const {
+        auto&& it = m_functionNames.find(pFunction);
+        if (it != m_functionNames.end()) {
+            return it->second;
         }
+        return pFunction->GetName();
+    }
 
-        // For each uniform block, emit local let-bindings for fields used in this stage.
-        // This makes UBO fields directly accessible by name inside the function body,
-        // matching GLSL behaviour where UBO fields are implicitly in scope.
-        for (auto&& [blockName, uniformBlock] : pShader->GetUniformBlocks()) {
-            for (auto&& field : uniformBlock.fields) {
-                if (!pFunction->IsVariableUsed(field.name)) {
-                    continue;
-                }
-                    const SR_UTILS_NS::StringView typeName = GetResourceType(field.type);
-                if (typeName.empty()) { continue; }
-                const SR_UTILS_NS::String safeField = WGSLDetail::SafeIdentifier(field.name.ToStringView());
-                SR_UTILS_NS::FormatTo(code, "{}let {} : {} = {}.{};\n",
-                    GenerateTab(1), field.name.ToStringView(), typeName,
-                    blockName.ToStringView(), safeField);
+    bool WGSLGenerator::IsUsedInStage(const SRSLShader* pShader, ShaderStage stage, SR_UTILS_NS::StringView name) const {
+        auto&& pFunction = pShader->GetUseStack()->FindFunction(SR_SRSL_ENTRY_POINTS.at(stage));
+        return pFunction && pFunction->IsVariableUsed(name);
+    }
+
+    bool WGSLGenerator::IsUsedAnywhere(const SRSLShader* pShader, SR_UTILS_NS::StringView name) const {
+        return pShader->GetUseStack()->IsVariableUsedInEntryPoints(name);
+    }
+
+    bool WGSLGenerator::IsMutableGlobal(const SRSLVariable* pVariable) {
+        if (!pVariable || pVariable->pDecorators || !pVariable->pType || !pVariable->pName) {
+            return false;
+        }
+        return !IsShaderSetting(pVariable->pType->token);
+    }
+
+    SR_UTILS_NS::Vector<const SRSLVariable*> WGSLGenerator::CollectUsedConstants(const SRSLShader* pShader) const {
+        SR_UTILS_NS::Vector<const SRSLVariable*> constants;
+        for (auto&& pUnit : pShader->GetAnalyzedTree()->pLexicalTree->lexicalTree) {
+            auto&& pVariable = dynamic_cast<const SRSLVariable*>(pUnit);
+            if (pVariable && pVariable->pDecorators && pVariable->pDecorators->Find("const") && !pVariable->pDecorators->Find("uniform")) {
+                constants.emplace_back(pVariable);
             }
         }
 
-        return code;
-    }
-
-    SR_UTILS_NS::String WGSLGenerator::GenerateSSBOBlockAliases(const SRSLShader* pShader, ShaderStage stage) const {
-        SR_TRACY_ZONE;
-        SR_UTILS_NS::String code;
-
-        auto&& pFunction = pShader->GetUseStack()->FindFunction(SR_SRSL_ENTRY_POINTS.at(stage));
-        if (!pFunction) {
-            return code;
+        SR_UTILS_NS::Vector<bool> isUsed;
+        isUsed.reserve(constants.size());
+        for (auto&& pConstant : constants) {
+            isUsed.emplace_back(IsUsedAnywhere(pShader, pConstant->pName->GetAsName()));
         }
 
-        // For SSBO blocks, dynamic-array fields are rewritten at expression level via m_ssboFieldToQualified.
-        // Non-array fields (e.g. a plain uint counter) can be aliased with a let-binding.
-        for (auto&& [blockName, ssboBlock] : pShader->GetSSBOBlocks()) {
-            for (auto&& field : ssboBlock.fields) {
-                if (!pFunction->IsVariableUsed(field.name)) {
+        bool isChanged = true;
+        while (isChanged) {
+            isChanged = false;
+            for (SR_UTILS_NS::SizeType i = 0; i < constants.size(); ++i) {
+                if (!isUsed[i] || !constants[i]->pExpr) {
                     continue;
                 }
-                auto&& dims = DescribeType(field.type, pShader->GetAnalyzedTree()).dimensions;
-                // Dynamic arrays cannot be aliased with let — they are handled by expression rewriting
-                if (!dims.empty() && dims.back() == 0) {
-                    continue;
+
+                for (SR_UTILS_NS::SizeType j = 0; j < constants.size(); ++j) {
+                    if (!isUsed[j] && CodeGenDetail::IsIdentifierUsed(constants[i]->pExpr, constants[j]->pName->GetAsName())) {
+                        isUsed[j] = true;
+                        isChanged = true;
+                    }
                 }
-                auto&& typeName = WGSLDetail::GenerateType(
-                    DescribeType(field.type, pShader->GetAnalyzedTree()).base
-                );
-                if (typeName.empty()) { continue; }
-                const SR_UTILS_NS::String safeField = WGSLDetail::SafeIdentifier(field.name.ToStringView());
-                SR_UTILS_NS::FormatTo(code, "{}let {} : {} = {}.{};\n",
-                    GenerateTab(1), field.name.ToStringView(), typeName,
-                    blockName.ToStringView(), safeField);
             }
         }
 
-        return code;
+        SR_UTILS_NS::Vector<const SRSLVariable*> usedConstants;
+        for (SR_UTILS_NS::SizeType i = 0; i < constants.size(); ++i) {
+            if (isUsed[i]) {
+                usedConstants.emplace_back(constants[i]);
+            }
+        }
+
+        return usedConstants;
     }
 
     SR_UTILS_NS::String WGSLGenerator::GenerateConstants(const SRSLShader* pShader) const {
         SR_TRACY_ZONE;
         SR_UTILS_NS::String code;
-        if (!pShader->GetConstants().empty()) { code.reserve(1024); }
-        for (const auto& [name, variable] : pShader->GetConstants()) {
-            if (!variable->pType || !variable->pExpr) { continue; }
-            m_tmpBuffer.clear();
-            const auto rawType = variable->pType->ToString(0, m_tmpBuffer);
-            const SR_UTILS_NS::String baseType = WGSLDetail::GenerateType(DescribeType(rawType, pShader->GetAnalyzedTree()).base);
-            const auto dimensions = SRSLTypeInfo::Instance().GetDimension(variable->pName, pShader->GetAnalyzedTree());
-            const auto typeName = WGSLDetail::ToWGSLArrayType(baseType, dimensions);
-            if (typeName.empty()) { continue; }
-            SR_UTILS_NS::FormatTo(code, "const {} : {} = ", name.ToStringView(), typeName);
-            if (dimensions.empty()) {
-                AppendExpression(code, variable->pExpr);
+
+        for (auto&& pConstant : CollectUsedConstants(pShader)) {
+            if (!pConstant->pExpr) {
+                continue;
             }
-            else {
-                auto appendArray = [&](auto&& self, const SRSLExpr* expression, size_t depth) -> void {
-                    SR_TRACY_ZONE_N("WGSL constant array initializer");
-                    for (size_t i = depth; i < dimensions.size(); ++i) { code += "array<"; }
-                    code += baseType;
-                    for (size_t i = dimensions.size(); i > depth; --i) {
-                        SR_UTILS_NS::FormatTo(code, ", {}>", dimensions[i - 1]);
-                    }
-                    code += '(';
-                    for (size_t i = 0; i < expression->args.size(); ++i) {
-                        if (i > 0) { code += ", "; }
-                        if (depth + 1 < dimensions.size()) { self(self, expression->args[i], depth + 1); }
-                        else { AppendExpression(code, expression->args[i]); }
-                    }
-                    code += ')';
-                };
-                appendArray(appendArray, variable->pExpr, 0);
+
+            const SR_UTILS_NS::String typeName = GetVariableType(pConstant);
+            if (typeName.empty()) {
+                continue;
             }
+
+            auto&& pName = pConstant->pName->isArray && !pConstant->pName->args.empty() ? pConstant->pName->args[0] : pConstant->pName;
+            code += "const ";
+            WGSLDetail::AppendIdentifier(code, pName->GetAsName());
+            CodeGenDetail::Append(code, " : ", typeName, " = ");
+            AppendInitializer(code, pConstant->pExpr, typeName);
             code += ";\n";
         }
+
+        return code;
+    }
+
+    SR_UTILS_NS::String WGSLGenerator::GenerateModuleVariables(const SRSLShader* pShader) const {
+        SR_TRACY_ZONE;
+        SR_UTILS_NS::String code;
+
+        auto&& vertexLayoutDescriptions = pShader->GetCreateInfo().vertexLayoutDescriptions;
+
+        /// атрибуты, которых нет в layout меша, читаются как ноль
+        CodeGenDetail::ForEachVertexAttribute([&](SR_UTILS_NS::VertexAttribute attribute) {
+            const SR_UTILS_NS::StringView attributeName = SR_UTILS_NS::VertexAttributeToName(attribute);
+            if (vertexLayoutDescriptions.Find(attribute) || !IsUsedAnywhere(pShader, attributeName)) {
+                return;
+            }
+
+            for (auto&& [sharedName, pVariable] : pShader->GetShared()) {
+                if (sharedName == attributeName) {
+                    return;
+                }
+            }
+
+            SR_UTILS_NS::VertexAttributeFormat format;
+            uint8_t count = 0;
+            CodeGenDetail::GetDefaultVertexAttributeFormat(attribute, pShader->GetType(), format, count);
+            const SR_UTILS_NS::StringView type = WGSLDetail::VertexAttributeFormatToString(format, count);
+            SR_UTILS_NS::FormatTo(code, "var<private> {} : {};\n", attributeName, type);
+            RegisterVariableType(attributeName, type);
+        });
+
+        struct BuiltInVariable {
+            SR_UTILS_NS::StringView name;
+            SR_UTILS_NS::StringView alias;
+            SR_UTILS_NS::StringView type;
+        };
+
+        static constexpr BuiltInVariable builtIns[] = {
+            { "OUT_POSITION", "gl_Position", "vec4<f32>" },
+            { "VERTEX_INDEX", "gl_VertexIndex", "i32" },
+            { "INSTANCE_INDEX", "gl_InstanceIndex", "i32" },
+            { "GLOBAL_INVOCATION_ID", "gl_GlobalInvocationID", "vec3<u32>" },
+            { "WORK_GROUP_ID", "gl_WorkGroupID", "vec3<u32>" },
+            { "NUM_WORK_GROUPS", "gl_NumWorkGroups", "vec3<u32>" },
+            { "LOCAL_INVOCATION_ID", "gl_LocalInvocationID", "vec3<u32>" },
+            { "LOCAL_INVOCATION_INDEX", "gl_LocalInvocationIndex", "u32" },
+            { "FRAG_DEPTH", "gl_FragDepth", "f32" },
+            { "_sr_point_size", "gl_PointSize", "f32" },
+        };
+
+        for (auto&& builtIn : builtIns) {
+            if (!IsUsedAnywhere(pShader, builtIn.name) && !IsUsedAnywhere(pShader, builtIn.alias)) {
+                continue;
+            }
+
+            SR_UTILS_NS::FormatTo(code, "var<private> {} : {};\n", builtIn.name, builtIn.type);
+            RegisterVariableType(builtIn.name, builtIn.type);
+            RegisterVariableType(builtIn.alias, builtIn.type);
+        }
+
+        for (auto&& layer : SR_SRSL_DEFAULT_OUT_LAYERS) {
+            if (IsUsedInStage(pShader, ShaderStage::Fragment, layer)) {
+                SR_UTILS_NS::FormatTo(code, "var<private> {} : vec4<f32>;\n", layer);
+                RegisterVariableType(layer, "vec4<f32>");
+            }
+        }
+
+        for (auto&& pUnit : pShader->GetAnalyzedTree()->pLexicalTree->lexicalTree) {
+            auto&& pVariable = dynamic_cast<const SRSLVariable*>(pUnit);
+            if (!IsMutableGlobal(pVariable) || !IsUsedAnywhere(pShader, pVariable->pName->GetAsName())) {
+                continue;
+            }
+
+            const SR_UTILS_NS::String type = GetVariableType(pVariable);
+            if (type.empty()) {
+                continue;
+            }
+
+            code += "var<private> ";
+            WGSLDetail::AppendIdentifier(code, pVariable->pName->GetAsName());
+            CodeGenDetail::Append(code, " : ", type, ";\n");
+            RegisterVariableType(KeepText(pVariable->pName->GetAsName()), KeepText(type));
+        }
+
+        if (!code.empty()) {
+            code += "\n";
+        }
+
+        return code;
+    }
+
+    SR_UTILS_NS::String WGSLGenerator::GenerateMutableGlobalsInit(const SRSLShader* pShader, ShaderStage stage) const {
+        SR_TRACY_ZONE;
+        SR_UTILS_NS::String code;
+
+        /// инициализатор глобальной переменной выполняется в каждой точке входа, которая ее использует
+        for (auto&& pUnit : pShader->GetAnalyzedTree()->pLexicalTree->lexicalTree) {
+            auto&& pVariable = dynamic_cast<const SRSLVariable*>(pUnit);
+            if (!IsMutableGlobal(pVariable) || !pVariable->pExpr || !IsUsedInStage(pShader, stage, pVariable->pName->GetAsName())) {
+                continue;
+            }
+
+            code += GenerateTab(1);
+            WGSLDetail::AppendIdentifier(code, pVariable->pName->GetAsName());
+            code += " = ";
+            AppendInitializer(code, pVariable->pExpr, GetVariableType(pVariable));
+            code += ";\n";
+        }
+
         return code;
     }
 }

@@ -11,7 +11,7 @@
 #include <Utils/Lexer/LexerUtils.h>
 
 namespace SR_SRSL_NS {
-    class SRSLPreProcessor : public SR_UTILS_NS::Singleton<SRSLPreProcessor> {
+    class SR_GRAPHICS_DLL_API SRSLPreProcessor : public SR_UTILS_NS::Singleton<SRSLPreProcessor> {
         SR_REGISTER_SINGLETON(SRSLPreProcessor)
         enum class PPState : uint8_t {
             Idle, Macro, MacroName, IncludeOpen, IncludePath
@@ -27,6 +27,7 @@ namespace SR_SRSL_NS {
         void Clear();
 
         void ProcessMain();
+        SR_NODISCARD bool ProcessConditionExpression(const SR_UTILS_NS::LexerDetails::Lexem& directive, bool& condition);
 
         SR_NODISCARD bool InBounds() const noexcept;
         SR_NODISCARD bool IsHasErrors() const noexcept;
@@ -46,6 +47,7 @@ namespace SR_SRSL_NS {
         Includes m_includes;
 
         SR_UTILS_NS::Vector<bool> m_ifStack;
+        SR_UTILS_NS::Vector<bool> m_ifTaken;
         int m_deadBranches = 0;
         PPState m_state = PPState::Idle;
 

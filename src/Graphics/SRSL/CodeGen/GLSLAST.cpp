@@ -248,10 +248,19 @@ namespace SR_SRSL_NS {
                 } else if constexpr (std::is_same_v<T, SRSLIfStatement>) {
                     AppendIfStatement(code, node, deep + 1);
                 } else if constexpr (std::is_same_v<T, SRSLReturn>) {
+                    if (m_pEntryPostCode && !m_pEntryPostCode->empty()) {
+                        code += GenerateTab(deep + 1);
+                        code += "{\n";
+                        code += *m_pEntryPostCode;
+                    }
                     code += GenerateTab(deep + 1);
                     code += "return ";
                     AppendExpression(code, node->pExpr);
                     code += ";\n";
+                    if (m_pEntryPostCode && !m_pEntryPostCode->empty()) {
+                        code += GenerateTab(deep + 1);
+                        code += "}\n";
+                    }
                 } else if constexpr (std::is_same_v<T, SRSLForStatement>) {
                     AppendForStatement(code, node, deep + 1);
                 } else if constexpr (std::is_same_v<T, SRSLWhileStatement>) {

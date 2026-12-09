@@ -41,6 +41,8 @@ namespace SR_SRSL_NS {
 
         m_lexicalTree.clear();
         m_currentLexem = 0;
+        m_decorators = nullptr;
+        m_expr = nullptr;
 
         m_states.clear();
         m_result = SRSLResult();
@@ -63,6 +65,15 @@ namespace SR_SRSL_NS {
         m_lexicalTree.emplace_back(AllocateLexicalUnit<SRSLLexicalTree>(*m_pAllocator));
 
         while (InBounds() && !IsHasErrors()) {
+            if (!m_states.empty() && m_states.back() == LXAState::IfStatement) {
+                const LexemKind kind = m_lexems[m_currentLexem].kind;
+                const bool isBodyOrCondition = kind == LexemKind::OpeningCurlyBracket || kind == LexemKind::OpeningBracket;
+                if (!isBodyOrCondition && kind != LexemKind::Macro && kind != LexemKind::MacroEnd) {
+                    m_result = SRSLResult(SRSLReturnCode::InvalidIfStatement, GetCurrentLexem());
+                    return;
+                }
+            }
+
             switch (m_lexems[m_currentLexem].kind) {
                 case LexemKind::OpeningSquareBracket:
                 case LexemKind::ClosingSquareBracket:
@@ -138,10 +149,13 @@ namespace SR_SRSL_NS {
                         ++m_currentLexem;
 
                         ProcessExpression(false, true);
+                        if (IsHasErrors()) {
+                            return;
+                        }
 
-                        auto&& pForStatement = dynamic_cast<SRSLForStatement*>(m_lexicalTree.back()->lexicalTree.back());
-                        SRAssert(pForStatement && m_expr);
+                        auto&& pForStatement = GetLastUnit<SRSLForStatement>();
                         if (!pForStatement || !m_expr) {
+                            m_result = SRSLResult(SRSLReturnCode::InvalidExpression, GetCurrentLexem());
                             return;
                         }
 
@@ -153,16 +167,22 @@ namespace SR_SRSL_NS {
                         ++m_currentLexem;
 
                         ProcessExpression(false, true);
+                        if (IsHasErrors()) {
+                            return;
+                        }
 
-                        auto&& pForStatement = dynamic_cast<SRSLForStatement*>(m_lexicalTree.back()->lexicalTree.back());
-                        SRAssert(pForStatement && m_expr);
+                        auto&& pForStatement = GetLastUnit<SRSLForStatement>();
                         if (!pForStatement || !m_expr) {
+                            m_result = SRSLResult(SRSLReturnCode::InvalidExpression, GetCurrentLexem());
                             return;
                         }
 
                         pForStatement->pExpr = SR_UTILS_NS::Exchange(m_expr, nullptr);
 
-                        SRAssert(GetCurrentLexem() && GetCurrentLexem()->kind == LexemKind::ClosingBracket);
+                        if (!GetCurrentLexem() || GetCurrentLexem()->kind != LexemKind::ClosingBracket) {
+                            m_result = SRSLResult(SRSLReturnCode::IncompleteExpression, GetLexem(-1));
+                            return;
+                        }
                         ++m_currentLexem; /// )
 
                         break;
@@ -200,13 +220,22 @@ namespace SR_SRSL_NS {
                     ++m_currentLexem;
 
                     ProcessExpression(false, true);
+                    if (IsHasErrors()) {
+                        return;
+                    }
 
-                    auto&& pWhileStatement = dynamic_cast<SRSLWhileStatement*>(m_lexicalTree.back()->lexicalTree.back());
-                    SRAssert(pWhileStatement && m_expr);
+                    auto&& pWhileStatement = GetLastUnit<SRSLWhileStatement>();
+                    if (!pWhileStatement || !m_expr) {
+                        m_result = SRSLResult(SRSLReturnCode::InvalidExpression, GetCurrentLexem());
+                        return;
+                    }
 
                     pWhileStatement->pCondition = SR_UTILS_NS::Exchange(m_expr, nullptr);
 
-                    SRAssert(GetCurrentLexem() && GetCurrentLexem()->kind == LexemKind::ClosingBracket);
+                    if (!GetCurrentLexem() || GetCurrentLexem()->kind != LexemKind::ClosingBracket) {
+                        m_result = SRSLResult(SRSLReturnCode::IncompleteExpression, GetLexem(-1));
+                        return;
+                    }
                     ++m_currentLexem; /// )
 
                     return;
@@ -312,22 +341,38 @@ namespace SR_SRSL_NS {
                 }
                 else if (!m_states.empty() && m_states.back() == LXAState::IfStatementBody) {
                     m_states.pop_back();
-                    auto&& pIfStatement = dynamic_cast<SRSLIfStatement*>(m_lexicalTree.back()->lexicalTree.back());
+                    auto&& pIfStatement = GetLastUnit<SRSLIfStatement>();
+                    if (!pIfStatement) {
+                        m_result = SRSLResult(SRSLReturnCode::InvalidIfStatement, GetCurrentLexem());
+                        return;
+                    }
                     pIfStatement->pLexicalTree = std::move(pLexicalTree);
                 }
                 else if (!m_states.empty() && m_states.back() == LXAState::ForStatementBody) {
                     m_states.pop_back();
-                    auto&& pForStatement = dynamic_cast<SRSLForStatement*>(m_lexicalTree.back()->lexicalTree.back());
+                    auto&& pForStatement = GetLastUnit<SRSLForStatement>();
+                    if (!pForStatement) {
+                        m_result = SRSLResult(SRSLReturnCode::InvalidScope, GetCurrentLexem());
+                        return;
+                    }
                     pForStatement->pLexicalTree = std::move(pLexicalTree);
                 }
                 else if (!m_states.empty() && m_states.back() == LXAState::WhileStatementBody) {
                     m_states.pop_back();
-                    auto&& pWhileStatement = dynamic_cast<SRSLWhileStatement*>(m_lexicalTree.back()->lexicalTree.back());
+                    auto&& pWhileStatement = GetLastUnit<SRSLWhileStatement>();
+                    if (!pWhileStatement) {
+                        m_result = SRSLResult(SRSLReturnCode::InvalidScope, GetCurrentLexem());
+                        return;
+                    }
                     pWhileStatement->pLexicalTree = std::move(pLexicalTree);
                 }
                 else if (!m_states.empty() && m_states.back() == LXAState::StructureStatementBody) {
                     m_states.pop_back();
-                    auto&& pStructureStatement = dynamic_cast<SRSLStructureStatement*>(m_lexicalTree.back()->lexicalTree.back());
+                    auto&& pStructureStatement = GetLastUnit<SRSLStructureStatement>();
+                    if (!pStructureStatement) {
+                        m_result = SRSLResult(SRSLReturnCode::InvalidScope, GetCurrentLexem());
+                        return;
+                    }
                     pStructureStatement->pLexicalTree = std::move(pLexicalTree);
                 }
                 else {
@@ -388,6 +433,8 @@ namespace SR_SRSL_NS {
                         break;
 
                     case LexemKind::Negation:
+                    case LexemKind::OpeningAngleBracket:
+                    case LexemKind::ClosingAngleBracket:
                         if (GetLexem(1) && GetLexem(1)->kind == LexemKind::Assign) {
                             m_exprLexems.emplace_back(m_lexems[m_currentLexem]);
                             ++m_currentLexem;
@@ -457,7 +504,11 @@ namespace SR_SRSL_NS {
         }
 
         auto&& [pExpr, result] = SR_SRSL_NS::SRSLMathExpression::Instance().Analyze(m_pAllocator, m_exprLexems);
-        m_expr = pExpr;
+        if (!result.HasErrors() && result.processedLexems < m_exprLexems.size()) {
+            result = SRSLResult(SRSLReturnCode::UnexceptedLexem, &m_exprLexems[result.processedLexems]);
+        }
+
+        m_expr = result.HasErrors() ? nullptr : pExpr;
         m_result = std::move(result);
     }
 
@@ -680,14 +731,17 @@ namespace SR_SRSL_NS {
             return nullptr;
         }
 
+        /// пробный разбор как объявления не подошел - выражение будет разобрано заново целиком
         m_currentLexem = static_cast<int64_t>(currentLexem);
+        m_result = SRSLResult();
+        m_expr = nullptr;
 
         return nullptr;
     }
 
     bool SRSLLexicalAnalyzer::ProcessInBuiltName() {
         if (GetCurrentLexem()->value == "else") {
-            if (auto&& pNext = GetLexem(1); pNext->value == "if") {
+            if (auto&& pNext = GetLexem(1); pNext && pNext->value == "if") {
                 ++m_currentLexem;
             }
             ++m_currentLexem;
@@ -719,6 +773,11 @@ namespace SR_SRSL_NS {
 
         if (GetCurrentLexem()->value == "struct") {
             ++m_currentLexem;
+
+            if (!InBounds() || GetCurrentLexem()->kind != LexemKind::Identifier) {
+                m_result = SRSLResult(SRSLReturnCode::UnexceptedLexem, GetLexem(-1));
+                return true;
+            }
 
             auto&& pStructureStatement = AllocateLexicalUnit<SRSLStructureStatement>(*m_pAllocator);
             pStructureStatement->pName = SRSLExpr::CreateStringExpression(*m_pAllocator, GetCurrentLexem()->value);

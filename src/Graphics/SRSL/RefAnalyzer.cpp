@@ -198,24 +198,84 @@ namespace SR_SRSL_NS {
         m_analyzedTree = pAnalyzedTree;
         Stack stack;
         auto&& pUseStack = AnalyzeTree(stack, pAnalyzedTree->pLexicalTree);
-        if (pUseStack) {
-            PreprocessUseStack(pUseStack, params);
+        if (!pUseStack) {
+            return nullptr;
         }
 
+        PreprocessUseStack(pUseStack, params);
         pUseStack->SetRoot(pUseStack.get());
+
+        /// инициализатор глобальной переменной выполняется в точке входа, которая ее использует
+        for (auto&& pUnit : pAnalyzedTree->pLexicalTree->lexicalTree) {
+            auto&& pVariable = dynamic_cast<SRSLVariable*>(pUnit);
+            if (!pVariable || pVariable->pDecorators || !pVariable->pExpr || !pVariable->pType || !pVariable->pName) {
+                continue;
+            }
+
+            if (IsShaderSetting(pVariable->pType->token)) {
+                continue;
+            }
+
+            for (auto&& [stage, entryPoint] : SR_SRSL_ENTRY_POINTS) {
+                auto&& pEntryStack = pUseStack->FindFunction(entryPoint);
+                if (pEntryStack && pEntryStack->IsVariableUsed(pVariable->pName->GetAsName())) {
+                    AnalyzeExpression(pEntryStack, stack, pVariable->pExpr);
+                    pEntryStack->SetRoot(pUseStack.get());
+                }
+            }
+        }
+
+        SR_UTILS_NS::Map<SR_UTILS_NS::String, uint8_t> visitStates;
+        for (auto&& [stage, entryPoint] : SR_SRSL_ENTRY_POINTS) {
+            if (pUseStack->FindFunction(entryPoint) && HasRecursion(*pUseStack, SR_UTILS_NS::String(entryPoint), visitStates)) {
+                return nullptr;
+            }
+        }
 
         /// SR_LOG("Analyzed pUseStack:\n\t{}"_format(pUseStack->ToString(1)));
 
         return pUseStack;
     }
 
+    bool SRSLRefAnalyzer::HasRecursion(const SRSLUseStack& root, const SR_UTILS_NS::String& name, SR_UTILS_NS::Map<SR_UTILS_NS::String, uint8_t>& visitStates) const {
+        constexpr uint8_t inProgress = 1;
+        constexpr uint8_t finished = 2;
+
+        if (auto&& it = visitStates.find(name); it != visitStates.end()) {
+            if (it->second == inProgress) {
+                SR_ERROR("SRSLRefAnalyzer::HasRecursion() : recursive call of function \"{}\" is not supported by GLSL/WGSL!", name);
+                return true;
+            }
+            return false;
+        }
+
+        auto&& pFunction = root.FindFunction(name);
+        if (!pFunction) {
+            return false;
+        }
+
+        visitStates[name] = inProgress;
+
+        for (auto&& callee : pFunction->forceUsedFunctions) {
+            if (HasRecursion(root, SR_UTILS_NS::String(callee), visitStates)) {
+                return true;
+            }
+        }
+
+        visitStates[name] = finished;
+        return false;
+    }
+
     void SRSLRefAnalyzer::PreprocessUseStack(SRSLUseStack::Ptr& pUseStack, const SR_SRSL_NS::ShaderParams& params) {
         const bool isColorPassDefined = params.IsDefined(SHADER_MACRO_SR_DEFINE_COLOR_PASS);
         const bool isCascadedMapPassDefined = params.IsDefined(SHADER_MACRO_SR_DEFINE_CASCADED_SHADOW_MAP_PASS);
 
-        if (isColorPassDefined) {
-            auto&& pFragmentEntryPoint = pUseStack->FindFunction(SR_SRSL_ENTRY_POINTS.at(ShaderStage::Fragment));
+        auto&& pFragmentEntryPoint = pUseStack->FindFunction(SR_SRSL_ENTRY_POINTS.at(ShaderStage::Fragment));
+        if (!pFragmentEntryPoint) {
+            return;
+        }
 
+        if (isColorPassDefined) {
             pFragmentEntryPoint->forceUsedVariables.insert(SHADER_PC_COLOR_BUFFER_VALUE);
 
             if (pUseStack->FindFunction("fragment_color_buffer_discard")) {
@@ -223,8 +283,6 @@ namespace SR_SRSL_NS {
             }
         }
         else if (isCascadedMapPassDefined) {
-            auto&& pFragmentEntryPoint = pUseStack->FindFunction(SR_SRSL_ENTRY_POINTS.at(ShaderStage::Fragment));
-
             if (pUseStack->FindFunction("fragment_depth_buffer_discard")) {
                 pFragmentEntryPoint->forceUsedFunctions.insert("fragment_depth_buffer_discard");
             }
@@ -371,7 +429,16 @@ namespace SR_SRSL_NS {
 
     void SRSLRefAnalyzer::AnalyzeFunction(SRSLUseStack::Ptr &pUseStack, Stack& stack, SRSLFunction *pFunction) {
         if (pFunction->pLexicalTree) {
-            pUseStack->functions[SR_UTILS_NS::String(pFunction->GetName())] = AnalyzeTree(stack, pFunction->pLexicalTree);
+            auto&& pFunctionStack = AnalyzeTree(stack, pFunction->pLexicalTree);
+            auto&& name = SR_UTILS_NS::String(pFunction->GetName());
+
+            /// перегрузки делят одно имя: использования всех тел объединяются
+            if (auto&& pExisting = pUseStack->FindFunction(name)) {
+                pExisting->Concat(pFunctionStack);
+            }
+            else {
+                pUseStack->functions[name] = pFunctionStack;
+            }
         }
         else {
             SRHalt("EntryPoint function must have a body!");

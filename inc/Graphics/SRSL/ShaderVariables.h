@@ -26,6 +26,8 @@ namespace SR_SRSL_NS {
     extern const SR_UTILS_NS::Map<SR_UTILS_NS::StringView, uint64_t> SR_SRSL_TYPE_SIZE_TABLE;
 
     SR_NODISCARD bool IsShaderEntryPoint(SR_UTILS_NS::StringView name);
+    /// Глобальное объявление вида "ShaderType Spatial;" - настройка пайплайна, а не переменная
+    SR_NODISCARD bool IsShaderSetting(SR_UTILS_NS::StringView name);
     SR_NODISCARD bool IsSampler(SR_UTILS_NS::StringView type);
     SR_NODISCARD uint64_t GetTypeSize(SR_UTILS_NS::StringView type) ;
 }
