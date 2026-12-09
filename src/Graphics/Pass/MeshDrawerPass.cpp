@@ -150,6 +150,8 @@ namespace SR_GRAPH_NS {
                 shader.SetMat4(SHADER_ORTHOGONAL_MATRIX, pCamera->GetOrthogonal());
                 shader.SetMat4(SHADER_PIXEL_ORTHOGONAL_MATRIX, pCamera->GetPixelOrthogonal());
                 shader.SetVec3(SHADER_VIEW_DIRECTION, pCamera->GetViewDirection());
+                shader.SetFloat(SHADER_CAMERA_NEAR, pCamera->GetNear());
+                shader.SetFloat(SHADER_CAMERA_FAR, pCamera->GetFar());
                 shader.SetVec3(SHADER_VIEW_POSITION, pCamera->GetPosition());
                 shader.SetVec4(SHADER_WORLD_SHAPE, GetRenderScene()->GetWorldShapeParams(pCamera->GetPosition()));
                 shader.SetVec3(SHADER_WORLD_ORIGIN, GetRenderScene()->GetWorldOrigin());
