@@ -54,8 +54,8 @@ namespace SR_ANIMATIONS_NS {
 
         const AnimationValueNode* pNode = nullptr;
         const SR_UTILS_NS::Reflection::Method* pMethod = nullptr;
-        /// хэш синглтона-владельца метода; объект синглтона ищет рантайм программы
-        uint64_t ownerHash = 0;
+        /// мета синглтона-владельца метода; объект синглтона получает рантайм программы
+        const SR_UTILS_NS::SRClassMeta* pOwnerMeta = nullptr;
         std::array<SR_UTILS_NS::Reflection::TypeKind, MaxInputs> argumentKinds;
         SR_UTILS_NS::Reflection::TypeKind resultKind = SR_UTILS_NS::Reflection::TypeKind::Unknown;
         uint32_t argumentCount = 0;

@@ -9,6 +9,7 @@
 #include <Utils/Flux/Graph/FluxGraph.h>
 #include <Utils/Flux/Graph/FluxCompileUtils.h>
 #include <Utils/Reflection/Method.h>
+#include <Utils/TypeTraits/Factory.h>
 
 namespace SR_ANIMATIONS_NS {
     void AnimationProgram::Clear() {
@@ -221,7 +222,7 @@ namespace SR_ANIMATIONS_NS {
 
         AnimationValueOp op;
         op.pMethod = pMethod;
-        op.ownerHash = callable.object.GetHash();
+        op.pOwnerMeta = SR_UTILS_NS::Factory::Instance().GetType(callable.object);
         op.argumentCount = count;
         op.resultKind = pMethod->GetReturnType()->kind;
 

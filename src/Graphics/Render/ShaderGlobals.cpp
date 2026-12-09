@@ -10,9 +10,6 @@
 #include <Codegen/ShaderGlobals.generated.hpp>
 
 namespace SR_GRAPH_NS {
-    /// Скрипты получают Instance() только у синглтонов, созданных до регистрации биндингов
-    SR_MAYBE_UNUSED auto&& shaderGlobalsInstance = ShaderGlobals::Instance();
-
     void ShaderGlobals::SetFloat(const SR_UTILS_NS::String& name, float_t value) {
         SR_LOCK_GUARD;
         GetOrAdd(name).data[0] = SR_MATH_NS::FVector4(value, 0.f, 0.f, 0.f);

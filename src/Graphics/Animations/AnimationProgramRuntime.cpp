@@ -7,8 +7,8 @@
 #include <Graphics/Animations/AnimationSubGraph.h>
 
 #include <Utils/Flux/Graph/FluxGraph.h>
-#include <Utils/Common/Singleton.h>
 #include <Utils/Reflection/Method.h>
+#include <Utils/TypeTraits/SRClassMeta.h>
 
 namespace SR_ANIMATIONS_NS {
     AnimationProgramRuntime::~AnimationProgramRuntime() {
@@ -107,7 +107,7 @@ namespace SR_ANIMATIONS_NS {
                 m_valueRuntimes[i] = valueOps[i].pNode->CreateRuntime();
             }
             else {
-                m_valueOwners[i] = SR_UTILS_NS::GetSingletonManager()->GetSingletonMeta(valueOps[i].ownerHash);
+                m_valueOwners[i] = valueOps[i].pOwnerMeta ? valueOps[i].pOwnerMeta->GetSingletonInstance() : nullptr;
             }
         }
     }
@@ -145,11 +145,8 @@ namespace SR_ANIMATIONS_NS {
 
             auto&& pOwner = m_valueOwners[i];
             if (!pOwner) SR_UNLIKELY_ATTRIBUTE {
-                pOwner = SR_UTILS_NS::GetSingletonManager()->GetSingletonMeta(op.ownerHash);
-                if (!pOwner) {
-                    m_values[op.output] = 0.f;
-                    continue;
-                }
+                m_values[op.output] = 0.f;
+                continue;
             }
 
             for (uint32_t argument = 0; argument < op.argumentCount; ++argument) {
