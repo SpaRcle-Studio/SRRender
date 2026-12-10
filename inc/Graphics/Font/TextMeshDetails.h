@@ -68,6 +68,15 @@ namespace SR_GTYPES_NS::TextMeshDetails {
         GlyphPlacementContext context,
         SR_UTILS_NS::Vector<GlyphPlacement>& placements
     );
+
+    struct LayoutScratch {
+        SR_UTILS_NS::Vector<PositionedGlyph> glyphs;
+        SR_UTILS_NS::Vector<float_t> scales;
+        SR_UTILS_NS::Vector<GlyphPlacement> placements;
+    };
+
+    /// Буферы потока, живут только до конца вызова: вызовы, которые их используют, не вкладываются друг в друга
+    SR_NODISCARD LayoutScratch& GetLayoutScratch();
 }
 
 #endif //SR_ENGINE_GRAPHICS_TEXT_MESH_DETAILS_H

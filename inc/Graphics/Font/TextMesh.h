@@ -121,6 +121,7 @@ namespace SR_GTYPES_NS {
         SR_MATH_NS::FVector2 m_preferredSize;
         float_t m_minWidth = 0.f;
         bool m_metricsDirty = true;
+        float_t m_measuredWrapWidth = 0.f;
         SR_MATH_NS::FVector2 m_calculatedLayoutSize;
         uint64_t m_layoutInputRevision = 0;
         SR_MATH_NS::FVector4 m_characterEffect;

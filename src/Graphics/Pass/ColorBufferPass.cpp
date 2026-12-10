@@ -66,6 +66,18 @@ namespace SR_GRAPH_NS {
     bool ColorBufferPass::Render() {
         ResetColorIndex();
         ClearTable();
+        if (m_renderOnRequest && !HasActiveRequests()) {
+            return false;
+        }
         return Super::Render();
+    }
+
+    void ColorBufferPass::OnHasActiveRequestsChanged() {
+        if (!m_renderOnRequest) {
+            return;
+        }
+        if (auto&& pPipeline = GetPipeline()) {
+            pPipeline->SetDirty(true);
+        }
     }
 }

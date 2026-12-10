@@ -61,6 +61,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD uint32_t GetColorIndex() const noexcept;
         SR_NODISCARD SR_MATH_NS::FVector3 GetMeshColor() const noexcept;
         SR_NODISCARD uint32_t GetColorMultiplier() const noexcept { return m_multiplier; }
+        SR_NODISCARD bool HasActiveRequests() const noexcept { return !m_activeRequests.empty(); }
 
         void SetColorMultiplier(uint32_t multiplier) { m_multiplier = SR_MAX(1, multiplier); }
         void OnRequestDestroyed(const ColorBufferPassRequest* pRequest);
@@ -68,6 +69,8 @@ namespace SR_GRAPH_NS {
         void DestroyRequests();
 
     protected:
+        virtual void OnHasActiveRequestsChanged() { }
+
         void ClearTable();
         void SetMeshIndex(SR_GTYPES_NS::IRenderComponent* pObject);
         void IncrementColorIndex() noexcept;

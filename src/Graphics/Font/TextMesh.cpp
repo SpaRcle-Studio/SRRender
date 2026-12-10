@@ -145,12 +145,7 @@ namespace SR_GTYPES_NS {
             });
         }
 
-        struct TempCache {
-            SR_UTILS_NS::Vector<PositionedGlyph> glyphs;
-            SR_UTILS_NS::Vector<float_t> scales;
-            SR_UTILS_NS::Vector<TextMeshDetails::GlyphPlacement> placements;
-        };
-        static SR_THREAD_LOCAL TempCache cache;
+        auto&& cache = TextMeshDetails::GetLayoutScratch();
         if (!BuildGlyphs(cache.glyphs, cache.scales)) {
             return false;
         }
@@ -268,10 +263,21 @@ namespace SR_GTYPES_NS {
         if (horizontal && !m_metricsDirty) {
             return;
         }
-        SR_UTILS_NS::Vector<PositionedGlyph> glyphs;
-        SR_UTILS_NS::Vector<float_t> scales;
-        SR_UTILS_NS::Vector<TextMeshDetails::GlyphPlacement> placements;
-        if (!BuildGlyphs(glyphs, scales)) {
+
+        bool isWrapped = false;
+        float_t wrapWidth = 0.f;
+        if (!horizontal && m_wordWrap) {
+            if (auto&& pRect = GetTransformAs<SR_UTILS_NS::TransformRect>()) {
+                wrapWidth = pRect->GetLayoutRect().Size().x;
+                isWrapped = true;
+            }
+        }
+        if (!horizontal && !m_metricsDirty && SR_EQUALS(wrapWidth, m_measuredWrapWidth)) {
+            return;
+        }
+
+        auto&& cache = TextMeshDetails::GetLayoutScratch();
+        if (!BuildGlyphs(cache.glyphs, cache.scales)) {
             m_preferredSize = {};
             m_minWidth = 0.f;
             return;
@@ -280,23 +286,20 @@ namespace SR_GTYPES_NS {
         context.fontSize = m_fontSize;
         context.characterSpacing = m_characterSpacing;
         context.kerning = m_kerning;
-        context.pScales = &scales;
+        context.pScales = &cache.scales;
         context.pGraphemes = &m_glyphGraphemes;
         SR_MATH_NS::FVector2 preferred;
         context.pPreferredSize = &preferred;
         context.pMinWidth = &m_minWidth;
-        if (!horizontal && m_wordWrap) {
-            if (auto&& pRect = GetTransformAs<SR_UTILS_NS::TransformRect>()) {
-                context.layoutSize.x = pRect->GetLayoutRect().Size().x;
-                context.wordWrap = true;
-            }
-        }
-        TextMeshDetails::CalculateGlyphPlacements(*m_font.GetResource(), glyphs, context, placements);
+        context.layoutSize.x = wrapWidth;
+        context.wordWrap = isWrapped;
+        TextMeshDetails::CalculateGlyphPlacements(*m_font.GetResource(), cache.glyphs, context, cache.placements);
         if (horizontal) {
             m_preferredSize = preferred;
         }
         else {
             m_preferredSize.y = preferred.y;
+            m_measuredWrapWidth = wrapWidth;
             m_metricsDirty = false;
         }
     }

@@ -38,13 +38,22 @@ namespace SR_GRAPH_NS {
         void UseSharedUniforms(SR_GTYPES_NS::Shader& shader) override;
         void OnResize(const SR_MATH_NS::UVector2& size) override;
 
+        void SetRenderOnRequest(bool renderOnRequest) { m_renderOnRequest = renderOnRequest; }
+
     protected:
+        void OnHasActiveRequestsChanged() override;
+
         void UseUniforms(SR_GTYPES_NS::Shader& shader, SR_GTYPES_NS::IRenderComponent* pObject) override;
 
         SR_NODISCARD RenderQueuePtr AllocateRenderQueue(uint32_t index) override;
 
         /// @virtualProperty(colorMultiplier) @getter(GetColorMultiplier) @setter(SetColorMultiplier)
         SR_VIRTUAL_PROPERTY
+
+    private:
+        /// Объекты рисуются, только пока есть запросы цвета: первый запрос читает буфер с отставанием в кадр
+        /// @property
+        bool m_renderOnRequest = false;
 
     };
 }

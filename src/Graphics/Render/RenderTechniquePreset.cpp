@@ -303,6 +303,7 @@ namespace SR_GRAPH_NS {
         pColorBufferPass->SetRenderLayers(1);
         pColorBufferPass->AddShaderDefine(SHADER_MACRO_SR_DEFINE_COLOR_PASS);
         pColorBufferPass->SetColorMultiplier(colorMultiplier);
+        pColorBufferPass->SetRenderOnRequest(!params.editor);
 
         auto&& layers = SR_UTILS_NS::LayerManager::Instance().GetLayersInfo();
         for (auto&& layerInfo : layers) {

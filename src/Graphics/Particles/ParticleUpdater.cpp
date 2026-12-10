@@ -151,12 +151,11 @@ namespace SR_GRAPH_NS {
         for (uint32_t i = 0; i < workersCount; ++i) {
             SR_HTYPES_NS::Thread::Ptr pThread = nullptr;
 
-            if (!SR_HTYPES_NS::Thread::Factory::Instance().Create(pThread, [this, i]() -> bool { return WorkerStep(i); })) {
+            if (!SR_HTYPES_NS::Thread::Factory::Instance().Create(pThread, "Particles", [this, i]() -> bool { return WorkerStep(i); })) {
                 SR_ERROR("ParticleUpdater::StartWorkers() : failed to create thread!");
                 break;
             }
 
-            pThread->SetName("Particles");
             m_workers.emplace_back(pThread);
         }
     #endif

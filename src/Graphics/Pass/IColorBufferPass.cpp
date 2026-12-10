@@ -168,6 +168,9 @@ namespace SR_GRAPH_NS {
         );
 
         m_activeRequests.emplace_back(pRequest);
+        if (m_activeRequests.size() == 1) {
+            OnHasActiveRequestsChanged();
+        }
         return pRequest;
     }
 
@@ -180,6 +183,9 @@ namespace SR_GRAPH_NS {
 
         if (SRVerify(pIt != m_activeRequests.end())) {
             m_activeRequests.erase(pIt);
+            if (m_activeRequests.empty()) {
+                OnHasActiveRequestsChanged();
+            }
         }
     }
 

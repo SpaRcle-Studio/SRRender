@@ -286,4 +286,9 @@ namespace SR_GTYPES_NS::TextMeshDetails {
 
         return true;
     }
+
+    LayoutScratch& GetLayoutScratch() {
+        static SR_THREAD_LOCAL LayoutScratch scratch;
+        return scratch;
+    }
 }
