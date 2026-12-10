@@ -346,13 +346,25 @@ namespace SR_GRAPH_NS::VulkanTools {
         return false;
     }
 
-    bool MemoryManager::WriteVBO(uint32_t id, const void* pData, uint64_t size) {
+    bool MemoryManager::WriteVBO(uint32_t id, const void* pData, uint64_t size, uint64_t offset) {
         auto&& pBuffer = m_vboPool.At(static_cast<int32_t>(id));
-        if (!pBuffer || !pData || size == 0 || pBuffer->GetSize() < size) {
+        if (!pBuffer || !pData || size == 0 || pBuffer->GetSize() < offset + size) {
             return false;
         }
 
-        pBuffer->CopyToDevice(pData, size, true);
+        if (offset == 0) {
+            pBuffer->CopyToDevice(pData, size, true);
+            return true;
+        }
+
+        auto&& pMapped = static_cast<uint8_t*>(pBuffer->MapData());
+        if (!pMapped) {
+            return false;
+        }
+
+        memcpy(pMapped + offset, pData, size);
+        pBuffer->Flush(offset, size);
+        pBuffer->Unmap();
         return true;
     }
 

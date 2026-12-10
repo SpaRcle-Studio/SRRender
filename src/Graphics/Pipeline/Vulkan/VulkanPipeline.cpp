@@ -2596,7 +2596,7 @@ namespace SR_GRAPH_NS {
         return m_memory->UpdateVBO(static_cast<uint32_t>(VBO), pData, size);
     }
 
-    bool VulkanPipeline::WriteVBO(int32_t VBO, const void* pData, uint64_t size) {
+    bool VulkanPipeline::WriteVBO(int32_t VBO, const void* pData, uint64_t size, uint64_t offset) {
         SR_TRACY_ZONE;
 
         if (!m_memory || VBO == SR_ID_INVALID) {
@@ -2605,7 +2605,15 @@ namespace SR_GRAPH_NS {
 
         ++m_state.operations;
 
-        return m_memory->WriteVBO(static_cast<uint32_t>(VBO), pData, size);
+        return m_memory->WriteVBO(static_cast<uint32_t>(VBO), pData, size, offset);
+    }
+
+    bool VulkanPipeline::IsIndirectFirstInstanceSupported() const {
+        return m_kernel && m_kernel->GetDevice() && m_kernel->GetDevice()->GetFeatures().drawIndirectFirstInstance;
+    }
+
+    bool VulkanPipeline::IsMultiDrawIndirectSupported() const {
+        return m_kernel && m_kernel->GetDevice() && m_kernel->GetDevice()->GetFeatures().multiDrawIndirect;
     }
 
     bool VulkanPipeline::UpdateIBO(int32_t IBO, const void* pData, uint64_t size) {
@@ -2975,7 +2983,14 @@ namespace SR_GRAPH_NS {
 
         if (m_drawIndirectVBO != SR_ID_INVALID) {
             if (auto&& pIndirectBuffer = m_memory->GetVBO(static_cast<uint32_t>(m_drawIndirectVBO))) SR_LIKELY_ATTRIBUTE {
-                vkCmdDrawIndirect(m_internalData->currentCmd, *pIndirectBuffer->GetCRef(), 0, 1, sizeof(VkDrawIndirectCommand));
+                if (IsMultiDrawIndirectSupported()) {
+                    vkCmdDrawIndirect(m_internalData->currentCmd, *pIndirectBuffer->GetCRef(), m_drawIndirectOffset, m_drawIndirectCount, sizeof(VkDrawIndirectCommand));
+                }
+                else {
+                    for (uint32_t i = 0; i < m_drawIndirectCount; ++i) {
+                        vkCmdDrawIndirect(m_internalData->currentCmd, *pIndirectBuffer->GetCRef(), m_drawIndirectOffset + i * sizeof(VkDrawIndirectCommand), 1, sizeof(VkDrawIndirectCommand));
+                    }
+                }
             }
             return;
         }
@@ -3013,7 +3028,14 @@ namespace SR_GRAPH_NS {
 
         if (m_drawIndirectVBO != SR_ID_INVALID) {
             if (auto&& pIndirectBuffer = m_memory->GetVBO(static_cast<uint32_t>(m_drawIndirectVBO))) SR_LIKELY_ATTRIBUTE {
-                vkCmdDrawIndexedIndirect(m_internalData->currentCmd, *pIndirectBuffer->GetCRef(), 0, 1, sizeof(VkDrawIndexedIndirectCommand));
+                if (IsMultiDrawIndirectSupported()) {
+                    vkCmdDrawIndexedIndirect(m_internalData->currentCmd, *pIndirectBuffer->GetCRef(), m_drawIndirectOffset, m_drawIndirectCount, sizeof(VkDrawIndexedIndirectCommand));
+                }
+                else {
+                    for (uint32_t i = 0; i < m_drawIndirectCount; ++i) {
+                        vkCmdDrawIndexedIndirect(m_internalData->currentCmd, *pIndirectBuffer->GetCRef(), m_drawIndirectOffset + i * sizeof(VkDrawIndexedIndirectCommand), 1, sizeof(VkDrawIndexedIndirectCommand));
+                    }
+                }
             }
             return;
         }

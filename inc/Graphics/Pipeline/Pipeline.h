@@ -297,9 +297,9 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD virtual int32_t AllocateIBO(const void* pIndices, uint32_t indexSize, size_t count, int32_t VBO) { return SR_ID_INVALID; }
         /// Запись данных в начало уже выделенного буфера без пересоздания. false - буфер меньше данных или не существует
         virtual bool UpdateVBO(int32_t VBO, const void* pData, uint64_t size) { return false; }
-        /// Запись в начало буфера на месте, без замены буфера. Вызывающий гарантирует, что GPU его сейчас не читает
-        /// (например, свой буфер на каждый кадр). false - буфер меньше данных, не существует или запись не поддерживается
-        virtual bool WriteVBO(int32_t VBO, const void* pData, uint64_t size) { return false; }
+        /// Запись по смещению offset на месте, без замены буфера. Вызывающий гарантирует, что GPU записываемую часть сейчас
+        /// не читает (например, свой буфер на каждый кадр). false - буфер меньше, не существует или запись не поддерживается
+        virtual bool WriteVBO(int32_t VBO, const void* pData, uint64_t size, uint64_t offset = 0) { return false; }
         virtual bool UpdateIBO(int32_t IBO, const void* pData, uint64_t size) { return false; }
         SR_NODISCARD virtual int32_t AllocateUBO(uint32_t uboSize) { return SR_ID_INVALID; }
         SR_NODISCARD virtual int32_t AllocateSSBO(uint32_t ssboSize, SSBOUsage usage) { return SR_ID_INVALID; }
@@ -397,11 +397,18 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD uint32_t GetDrawInstancesCount() const noexcept { return m_drawInstancesCount; }
         SR_NODISCARD uint32_t GetDrawInstancesStart() const noexcept { return m_drawInstancesStart; }
 
-        /// Draw/DrawIndices берут аргументы из VBO (раскладка VkDrawIndirectCommand / VkDrawIndexedIndirectCommand,
-        /// firstInstance 0), их число вершин и инстансов игнорируется. Буфер можно переписывать после записи
+        /// Draw/DrawIndices берут аргументы из VBO (раскладка VkDrawIndirectCommand / VkDrawIndexedIndirectCommand),
+        /// их число вершин и инстансов игнорируется. Буфер можно переписывать после записи
         /// командного буфера - так меняется число инстансов без его перезаписи. SR_ID_INVALID - обычный вызов.
-        void SetDrawIndirectBuffer(int32_t VBO) noexcept { m_drawIndirectVBO = VBO; }
+        /// count команд подряд с offset (байты) рисуются одним вызовом, если API умеет multi-draw, иначе по одной.
+        /// firstInstance не 0 - только при IsIndirectFirstInstanceSupported
+        void SetDrawIndirectBuffer(int32_t VBO, uint64_t offset = 0, uint32_t count = 1) noexcept {
+            m_drawIndirectVBO = VBO;
+            m_drawIndirectOffset = offset;
+            m_drawIndirectCount = count;
+        }
         SR_NODISCARD int32_t GetDrawIndirectBuffer() const noexcept { return m_drawIndirectVBO; }
+        SR_NODISCARD virtual bool IsIndirectFirstInstanceSupported() const { return false; }
 
     protected:
         Memory::UBOManager* m_uboManager = nullptr;
@@ -468,6 +475,8 @@ namespace SR_GRAPH_NS {
         uint32_t m_drawInstancesCount = 1;
         uint32_t m_drawInstancesStart = 0;
         int32_t m_drawIndirectVBO = SR_ID_INVALID;
+        uint64_t m_drawIndirectOffset = 0;
+        uint32_t m_drawIndirectCount = 1;
         uint32_t m_framesPerSecond = 0;
         std::optional<SR_UTILS_NS::TimePointType> m_lastSecond;
 

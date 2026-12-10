@@ -1852,7 +1852,10 @@ namespace SR_GRAPH_NS {
 
         if (m_drawIndirectVBO != SR_ID_INVALID) {
             if (m_internalData->VBOs.IsAlive(m_drawIndirectVBO)) SR_LIKELY_ATTRIBUTE {
-                m_internalData->activeRenderPass.DrawIndirect(m_internalData->VBOs.At(m_drawIndirectVBO), 0);
+                /// Раскладка VkDrawIndirectCommand: 4 поля uint32
+                for (uint32_t i = 0; i < m_drawIndirectCount; ++i) {
+                    m_internalData->activeRenderPass.DrawIndirect(m_internalData->VBOs.At(m_drawIndirectVBO), m_drawIndirectOffset + i * 4 * sizeof(uint32_t));
+                }
             }
             return;
         }
@@ -1873,7 +1876,10 @@ namespace SR_GRAPH_NS {
 
         if (m_drawIndirectVBO != SR_ID_INVALID) {
             if (m_internalData->VBOs.IsAlive(m_drawIndirectVBO)) SR_LIKELY_ATTRIBUTE {
-                m_internalData->activeRenderPass.DrawIndexedIndirect(m_internalData->VBOs.At(m_drawIndirectVBO), 0);
+                /// Раскладка VkDrawIndexedIndirectCommand: 5 полей по 4 байта
+                for (uint32_t i = 0; i < m_drawIndirectCount; ++i) {
+                    m_internalData->activeRenderPass.DrawIndexedIndirect(m_internalData->VBOs.At(m_drawIndirectVBO), m_drawIndirectOffset + i * 5 * sizeof(uint32_t));
+                }
             }
             return;
         }
@@ -2371,6 +2377,22 @@ namespace SR_GRAPH_NS {
 
         /// WriteBuffer упорядочен с отправленными командами, ожидание GPU не нужно
         WriteBufferOrdered(buffer, 0, pData, size);
+        ++m_state.operations;
+
+        return true;
+    }
+
+    bool WebGPUPipeline::WriteVBO(int32_t VBO, const void* pData, uint64_t size, uint64_t offset) {
+        if (!pData || size == 0 || VBO < 0 || !m_internalData->VBOs.IsAlive(VBO)) {
+            return false;
+        }
+
+        auto&& buffer = m_internalData->VBOs.At(VBO);
+        if (!buffer || buffer.GetSize() < offset + size) {
+            return false;
+        }
+
+        WriteBufferOrdered(buffer, offset, pData, size);
         ++m_state.operations;
 
         return true;

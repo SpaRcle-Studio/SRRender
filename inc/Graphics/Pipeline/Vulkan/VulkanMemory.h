@@ -83,7 +83,7 @@ namespace SR_GRAPH_NS::VulkanTools {
         SR_NODISCARD int32_t AllocateUBO(uint32_t UBOSize);
         SR_NODISCARD int32_t AllocateIBO(uint32_t buffSize, const void* data);
         SR_NODISCARD bool UpdateVBO(uint32_t id, const void* pData, uint64_t size);
-        SR_NODISCARD bool WriteVBO(uint32_t id, const void* pData, uint64_t size);
+        SR_NODISCARD bool WriteVBO(uint32_t id, const void* pData, uint64_t size, uint64_t offset);
         SR_NODISCARD bool UpdateIBO(uint32_t id, const void* pData, uint64_t size);
 
         /// Вызывается раз в кадр после отправки: удаляет буферы, которые GPU больше не может читать
