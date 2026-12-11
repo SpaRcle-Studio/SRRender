@@ -134,6 +134,8 @@ namespace SR_ANIMATIONS_NS {
         uint64_t m_animatedBonesHierarchyId = SR_UINT64_MAX;
 
         AnimationClipStateRuntime m_previewRuntime;
+        /// локальные трансформы костей перед первым кадром предпросмотра
+        AnimationPose m_previewRestorePose;
 
     };
 }

@@ -204,6 +204,26 @@ namespace SR_ANIMATIONS_NS {
         return m_referencePose;
     }
 
+    void Skeleton::CapturePose(AnimationPose& pose) const {
+        const uint16_t bonesCount = GetAnimationBonesCount();
+        pose.SetBonesCount(bonesCount);
+
+        for (uint16_t i = 0; i < bonesCount; ++i) {
+            auto&& pGameObject = m_animationBones[i]->GetGameObject();
+            if (!pGameObject) {
+                pose.GetTranslations()[i] = SR_MATH_NS::FVector3::Zero();
+                pose.GetRotations()[i] = SR_MATH_NS::Quaternion::Identity();
+                pose.GetScales()[i] = SR_MATH_NS::FVector3::One();
+                continue;
+            }
+
+            auto&& pTransform = pGameObject->GetTransform();
+            pose.GetTranslations()[i] = pTransform->GetTranslation();
+            pose.GetRotations()[i] = pTransform->GetQuaternion();
+            pose.GetScales()[i] = pTransform->GetScale();
+        }
+    }
+
     void Skeleton::ApplyPose(const AnimationPose& pose, const SR_UTILS_NS::Vector<uint8_t>& animatedBones, float_t tolerance) {
         SR_TRACY_ZONE;
 

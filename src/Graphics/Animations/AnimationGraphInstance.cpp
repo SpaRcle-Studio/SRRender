@@ -211,6 +211,9 @@ namespace SR_ANIMATIONS_NS {
         AnimationClipPlayback::Sample(context, m_previewRuntime, *pClip, *pChannels, SR_CLAMP(time, 0.f, m_previewRuntime.duration), m_pose);
 
         if (context.pSkeleton) {
+            if (m_previewRestorePose.GetBonesCount() == 0) {
+                context.pSkeleton->CapturePose(m_previewRestorePose);
+            }
             context.pSkeleton->ApplyPose(m_pose, m_animatedBones, context.tolerance);
         }
 
@@ -224,10 +227,11 @@ namespace SR_ANIMATIONS_NS {
 
         m_properties.Restore();
 
-        if (context.pSkeleton && !m_animatedBones.empty()) {
-            context.pSkeleton->ApplyPose(context.pSkeleton->GetReferencePose(), m_animatedBones, 0.f);
+        if (context.pSkeleton && !m_animatedBones.empty() && m_previewRestorePose.GetBonesCount() > 0) {
+            context.pSkeleton->ApplyPose(m_previewRestorePose, m_animatedBones, 0.f);
         }
 
+        m_previewRestorePose.SetBonesCount(0);
         m_previewRuntime.compiled = false;
     }
 

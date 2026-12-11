@@ -73,9 +73,13 @@ namespace SR_ANIMATIONS_NS {
 
         auto&& playback = runtime.playback;
         if (playback.compiled && playback.duration > 0.f) {
+            /// доигравший клип без цикла стоит на фазе 1, а не 0: иначе ведомые прыгают в начало
+            const float_t fromPhase = playback.advanceFrom / playback.duration;
+            const float_t toPhase = playback.sampleTime / playback.duration;
+
             AnimationSyncRange range;
-            range.from = playback.syncTrack.GetPosition(AnimationClipEventsUtils::WrapPhase(playback.advanceFrom / playback.duration));
-            range.to = playback.syncTrack.GetPosition(AnimationClipEventsUtils::WrapPhase(playback.sampleTime / playback.duration));
+            range.from = playback.syncTrack.GetPosition(playback.isLooping ? AnimationClipEventsUtils::WrapPhase(fromPhase) : SR_CLAMP01(fromPhase));
+            range.to = playback.syncTrack.GetPosition(playback.isLooping ? AnimationClipEventsUtils::WrapPhase(toPhase) : SR_CLAMP01(toPhase));
             range.to.phase = playback.sampleTime / playback.duration;
             range.delta = playback.advanceDelta / playback.duration;
             context.ProposeSyncLeader(m_syncGroup, weight, range);

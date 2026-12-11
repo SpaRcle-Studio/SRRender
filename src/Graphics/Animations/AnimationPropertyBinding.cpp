@@ -9,6 +9,7 @@
 #include <Utils/ECS/GameObject.h>
 #include <Utils/ECS/Component.h>
 #include <Utils/ECS/Transform.h>
+#include <Utils/World/Scene.h>
 #include <Utils/Reflection/Property.h>
 #include <Utils/Reflection/Value.h>
 
@@ -55,15 +56,22 @@ namespace SR_ANIMATIONS_NS {
         return nullptr;
     }
 
-    bool AnimationPropertyAccess::Read(SR_UTILS_NS::SRClass& owner, std::span<const SR_UTILS_NS::StringAtom> path, float_t& value) {
-        return Access(owner, path, &value, 0.f);
+    bool AnimationPropertyAccess::Read(SR_UTILS_NS::SRClass& owner, std::span<const SR_UTILS_NS::StringAtom> path, float_t& value, std::span<AnimationPropertySegmentCache> cache) {
+        return Access(owner, path, cache, &value, 0.f);
     }
 
-    bool AnimationPropertyAccess::Write(SR_UTILS_NS::SRClass& owner, std::span<const SR_UTILS_NS::StringAtom> path, float_t value) {
-        return Access(owner, path, nullptr, value);
+    bool AnimationPropertyAccess::Write(SR_UTILS_NS::SRClass& owner, std::span<const SR_UTILS_NS::StringAtom> path, float_t value, std::span<AnimationPropertySegmentCache> cache) {
+        return Access(owner, path, cache, nullptr, value);
     }
 
-    bool AnimationPropertyAccess::Access(SR_UTILS_NS::SRClass& owner, std::span<const SR_UTILS_NS::StringAtom> path, float_t* pRead, float_t write) {
+    bool AnimationPropertyAccess::Access(SR_UTILS_NS::SRClass& owner, std::span<const SR_UTILS_NS::StringAtom> path, std::span<AnimationPropertySegmentCache> cache,
+        float_t* pRead, float_t write
+    ) {
+        if (!cache.empty() && cache.size() != path.size()) SR_UNLIKELY_ATTRIBUTE {
+            SRHalt("AnimationPropertyAccess::Access() : cache size does not match the property path!");
+            return false;
+        }
+
         constexpr uint32_t maxDepth = 8;
 
         struct Parent {
@@ -78,7 +86,20 @@ namespace SR_ANIMATIONS_NS {
         uint32_t index = 0;
 
         while (index < path.size()) {
-            auto&& pProperty = FindProperty(pOwner->GetMeta(), path[index]);
+            const SR_UTILS_NS::SRClassMeta* pMeta = pOwner->GetMeta();
+            const SR_UTILS_NS::Reflection::Property* pProperty = nullptr;
+            if (cache.empty()) {
+                pProperty = FindProperty(pMeta, path[index]);
+            }
+            else {
+                auto&& segment = cache[index];
+                if (segment.pMeta != pMeta) {
+                    segment.pMeta = pMeta;
+                    segment.pProperty = FindProperty(pMeta, path[index]);
+                }
+                pProperty = segment.pProperty;
+            }
+
             if (!pProperty) {
                 return false;
             }
@@ -156,6 +177,8 @@ namespace SR_ANIMATIONS_NS {
             return;
         }
 
+        Restore();
+
         m_pRoot = pRoot;
         m_entries.clear();
         m_indices.clear();
@@ -201,6 +224,7 @@ namespace SR_ANIMATIONS_NS {
         AnimationPropertyAccess::SplitPath(curve.path, '/', entry.objectPath);
         AnimationPropertyAccess::SplitPath(curve.property, '.', entry.propertyPath);
         entry.component = curve.component;
+        entry.propertyCache.resize(entry.propertyPath.size());
 
         float_t value = 0.f;
         if (ReadEntry(entry, value)) {
@@ -217,45 +241,85 @@ namespace SR_ANIMATIONS_NS {
         return index;
     }
 
-    SR_UTILS_NS::SRClass* AnimationPropertyAccess::FindOwner(SR_UTILS_NS::SceneObject* pRoot, std::span<const SR_UTILS_NS::StringAtom> objectPath, SR_UTILS_NS::StringAtom component) {
-        if (!pRoot) {
-            return nullptr;
-        }
+    bool AnimationPropertyAccess::IsTransform(SR_UTILS_NS::StringAtom component) {
+        static const SR_UTILS_NS::StringAtom transformName = "Transform";
+        return component == transformName;
+    }
 
+    SR_UTILS_NS::SceneObject* AnimationPropertyAccess::FindObject(SR_UTILS_NS::SceneObject* pRoot, std::span<const SR_UTILS_NS::StringAtom> objectPath) {
         SR_UTILS_NS::SceneObject* pObject = pRoot;
         for (auto&& name : objectPath) {
-            pObject = pObject->Find(name).Get();
             if (!pObject) {
                 return nullptr;
             }
+            pObject = pObject->Find(name).Get();
         }
+        return pObject;
+    }
 
-        if (component.empty()) {
+    SR_UTILS_NS::SRClass* AnimationPropertyAccess::GetOwner(SR_UTILS_NS::SceneObject* pObject, SR_UTILS_NS::StringAtom component) {
+        if (!pObject || component.empty()) {
             return pObject;
         }
 
-        static const SR_UTILS_NS::StringAtom transformName = "Transform";
-        if (component == transformName) {
+        if (IsTransform(component)) {
             auto&& pGameObject = dynamic_cast<SR_UTILS_NS::GameObject*>(pObject);
-            return pGameObject ? const_cast<SR_UTILS_NS::Transform*>(pGameObject->GetTransform().Get()) : nullptr;
+            if (!pGameObject) {
+                return nullptr;
+            }
+            SR_HTYPES_NS::Ref<SR_UTILS_NS::Transform> pTransform = pGameObject->GetTransform();
+            return pTransform.Get();
         }
 
         SR_UTILS_NS::Component* pComponent = pObject->GetComponent(component).Get();
         return pComponent;
     }
 
-    SR_UTILS_NS::SRClass* AnimationPropertyBindings::ResolveOwner(const Entry& entry) const {
-        return AnimationPropertyAccess::FindOwner(m_pRoot, entry.objectPath, entry.component);
+    SR_UTILS_NS::SRClass* AnimationPropertyAccess::FindOwner(SR_UTILS_NS::SceneObject* pRoot, std::span<const SR_UTILS_NS::StringAtom> objectPath, SR_UTILS_NS::StringAtom component) {
+        return GetOwner(FindObject(pRoot, objectPath), component);
+    }
+
+    uint64_t AnimationPropertyBindings::GetHierarchyRevision() const {
+        auto&& pScene = m_pRoot ? m_pRoot->GetScenePtr() : nullptr;
+        return pScene ? pScene->GetHierarchyRevision() : 0;
+    }
+
+    SR_UTILS_NS::SRClass* AnimationPropertyBindings::ResolveOwner(Entry& entry) const {
+        const bool isComponent = !entry.component.empty() && !AnimationPropertyAccess::IsTransform(entry.component);
+        const uint64_t revision = GetHierarchyRevision();
+
+        if (entry.ownerRevision != revision || entry.pObject.IsExpired() || (isComponent && entry.pComponent.IsExpired())) {
+            SR_UTILS_NS::SceneObject* pObject = AnimationPropertyAccess::FindObject(m_pRoot, entry.objectPath);
+            SR_UTILS_NS::Component* pComponent = pObject && isComponent ? pObject->GetComponent(entry.component).Get() : nullptr;
+
+            entry.pObject = pObject;
+            entry.pComponent = pComponent;
+            entry.ownerRevision = pObject && (!isComponent || pComponent) ? revision : SR_UINT64_MAX;
+
+            for (auto&& segment : entry.propertyCache) {
+                segment = AnimationPropertySegmentCache();
+            }
+
+            if (entry.ownerRevision == SR_UINT64_MAX) {
+                return nullptr;
+            }
+        }
+
+        if (isComponent) {
+            return entry.pComponent.Lock().Get();
+        }
+
+        return AnimationPropertyAccess::GetOwner(entry.pObject.Lock().Get(), entry.component);
     }
 
     bool AnimationPropertyBindings::ReadEntry(Entry& entry, float_t& value) const {
         auto&& pOwner = ResolveOwner(entry);
-        return pOwner && AnimationPropertyAccess::Read(*pOwner, entry.propertyPath, value);
+        return pOwner && AnimationPropertyAccess::Read(*pOwner, entry.propertyPath, value, entry.propertyCache);
     }
 
     void AnimationPropertyBindings::WriteEntry(Entry& entry, float_t value) {
         auto&& pOwner = ResolveOwner(entry);
-        if (pOwner && AnimationPropertyAccess::Write(*pOwner, entry.propertyPath, value)) {
+        if (pOwner && AnimationPropertyAccess::Write(*pOwner, entry.propertyPath, value, entry.propertyCache)) {
             return;
         }
 

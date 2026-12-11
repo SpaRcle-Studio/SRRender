@@ -123,6 +123,7 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD AnimationGraph* GetGraph() const noexcept;
         SR_NODISCARD AnimationGraphInstance* GetGraphInstance() const noexcept { return m_instance.Get(); }
         SR_NODISCARD SR_UTILS_NS::AssetSlot& GetGraphSlot() noexcept { return m_animationGraph; }
+        /// Заданный скелет, а если он не задан - скелет родителя
         SR_NODISCARD SR_HTYPES_NS::Ref<Skeleton> GetSkeleton() noexcept;
         SR_NODISCARD bool CanInspectGraph() const noexcept;
 
@@ -153,6 +154,7 @@ namespace SR_ANIMATIONS_NS {
         /// Переводит root motion экземпляра в мировое пространство и при m_applyRootMotion двигает объект Animator
         void UpdateRootMotion(const Skeleton* pSkeleton);
         SR_NODISCARD UpdateContext MakePreviewContext();
+        SR_NODISCARD SR_HTYPES_NS::Ref<Skeleton> FindParentSkeleton() const;
 
     private:
         /// @property

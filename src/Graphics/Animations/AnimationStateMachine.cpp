@@ -208,7 +208,8 @@ namespace SR_ANIMATIONS_NS {
         context.pPose = nullptr;
 
         if (runtime.HasTransition()) {
-            const float_t progress = GetTransitionProgress(runtime);
+            /// вес стейтов - прогресс после продвижения перехода в этом кадре: с ним смешивается поза в Evaluate и по нему отсекаются события
+            const float_t progress = GetTransitionProgress(runtime, IsStateReady(runtime, runtime.transitionDestination) ? context.dt : 0.f);
 
             if (!runtime.isSourceSnapshot) {
                 context.weight = weight * (1.f - progress);
@@ -250,8 +251,8 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    float_t AnimationStateMachine::GetTransitionProgress(const AnimationStateMachineRuntime& runtime) const {
-        return runtime.transitionDuration > 0.f ? SR_CLAMP(runtime.transitionTime / runtime.transitionDuration, 0.f, 1.f) : 1.f;
+    float_t AnimationStateMachine::GetTransitionProgress(const AnimationStateMachineRuntime& runtime, float_t advance) const {
+        return runtime.transitionDuration > 0.f ? SR_CLAMP((runtime.transitionTime + advance) / runtime.transitionDuration, 0.f, 1.f) : 1.f;
     }
 
     AnimationStateMachine::StepResult AnimationStateMachine::Step(UpdateContext& context, AnimationStateMachineRuntime& runtime) const {

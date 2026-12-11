@@ -168,7 +168,7 @@ namespace SR_ANIMATIONS_NS {
         void PlayIndex(uint32_t stateIndex, float_t normalizedTime, bool resetState, AnimationStateMachineRuntime& runtime, SR_UTILS_NS::Vector<AnimationStateEvent>* pEvents) const;
         void ResetStateTransitions(AnimationStateMachineRuntime& runtime, uint32_t stateIndex) const;
         void AdvanceTransition(UpdateContext& context, AnimationStateMachineRuntime& runtime) const;
-        SR_NODISCARD float_t GetTransitionProgress(const AnimationStateMachineRuntime& runtime) const;
+        SR_NODISCARD float_t GetTransitionProgress(const AnimationStateMachineRuntime& runtime, float_t advance = 0.f) const;
         void UpdateState(UpdateContext& context, AnimationStateMachineRuntime& runtime, uint32_t stateIndex) const;
         /// true - стейт записал свою позу в context.pPose
         SR_NODISCARD bool EvaluateState(UpdateContext& context, AnimationStateMachineRuntime& runtime, uint32_t stateIndex) const;

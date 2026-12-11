@@ -65,6 +65,8 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD const AnimationBoneHierarchy& GetBoneHierarchy() const noexcept { return m_boneHierarchy; }
         /// Локальные трансформы костей до первого применения анимации
         SR_NODISCARD const AnimationPose& GetReferencePose();
+        /// Текущие локальные трансформы костей; кость без объекта - единичный трансформ
+        void CapturePose(AnimationPose& pose) const;
         /// Записывает в трансформы костей компоненты позы по маске AnimationPoseComponent.
         /// Компонент, совпадающий с трансформом с точностью tolerance, не записывается
         void ApplyPose(const AnimationPose& pose, const SR_UTILS_NS::Vector<uint8_t>& animatedBones, float_t tolerance);

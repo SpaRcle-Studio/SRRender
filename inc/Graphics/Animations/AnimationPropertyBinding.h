@@ -7,12 +7,17 @@
 
 #include <Graphics/Animations/AnimationCurve.h>
 
-namespace SR_UTILS_NS {
-    class SceneObject;
-}
+#include <Utils/ECS/Component.h>
+#include <Utils/ECS/SceneObject.h>
 
 namespace SR_ANIMATIONS_NS {
     class AnimationPose;
+
+    /// Найденное свойство сегмента пути для меты владельца; другая мета - поиск заново
+    struct AnimationPropertySegmentCache {
+        const SR_UTILS_NS::SRClassMeta* pMeta = nullptr;
+        const SR_UTILS_NS::Reflection::Property* pProperty = nullptr;
+    };
 
     /// Кривая reflected-свойства объекта: число, bool, целое или поле вектора, цвета, кватерниона
     /// @dontScript
@@ -39,15 +44,23 @@ namespace SR_ANIMATIONS_NS {
         static void SplitPath(SR_UTILS_NS::StringAtom path, char separator, SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom>& segments);
         /// Объект по пути от pRoot, затем его компонент (пусто - сам объект, Transform - его трансформ); nullptr - не найден
         SR_NODISCARD static SR_UTILS_NS::SRClass* FindOwner(SR_UTILS_NS::SceneObject* pRoot, std::span<const SR_UTILS_NS::StringAtom> objectPath, SR_UTILS_NS::StringAtom component);
+        SR_NODISCARD static SR_UTILS_NS::SceneObject* FindObject(SR_UTILS_NS::SceneObject* pRoot, std::span<const SR_UTILS_NS::StringAtom> objectPath);
+        /// Компонент объекта: пусто - сам объект, Transform - его трансформ; nullptr - не найден
+        SR_NODISCARD static SR_UTILS_NS::SRClass* GetOwner(SR_UTILS_NS::SceneObject* pObject, SR_UTILS_NS::StringAtom component);
+        SR_NODISCARD static bool IsTransform(SR_UTILS_NS::StringAtom component);
 
-        SR_NODISCARD static bool Read(SR_UTILS_NS::SRClass& owner, std::span<const SR_UTILS_NS::StringAtom> path, float_t& value);
+        /// cache - по элементу на сегмент path или пустой
+        SR_NODISCARD static bool Read(SR_UTILS_NS::SRClass& owner, std::span<const SR_UTILS_NS::StringAtom> path, float_t& value,
+            std::span<AnimationPropertySegmentCache> cache = { });
         /// bool записывается как value >= 0.5, целые округляются
-        SR_NODISCARD static bool Write(SR_UTILS_NS::SRClass& owner, std::span<const SR_UTILS_NS::StringAtom> path, float_t value);
+        SR_NODISCARD static bool Write(SR_UTILS_NS::SRClass& owner, std::span<const SR_UTILS_NS::StringAtom> path, float_t value,
+            std::span<AnimationPropertySegmentCache> cache = { });
 
     private:
         /// По имени поля или имени сериализации
         SR_NODISCARD static const SR_UTILS_NS::Reflection::Property* FindProperty(const SR_UTILS_NS::SRClassMeta* pMeta, SR_UTILS_NS::StringAtom name);
-        SR_NODISCARD static bool Access(SR_UTILS_NS::SRClass& owner, std::span<const SR_UTILS_NS::StringAtom> path, float_t* pRead, float_t write);
+        SR_NODISCARD static bool Access(SR_UTILS_NS::SRClass& owner, std::span<const SR_UTILS_NS::StringAtom> path, std::span<AnimationPropertySegmentCache> cache,
+            float_t* pRead, float_t write);
 
     };
 
@@ -78,9 +91,16 @@ namespace SR_ANIMATIONS_NS {
             float_t reference = 0.f;
             bool isActive = false;
             bool isReported = false;
+
+            /// найденный владелец действителен, пока жив и не менялась иерархия сцены; не найденный ищется каждый кадр
+            SR_HTYPES_NS::WeakRef<SR_UTILS_NS::SceneObject> pObject;
+            SR_HTYPES_NS::WeakRef<SR_UTILS_NS::Component> pComponent;
+            uint64_t ownerRevision = SR_UINT64_MAX;
+            SR_UTILS_NS::Vector<AnimationPropertySegmentCache> propertyCache;
         };
 
-        SR_NODISCARD SR_UTILS_NS::SRClass* ResolveOwner(const Entry& entry) const;
+        SR_NODISCARD SR_UTILS_NS::SRClass* ResolveOwner(Entry& entry) const;
+        SR_NODISCARD uint64_t GetHierarchyRevision() const;
         SR_NODISCARD bool ReadEntry(Entry& entry, float_t& value) const;
         void WriteEntry(Entry& entry, float_t value);
 

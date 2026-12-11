@@ -40,7 +40,7 @@ namespace SR_ANIMATIONS_NS {
         SR_TRACY_ZONE;
 
         if (!m_skeleton) {
-            if (auto&& pSkeleton = GetParent()->GetComponent<Skeleton>()) {
+            if (auto&& pSkeleton = FindParentSkeleton()) {
                 m_skeleton.SetEntityId(pSkeleton->GetEntityId());
             }
         }
@@ -114,14 +114,8 @@ namespace SR_ANIMATIONS_NS {
     }
 
     UpdateContext Animator::MakePreviewContext() {
-        if (!m_skeleton && GetParent()) {
-            if (auto&& pSkeleton = GetParent()->GetComponent<Skeleton>()) {
-                m_skeleton.SetEntityId(pSkeleton->GetEntityId());
-            }
-        }
-
         UpdateContext context;
-        if (auto&& pSkeleton = m_skeleton.Get()) {
+        if (auto&& pSkeleton = GetSkeleton()) {
             context.pRig = pSkeleton->GetRig();
             context.pSkeleton = pSkeleton.Get();
         }
@@ -495,7 +489,15 @@ namespace SR_ANIMATIONS_NS {
     }
 
     SR_HTYPES_NS::Ref<Skeleton> Animator::GetSkeleton() noexcept {
-        return m_skeleton.Get();
+        if (m_skeleton || m_skeleton.GetEntityId() != SR_ID_INVALID) {
+            return m_skeleton.Get();
+        }
+        return FindParentSkeleton();
+    }
+
+    SR_HTYPES_NS::Ref<Skeleton> Animator::FindParentSkeleton() const {
+        auto&& pParent = GetParent();
+        return pParent ? pParent->GetComponent<Skeleton>() : SR_HTYPES_NS::Ref<Skeleton>();
     }
 
     void Animator::InspectGraph() {

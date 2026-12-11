@@ -61,6 +61,7 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD bool Evaluate(const AnimationNodeContext& context, AnimationPose& pose) const override;
 
         SR_NODISCARD SR_UTILS_NS::Vector<AnimationBlendSample>& GetSamples() noexcept { return m_samples; }
+        SR_NODISCARD const SR_UTILS_NS::Vector<AnimationBlendSample>& GetSamples() const noexcept { return m_samples; }
         void SetSyncGroup(SR_UTILS_NS::StringAtom group) noexcept { m_syncGroup = group; }
 
         static void SortByX(const SR_UTILS_NS::Vector<AnimationBlendSample>& samples, SR_UTILS_NS::Vector<uint32_t>& order);

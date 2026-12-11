@@ -177,7 +177,8 @@ namespace SR_ANIMATIONS_NS {
             return;
         }
 
-        if (end > 0.f) {
+        /// точка остановки не входит в отрезок: событие в 0 при остановке ровно в 0 сработает следующим шагом как начало
+        if (end >= 0.f) {
             CollectInterval(events, end, from, false, true, weight, output);
             return;
         }
