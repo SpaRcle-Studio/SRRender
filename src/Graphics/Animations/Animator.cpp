@@ -5,6 +5,8 @@
 #include <Graphics/Animations/Animator.h>
 
 #include <Utils/FileSystem/PathDataAccessor.h>
+#include <Utils/ECS/GameObject.h>
+#include <Utils/ECS/Transform.h>
 #include <Utils/Events/Broadcaster.h>
 #include <Utils/Common/SubscriptionMessage.h>
 
@@ -18,7 +20,8 @@ namespace SR_ANIMATIONS_NS {
     { }
 
     Animator::~Animator() {
-        SetGraphInternal(AnimationGraph::Ptr());
+        m_instance.Reset();
+        m_graph = AnimationGraph::Ptr();
     }
 
     void Animator::OnDestroy() {
@@ -52,7 +55,8 @@ namespace SR_ANIMATIONS_NS {
     void Animator::UpdateInternal(float_t dt) {
         SR_TRACY_ZONE;
 
-        if (!m_skeleton) {
+        /// скелет задан, но ещё не найден; без скелета анимируются только свойства
+        if (!m_skeleton && m_skeleton.GetEntityId() != SR_ID_INVALID) {
             return;
         }
 
@@ -85,7 +89,10 @@ namespace SR_ANIMATIONS_NS {
 
         UpdateEventGraph(dt);
 
+        m_instance->SetPropertiesRoot(GetSceneObject().Get());
         m_instance->Update(context);
+
+        UpdateRootMotion(context.pSkeleton);
 
         for (auto&& pIK : m_IKSystems) {
             if (auto&& pSystem = pIK.Get()) {
@@ -103,6 +110,117 @@ namespace SR_ANIMATIONS_NS {
         }
 
         DispatchStateEvents();
+        DispatchClipEvents();
+    }
+
+    UpdateContext Animator::MakePreviewContext() {
+        if (!m_skeleton && GetParent()) {
+            if (auto&& pSkeleton = GetParent()->GetComponent<Skeleton>()) {
+                m_skeleton.SetEntityId(pSkeleton->GetEntityId());
+            }
+        }
+
+        UpdateContext context;
+        if (auto&& pSkeleton = m_skeleton.Get()) {
+            context.pRig = pSkeleton->GetRig();
+            context.pSkeleton = pSkeleton.Get();
+        }
+        context.frame = ++m_frame;
+        return context;
+    }
+
+    bool Animator::PreviewClip(const SR_UTILS_NS::AssetSlot& clip, float_t time) {
+        SR_TRACY_ZONE;
+
+        if (!m_previewInstance) {
+            m_previewInstance = new AnimationGraphInstance(AnimationGraph::Ptr());
+        }
+
+        UpdateContext context = MakePreviewContext();
+        m_previewInstance->SetPropertiesRoot(GetSceneObject().Get());
+
+        return m_previewInstance->PreviewClip(context, clip, time);
+    }
+
+    void Animator::StopPreview() {
+        if (!m_previewInstance) {
+            return;
+        }
+
+        UpdateContext context = MakePreviewContext();
+        m_previewInstance->StopPreview(context);
+        m_previewInstance.Reset();
+    }
+
+    void Animator::UpdateRootMotion(const Skeleton* pSkeleton) {
+        m_rootMotionTranslation = SR_MATH_NS::FVector3::Zero();
+        m_rootMotionRotation = SR_MATH_NS::Quaternion::Identity();
+
+        auto&& motion = m_instance->GetRootMotion();
+        if (!pSkeleton || motion.IsIdentity()) {
+            return;
+        }
+
+        auto&& pSkeletonObject = pSkeleton->GetGameObject();
+        auto&& pSkeletonTransform = pSkeletonObject ? pSkeletonObject->GetTransform().Get() : nullptr;
+        if (!pSkeletonTransform) {
+            return;
+        }
+
+        SR_TRACY_ZONE;
+
+        const SR_MATH_NS::Quaternion skeletonRotation = pSkeletonTransform->GetGlobalRotation();
+        m_rootMotionTranslation = skeletonRotation * (motion.translation * pSkeletonTransform->GetGlobalScale());
+        m_rootMotionRotation = (skeletonRotation * motion.rotation * skeletonRotation.Inverse()).Normalized();
+
+        auto&& pTransform = GetTransform();
+        if (!m_applyRootMotion || !pTransform) {
+            return;
+        }
+
+        pTransform->SetGlobalTranslation(pTransform->GetGlobalTranslation() + m_rootMotionTranslation);
+
+        if (!motion.rotation.IsIdentity()) {
+            pTransform->SetGlobalRotation((m_rootMotionRotation * pTransform->GetGlobalRotation()).Normalized());
+        }
+    }
+
+    void Animator::DispatchClipEvents() {
+        if (!m_instance || m_instance->GetEvents().empty()) {
+            return;
+        }
+
+        SR_TRACY_ZONE;
+
+        /// обработчик может вызвать Play и добавить события: рассылается копия
+        m_dispatchedClipEvents = m_instance->GetEvents();
+        m_instance->ClearEvents();
+
+        auto&& pParent = GetParent();
+
+        for (auto&& event : m_dispatchedClipEvents) {
+            if (m_eventRuntime && m_hasAnimationEvent) {
+                m_eventArguments.resize(2);
+                /// Value::Create от const lvalue хранит ссылку, а не копию
+                m_eventArguments[0] = SR_UTILS_NS::Reflection::Value::Create(SR_UTILS_NS::StringAtom(event.name));
+                m_eventArguments[1] = SR_UTILS_NS::Reflection::Value::Create(SR_UTILS_NS::StringAtom(event.payload));
+                SR_MAYBE_UNUSED const bool isExecuted = m_eventRuntime->RunToCompletion("AnimationEvent", m_eventArguments);
+            }
+
+            if (!pParent) {
+                continue;
+            }
+
+            /// обработчик может добавить или удалить компонент: RemoveComponent сразу меняет список
+            for (SR_UTILS_NS::SizeType i = 0; i < pParent->GetComponents().size(); ++i) {
+                const SR_UTILS_NS::Component::Ptr pComponent = pParent->GetComponents()[i];
+                if (pComponent) {
+                    pComponent->OnAnimationEvent(event.name, event.payload);
+                }
+            }
+        }
+
+        m_dispatchedClipEvents.clear();
     }
 
     void Animator::UpdateEventGraph(const float_t dt) {
@@ -119,6 +237,7 @@ namespace SR_ANIMATIONS_NS {
             m_pEventGraph = pGraph;
             m_eventProgramRevision = programRevision;
             m_hasUpdateEvent = false;
+            m_hasAnimationEvent = false;
 
             if (!pProgram) {
                 return;
@@ -132,6 +251,9 @@ namespace SR_ANIMATIONS_NS {
                 }
                 else if (label.name == "Update") {
                     m_hasUpdateEvent = true;
+                }
+                else if (label.name == "AnimationEvent") {
+                    m_hasAnimationEvent = true;
                 }
             }
 
@@ -345,6 +467,9 @@ namespace SR_ANIMATIONS_NS {
         m_graph = pGraph;
 
         if (!m_graph) {
+            if (m_instance) {
+                m_instance->RestoreProperties();
+            }
             m_instance.Reset();
             return;
         }
@@ -376,6 +501,13 @@ namespace SR_ANIMATIONS_NS {
     void Animator::InspectGraph() {
         SR_UTILS_NS::SubscriptionMessage message;
         message.SetStringAtom("ClassName", Animator::GetClassStaticName());
+        message.SetInt("EntityId", GetEntityId());
+        SR_UTILS_NS::Broadcaster::Instance().Broadcast(SR_UTILS_NS::Events::EVENT_DO_INSPECT_ENTITY_ID, message);
+    }
+
+    void Animator::EditAnimation() {
+        SR_UTILS_NS::SubscriptionMessage message;
+        message.SetStringAtom("ClassName", "AnimationEditor");
         message.SetInt("EntityId", GetEntityId());
         SR_UTILS_NS::Broadcaster::Instance().Broadcast(SR_UTILS_NS::Events::EVENT_DO_INSPECT_ENTITY_ID, message);
     }

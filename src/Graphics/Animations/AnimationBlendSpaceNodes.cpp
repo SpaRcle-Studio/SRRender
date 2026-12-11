@@ -40,6 +40,18 @@ namespace SR_ANIMATIONS_NS {
             pSample->Reset();
         }
         phase = 0.f;
+        range = AnimationSyncRange();
+        leader = SR_ID_INVALID;
+        weight = 0.f;
+        eventsFrame = SR_UINT64_MAX;
+    }
+
+    float_t AnimationBlendSpaceNode::GetSamplePreviousPhase(const UpdateContext& context, const AnimationBlendSpaceRuntime& runtime, uint32_t index) const {
+        auto&& sample = *runtime.samples[index];
+        if (sample.duration > 0.f && sample.lastFrame + 1 == context.frame) {
+            return sample.time / sample.duration;
+        }
+        return AnimationClipEventsUtils::WrapPhase(runtime.phase + m_samples[index].phaseOffset);
     }
 
     void AnimationBlendSpaceNode::Prepare(const UpdateContext& context) const {
@@ -56,9 +68,10 @@ namespace SR_ANIMATIONS_NS {
 
         ComputeWeights(context, runtime);
 
-        float_t weightedDuration = 0.f;
-        float_t totalWeight = 0.f;
+        runtime.weight = weight;
+        runtime.leader = SR_ID_INVALID;
 
+        float_t leaderWeight = 0.f;
         for (uint32_t i = 0; i < m_samples.size(); ++i) {
             const float_t sampleWeight = runtime.weights[i];
             if (sampleWeight <= 0.f) {
@@ -70,20 +83,67 @@ namespace SR_ANIMATIONS_NS {
                 continue;
             }
 
-            const float_t clipSpeed = m_samples[i].clip.GetData<AnimationClipData>()->GetSpeed();
-            weightedDuration += sampleWeight * sampleRuntime.duration / (clipSpeed > 0.f ? clipSpeed : 1.f);
-            totalWeight += sampleWeight;
-        }
-
-        if (totalWeight > 0.f && weightedDuration > 0.f) {
-            const float_t cycle = weightedDuration / totalWeight;
-            runtime.phase = std::fmod(runtime.phase + context.update.dt * m_speed / cycle, 1.f);
-            if (runtime.phase < 0.f) {
-                runtime.phase += 1.f;
+            if (sampleWeight > leaderWeight) {
+                leaderWeight = sampleWeight;
+                runtime.leader = i;
             }
         }
 
-        context.ProposeSyncLeader(m_syncGroup, weight, runtime.phase);
+        const bool isMarkers = runtime.leader != SR_ID_INVALID && !runtime.samples[runtime.leader]->syncTrack.IsEmpty();
+
+        /// длительность цикла средняя по весам; с метками - средняя длительность шага, умноженная на число шагов ведущей точки
+        float_t weightedDuration = 0.f;
+        float_t totalWeight = 0.f;
+
+        for (uint32_t i = 0; i < m_samples.size(); ++i) {
+            const float_t sampleWeight = runtime.weights[i];
+            auto&& sampleRuntime = *runtime.samples[i];
+            if (sampleWeight <= 0.f || !sampleRuntime.compiled || sampleRuntime.isFailed || sampleRuntime.duration <= 0.f) {
+                continue;
+            }
+
+            const float_t clipSpeed = m_samples[i].clip.GetData<AnimationClipData>()->GetSpeed();
+            float_t duration = sampleRuntime.duration / (clipSpeed > 0.f ? clipSpeed : 1.f);
+            if (isMarkers) {
+                duration /= static_cast<float_t>(SR_MAX(sampleRuntime.syncTrack.GetCount(), 1u));
+            }
+
+            weightedDuration += sampleWeight * duration;
+            totalWeight += sampleWeight;
+        }
+
+        float_t phaseDelta = 0.f;
+        if (totalWeight > 0.f && weightedDuration > 0.f) {
+            float_t cycle = weightedDuration / totalWeight;
+            if (isMarkers) {
+                cycle *= static_cast<float_t>(runtime.samples[runtime.leader]->syncTrack.GetCount());
+            }
+            phaseDelta = context.update.dt * m_speed / cycle;
+        }
+
+        AnimationSyncRange range;
+        range.delta = phaseDelta;
+
+        if (isMarkers) {
+            auto&& track = runtime.samples[runtime.leader]->syncTrack;
+            const float_t offset = m_samples[runtime.leader].phaseOffset;
+            const float_t from = GetSamplePreviousPhase(context.update, runtime, runtime.leader);
+            const float_t to = AnimationClipEventsUtils::WrapPhase(from + phaseDelta);
+
+            range.from = track.GetPosition(from);
+            range.from.phase = AnimationClipEventsUtils::WrapPhase(from - offset);
+            range.to = track.GetPosition(to);
+            range.to.phase = AnimationClipEventsUtils::WrapPhase(to - offset);
+        }
+        else {
+            range.from.phase = runtime.phase;
+            range.to.phase = AnimationClipEventsUtils::WrapPhase(runtime.phase + phaseDelta);
+        }
+
+        runtime.phase = range.to.phase;
+        runtime.range = range;
+
+        context.ProposeSyncLeader(m_syncGroup, weight, range);
     }
 
     bool AnimationBlendSpaceNode::Evaluate(const AnimationNodeContext& context, AnimationPose& pose) const {
@@ -94,7 +154,10 @@ namespace SR_ANIMATIONS_NS {
             return false;
         }
 
-        SR_MAYBE_UNUSED const bool isFollower = context.GetSyncLeaderPhase(m_syncGroup, runtime.phase);
+        AnimationSyncRange range = runtime.range;
+        if (context.GetSyncLeader(m_syncGroup, range)) {
+            runtime.phase = range.to.phase;
+        }
 
         float_t accumulated = 0.f;
         bool hasPose = false;
@@ -108,24 +171,50 @@ namespace SR_ANIMATIONS_NS {
 
             auto&& sampleRuntime = *runtime.samples[i];
             auto&& pChannels = AnimationClipPlayback::Bind(context.update, sampleRuntime, m_samples[i].clip);
-            if (!pChannels) {
+            if (!pChannels || sampleRuntime.duration <= 0.f) {
                 continue;
             }
 
-            const float_t time = std::fmod(runtime.phase + m_samples[i].phaseOffset, 1.f) * sampleRuntime.duration;
+            const float_t offset = m_samples[i].phaseOffset;
+            const float_t previous = GetSamplePreviousPhase(context.update, runtime, i);
+
+            float_t from = AnimationClipEventsUtils::WrapPhase(range.from.phase + offset);
+            float_t delta = range.delta;
+
+            if (sampleRuntime.syncTrack.FindPhase(range.from, previous, from)) {
+                float_t to = 0.f;
+                if (sampleRuntime.syncTrack.FindPhase(range.to, from, to)) {
+                    delta = AnimationClipEventsUtils::PhaseDelta(from, to, range.delta);
+                }
+            }
+
+            if (sampleRuntime.lastFrame != context.update.frame) {
+                sampleRuntime.lastFrame = context.update.frame;
+                sampleRuntime.isLooping = true;
+                sampleRuntime.advanceFrom = from * sampleRuntime.duration;
+                sampleRuntime.advanceDelta = delta * sampleRuntime.duration;
+                sampleRuntime.time = AnimationClipEventsUtils::WrapPhase(from + delta) * sampleRuntime.duration;
+                sampleRuntime.sampleTime = sampleRuntime.time;
+            }
+
+            auto&& clip = *m_samples[i].clip.GetData<AnimationClipData>();
+            AnimationPose& target = hasPose ? *pTemporary : pose;
+
+            AnimationClipPlayback::Sample(context.update, sampleRuntime, clip, *pChannels, sampleRuntime.sampleTime, target);
+            AnimationClipPlayback::ExtractRootMotion(sampleRuntime, *pChannels, sampleRuntime.advanceFrom, sampleRuntime.advanceDelta, target);
+
+            if (i == runtime.leader && runtime.eventsFrame != context.update.frame && (m_syncGroup.empty() || context.IsSyncLeader(m_syncGroup))) {
+                runtime.eventsFrame = context.update.frame;
+                AnimationClipPlayback::CollectEvents(context.update, sampleRuntime, clip, runtime.weight);
+            }
 
             if (!hasPose) {
-                AnimationClipPlayback::Sample(context.update, sampleRuntime, *pChannels, time, pose);
                 hasPose = true;
                 accumulated = sampleWeight;
+                pTemporary = context.update.pPosePool->Acquire(pose.GetBonesCount());
                 continue;
             }
 
-            if (!pTemporary) {
-                pTemporary = context.update.pPosePool->Acquire(pose.GetBonesCount());
-            }
-
-            AnimationClipPlayback::Sample(context.update, sampleRuntime, *pChannels, time, *pTemporary);
             accumulated += sampleWeight;
             pose.BlendTo(*pTemporary, sampleWeight / accumulated, QuaternionBlendMode::Nlerp);
         }

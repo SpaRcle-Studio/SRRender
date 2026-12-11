@@ -38,10 +38,18 @@ namespace SR_ANIMATIONS_NS {
         SR_UTILS_NS::Vector<uint32_t> order;
         /// нормализованное время, общее для всех точек
         float_t phase = 0.f;
+        /// продвижение за кадр, предложенное группе синхронизации; по нему ставятся точки, если узел сам лидер
+        AnimationSyncRange range;
+        /// точка с наибольшим весом: её события срабатывают, по её меткам выравниваются остальные
+        uint32_t leader = SR_ID_INVALID;
+        float_t weight = 0.f;
+        uint64_t eventsFrame = SR_UINT64_MAX;
 
     };
 
-    /// Смешивание клипов по координатам входов. Все клипы играют с общим нормализованным временем
+    /// Смешивание клипов по координатам входов. Если у точки с наибольшим весом есть метки синхронизации, остальные точки
+    /// выравниваются по тем же парам соседних меток, иначе все клипы играют с общим нормализованным временем.
+    /// События клипа даёт только точка с наибольшим весом
     /// @abstract
     class SR_GRAPHICS_DLL_API AnimationBlendSpaceNode : public AnimationPoseNode {
         SR_CLASS()
@@ -63,6 +71,10 @@ namespace SR_ANIMATIONS_NS {
 
     protected:
         virtual void ComputeWeights(const AnimationNodeContext& context, AnimationBlendSpaceRuntime& runtime) const { }
+
+    private:
+        /// Нормализованное время точки в начале кадра: последнее поставленное, если точка играла в прошлом кадре, иначе по фазе
+        SR_NODISCARD float_t GetSamplePreviousPhase(const UpdateContext& context, const AnimationBlendSpaceRuntime& runtime, uint32_t index) const;
 
     protected:
         /// @property

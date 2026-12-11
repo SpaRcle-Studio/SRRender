@@ -9,6 +9,8 @@
 #include <Graphics/Animations/AnimationStateMachine.h>
 #include <Graphics/Animations/AnimationPose.h>
 #include <Graphics/Animations/AnimationProgramRuntime.h>
+#include <Graphics/Animations/AnimationPropertyBinding.h>
+#include <Graphics/Animations/AnimationClipEvents.h>
 
 namespace SR_ANIMATIONS_NS {
     class AnimationStateMachineNode;
@@ -34,9 +36,10 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD bool EvaluateNode(UpdateContext& context, uint32_t nodeIndex, AnimationPose& pose) { return m_root.EvaluateNode(context, this, nodeIndex, pose); }
 
         /// Фаза обновления: узел предлагает себя лидером группы синхронизации, лидером кадра становится узел с наибольшим весом
-        void ProposeSyncLeader(const UpdateContext& context, SR_UTILS_NS::StringAtom group, const AnimationProgramNode* pNode, float_t weight, float_t phase);
-        /// Фаза позы: нормализованное время лидера группы в этом кадре; false - лидер сам узел или группа в кадре не обновлялась
-        SR_NODISCARD bool GetSyncLeaderPhase(const UpdateContext& context, SR_UTILS_NS::StringAtom group, const AnimationProgramNode* pNode, float_t& phase) const;
+        void ProposeSyncLeader(const UpdateContext& context, SR_UTILS_NS::StringAtom group, const AnimationProgramNode* pNode, float_t weight, const AnimationSyncRange& range);
+        /// Фаза позы: продвижение лидера группы в этом кадре; false - лидер сам узел или группа в кадре не обновлялась
+        SR_NODISCARD bool GetSyncLeader(const UpdateContext& context, SR_UTILS_NS::StringAtom group, const AnimationProgramNode* pNode, AnimationSyncRange& range) const;
+        SR_NODISCARD bool IsSyncLeader(const UpdateContext& context, SR_UTILS_NS::StringAtom group, const AnimationProgramNode* pNode) const;
 
         /// Стейт ищется по всем стейт-машинам графа, включая вложенные; срабатывает в первой, где найден
         bool Play(SR_UTILS_NS::StringAtom stateName, float_t normalizedTime);
@@ -56,6 +59,24 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD const SR_UTILS_NS::Vector<AnimationStateEvent>& GetStateEvents() const noexcept { return m_stateEvents; }
         void ClearStateEvents() { m_stateEvents.clear(); }
 
+        /// События клипов, накопленные с последней очистки
+        SR_NODISCARD const SR_UTILS_NS::Vector<AnimationEvent>& GetEvents() const noexcept { return m_events; }
+        void ClearEvents() { m_events.clear(); }
+
+        /// Root motion последнего обновления в пространстве объекта скелета
+        SR_NODISCARD const AnimationRootMotion& GetRootMotion() const noexcept { return m_rootMotion; }
+
+        /// Объект, от которого ищутся пути анимируемых свойств; смена объекта сбрасывает привязки свойств
+        void SetPropertiesRoot(SR_UTILS_NS::SceneObject* pRoot);
+        /// Возвращает анимируемым свойствам значения до анимации
+        void RestoreProperties();
+
+        /// Поза клипа во время time сразу в кости и свойства, без графа и продвижения времени (предпросмотр в редакторе).
+        /// false - данные клипа ещё не готовы
+        bool PreviewClip(UpdateContext& context, const SR_UTILS_NS::AssetSlot& clip, float_t time);
+        /// Возвращает кости и свойства, которые трогал предпросмотр, к позе до него
+        void StopPreview(UpdateContext& context);
+
         /// Пересобирает значения, если список параметров графа изменился
         SR_NODISCARD AnimationParameterValues& GetParameters();
         SR_NODISCARD const AnimationParameterValues& GetParameters() const noexcept { return m_parameters; }
@@ -74,11 +95,13 @@ namespace SR_ANIMATIONS_NS {
             const AnimationProgramNode* pLeader = nullptr;
             uint64_t frame = SR_UINT64_MAX;
             float_t weight = 0.f;
-            float_t phase = 0.f;
+            AnimationSyncRange range;
         };
 
         void Rebuild();
         void SyncParameters();
+        /// reference pose скелета и свойств в m_referencePose, маска костей и поля контекста экземпляра; false - скелет не построен
+        SR_NODISCARD bool PrepareFrame(UpdateContext& context);
         SR_NODISCARD bool IsActual() const noexcept;
         SR_NODISCARD const AnimationStateMachine* GetMachine(uint32_t machineIndex) const;
         SR_NODISCARD AnimationStateMachineRuntime* GetMachineRuntime(uint32_t machineIndex) const;
@@ -99,10 +122,18 @@ namespace SR_ANIMATIONS_NS {
         SR_UTILS_NS::Vector<uint32_t> m_slotNodes;
         SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, SyncGroup> m_syncGroups;
 
+        SR_UTILS_NS::Vector<AnimationEvent> m_events;
+        AnimationPropertyBindings m_properties;
+        AnimationRootMotion m_rootMotion;
+
         AnimationPose m_pose;
+        /// reference pose скелета со значениями свойств до анимации
+        AnimationPose m_referencePose;
         AnimationPosePool m_posePool;
         SR_UTILS_NS::Vector<uint8_t> m_animatedBones;
         uint64_t m_animatedBonesHierarchyId = SR_UINT64_MAX;
+
+        AnimationClipStateRuntime m_previewRuntime;
 
     };
 }

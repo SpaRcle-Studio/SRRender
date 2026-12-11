@@ -27,13 +27,33 @@ namespace SR_ANIMATIONS_NS {
     }
 
     void AnimationNodeContext::ProposeSyncLeader(const SR_UTILS_NS::StringAtom group, const float_t weight, const float_t phase) const {
+        AnimationSyncRange range;
+        range.from.phase = phase;
+        range.to.phase = phase;
+        ProposeSyncLeader(group, weight, range);
+    }
+
+    void AnimationNodeContext::ProposeSyncLeader(const SR_UTILS_NS::StringAtom group, const float_t weight, const AnimationSyncRange& range) const {
         if (!group.empty() && pInstance) {
-            pInstance->ProposeSyncLeader(update, group, &node, weight, phase);
+            pInstance->ProposeSyncLeader(update, group, &node, weight, range);
         }
     }
 
     bool AnimationNodeContext::GetSyncLeaderPhase(const SR_UTILS_NS::StringAtom group, float_t& phase) const {
-        return !group.empty() && pInstance && pInstance->GetSyncLeaderPhase(update, group, &node, phase);
+        AnimationSyncRange range;
+        if (!GetSyncLeader(group, range)) {
+            return false;
+        }
+        phase = range.to.phase;
+        return true;
+    }
+
+    bool AnimationNodeContext::GetSyncLeader(const SR_UTILS_NS::StringAtom group, AnimationSyncRange& range) const {
+        return !group.empty() && pInstance && pInstance->GetSyncLeader(update, group, &node, range);
+    }
+
+    bool AnimationNodeContext::IsSyncLeader(const SR_UTILS_NS::StringAtom group) const {
+        return !group.empty() && pInstance && pInstance->IsSyncLeader(update, group, &node);
     }
 
     float_t AnimationNodeContext::GetFloat(const uint32_t pin, const float_t fallback) const {

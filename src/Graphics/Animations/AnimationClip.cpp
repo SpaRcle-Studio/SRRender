@@ -17,7 +17,10 @@
 #include <Codegen/AnimationClip.generated.hpp>
 
 namespace SR_ANIMATIONS_NS {
-    AnimationClipData::AnimationClipData() = default;
+    AnimationClipData::AnimationClipData()
+        : Super()
+        , m_additiveClip(AnimationClip::GetClassStaticName(), AnimationClipData::GetClassStaticName())
+    { }
 
     AnimationClipData::~AnimationClipData() {
         UnloadClip();
@@ -25,6 +28,16 @@ namespace SR_ANIMATIONS_NS {
 
     void AnimationClipData::OnPostLoad() {
         Super::OnPostLoad();
+
+        for (auto&& track : m_boneTracks) {
+            track.SortKeys();
+        }
+
+        for (auto&& curve : m_propertyCurves) {
+            curve.curve.SortKeys();
+        }
+
+        UpdateCurvesDuration();
         MarkDirty();
     }
 
@@ -122,6 +135,7 @@ namespace SR_ANIMATIONS_NS {
         m_rigReloadSubscriptions.clear();
         m_data.channels.clear();
         m_data.pKeysPool.Reset();
+        m_data.shapes.clear();
         m_retargetCache.clear();
         m_rawMesh = SR_UTILS_NS::ResourceRef<SR_HTYPES_NS::RawMesh>();
     }
@@ -182,41 +196,7 @@ namespace SR_ANIMATIONS_NS {
 
         pBake->context.pProfile = &pBake->profile;
 
-        if (auto&& pClipRawMesh = m_rawMesh.GetResource()) {
-            SR_HTYPES_NS::FlatHashSet<SR_UTILS_NS::StringAtom> animatedBones;
-            SR_HTYPES_NS::FlatHashSet<SR_UTILS_NS::StringAtom> rotatedBones;
-            for (auto&& channel : m_data.channels) {
-                animatedBones.insert(channel.GetChannelName());
-                if (channel.GetType() == AnimationChannelType::Rotation) {
-                    rotatedBones.insert(channel.GetChannelName());
-                }
-            }
-
-            const SR_UTILS_NS::StringView prefixFrom = m_bonePrefixFrom.ToStringView();
-            const SR_UTILS_NS::StringView prefixTo = m_bonePrefixTo.ToStringView();
-
-            /// узлы без каналов стоят в скелете источника как в rig: корень несёт worldSettings rig.
-            /// Поворот без канала не берётся: в позе источника он остаётся из rig, и reference должен с ним совпадать
-            pClipRawMesh->GetSceneStructure().ForEachNode(false, [&](const SR_HTYPES_NS::MeshSceneStructure::SceneNode& node) {
-                SR_UTILS_NS::StringAtom boneName = node.name;
-                const SR_UTILS_NS::StringView nodeName = node.name.ToStringView();
-                if (!prefixFrom.empty() && nodeName.starts_with(prefixFrom)) {
-                    SR_UTILS_NS::String renamed(prefixTo);
-                    renamed += nodeName.substr(prefixFrom.size());
-                    boneName = SR_UTILS_NS::StringAtom(renamed);
-                }
-
-                if (!animatedBones.contains(boneName)) {
-                    return;
-                }
-
-                pBake->context.sourceRestTranslations[boneName] = node.localTransform.translation * m_translationScale;
-
-                if (rotatedBones.contains(boneName)) {
-                    pBake->context.sourceRestRotations[boneName] = node.localTransform.rotation;
-                }
-            });
-        }
+        CollectSourceRest(pBake->context.sourceRestTranslations, pBake->context.sourceRestRotations);
 
         if (!RetargetAnimationSystem::Instance().Prepare(pBake->context)) {
             SR_ERROR("AnimationClipData::StartRetargetBake() : failed to prepare retarget of animation \"{}\" ({}) to rig \"{}\"", m_clipName, m_clipPath, targetRigName);
@@ -235,6 +215,280 @@ namespace SR_ANIMATIONS_NS {
         SR_UTILS_NS::TaskManager::Instance().SetDescription(pBake->taskId, m_clipName.ToStringView());
 
         m_retargetBakes.emplace(targetRigName, SR_UTILS_NS::RawPointerHolder<RetargetBake>(pBake));
+    }
+
+    void AnimationClipData::CollectSourceRest(SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, SR_MATH_NS::FVector3>& translations,
+        SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, SR_MATH_NS::Quaternion>& rotations
+    ) const {
+        if (m_source == AnimationClipSource::Authored) {
+            for (auto&& track : m_boneTracks) {
+                if (track.restTranslation.has_value()) {
+                    translations[track.bone] = track.restTranslation.value();
+                }
+                if (track.restRotation.has_value()) {
+                    rotations[track.bone] = track.restRotation.value();
+                }
+            }
+            return;
+        }
+
+        auto&& pClipRawMesh = m_rawMesh.GetResource();
+        if (!pClipRawMesh) {
+            return;
+        }
+
+        SR_HTYPES_NS::FlatHashSet<SR_UTILS_NS::StringAtom> animatedBones;
+        SR_HTYPES_NS::FlatHashSet<SR_UTILS_NS::StringAtom> rotatedBones;
+        for (auto&& channel : m_data.channels) {
+            animatedBones.insert(channel.GetChannelName());
+            if (channel.GetType() == AnimationChannelType::Rotation) {
+                rotatedBones.insert(channel.GetChannelName());
+            }
+        }
+
+        const SR_UTILS_NS::StringView prefixFrom = m_bonePrefixFrom.ToStringView();
+        const SR_UTILS_NS::StringView prefixTo = m_bonePrefixTo.ToStringView();
+
+        /// узлы без каналов стоят в скелете источника как в rig: корень несёт worldSettings rig.
+        /// Поворот без канала не берётся: в позе источника он остаётся из rig, и reference должен с ним совпадать
+        pClipRawMesh->GetSceneStructure().ForEachNode(false, [&](const SR_HTYPES_NS::MeshSceneStructure::SceneNode& node) {
+            SR_UTILS_NS::StringAtom boneName = node.name;
+            const SR_UTILS_NS::StringView nodeName = node.name.ToStringView();
+            if (!prefixFrom.empty() && nodeName.starts_with(prefixFrom)) {
+                SR_UTILS_NS::String renamed(prefixTo);
+                renamed += nodeName.substr(prefixFrom.size());
+                boneName = SR_UTILS_NS::StringAtom(renamed);
+            }
+
+            if (!animatedBones.contains(boneName)) {
+                return;
+            }
+
+            translations[boneName] = node.localTransform.translation * m_translationScale;
+
+            if (rotatedBones.contains(boneName)) {
+                rotations[boneName] = node.localTransform.rotation;
+            }
+        });
+    }
+
+    void AnimationClipData::BuildAuthoredChannels() {
+        SR_TRACY_ZONE;
+
+        uint32_t channelsCount = 0;
+        uint32_t keysCount = 0;
+
+        for (auto&& track : m_boneTracks) {
+            channelsCount += static_cast<uint32_t>(!track.translation.keys.empty()) + static_cast<uint32_t>(!track.rotation.keys.empty()) + static_cast<uint32_t>(!track.scale.keys.empty());
+            keysCount += static_cast<uint32_t>(track.translation.keys.size() + track.rotation.keys.size() + track.scale.keys.size());
+        }
+
+        m_data.channels.resize(channelsCount);
+        m_data.shapes.resize(keysCount);
+        m_data.pKeysPool = new KeysPool(keysCount);
+
+        uint32_t channelIndex = 0;
+        uint32_t keyOffset = 0;
+
+        auto&& addChannel = [&](const AnimationBoneTrack& track, AnimationChannelType type, uint32_t count) -> std::span<UnionAnimationKey> {
+            auto&& channel = m_data.channels[channelIndex++];
+            auto&& keys = m_data.pKeysPool->AllocateUnionKeys(count);
+
+            channel.SetKeys(keys);
+            channel.SetShapes(std::span<const AnimationKeyShape>(m_data.shapes.data() + keyOffset, count));
+            channel.SetName(track.bone);
+            channel.SetType(type);
+            /// ключи authored-клипа - всегда ключи костей, корневых узлов FBX среди них нет
+            channel.SetBoneIndex(0);
+
+            keyOffset += count;
+
+            return keys;
+        };
+
+        for (auto&& track : m_boneTracks) {
+            if (!track.translation.keys.empty()) {
+                AnimationCurveUtils::BuildVectorShapes(track.translation.keys, m_data.shapes.data() + keyOffset);
+                auto&& keys = addChannel(track, AnimationChannelType::Translation, static_cast<uint32_t>(track.translation.keys.size()));
+                for (uint32_t i = 0; i < keys.size(); ++i) {
+                    keys[i].time = track.translation.keys[i].time;
+                    keys[i].data.translation = track.translation.keys[i].value;
+                }
+            }
+
+            if (!track.rotation.keys.empty()) {
+                AnimationCurveUtils::BuildRotationShapes(track.rotation.keys, m_data.shapes.data() + keyOffset);
+                auto&& keys = addChannel(track, AnimationChannelType::Rotation, static_cast<uint32_t>(track.rotation.keys.size()));
+                for (uint32_t i = 0; i < keys.size(); ++i) {
+                    keys[i].time = track.rotation.keys[i].time;
+                    keys[i].data.rotation = track.rotation.keys[i].value.Normalized();
+                }
+            }
+
+            if (!track.scale.keys.empty()) {
+                AnimationCurveUtils::BuildVectorShapes(track.scale.keys, m_data.shapes.data() + keyOffset);
+                auto&& keys = addChannel(track, AnimationChannelType::Scaling, static_cast<uint32_t>(track.scale.keys.size()));
+                for (uint32_t i = 0; i < keys.size(); ++i) {
+                    keys[i].time = track.scale.keys[i].time;
+                    keys[i].data.scaling = track.scale.keys[i].value;
+                }
+            }
+        }
+    }
+
+    void AnimationClipData::MakeEditable() {
+        SR_TRACY_ZONE;
+
+        if (!CanMakeEditable()) {
+            return;
+        }
+
+        Preload();
+
+        if (m_isSourceLoading || m_data.channels.empty()) {
+            SR_WARN("AnimationClipData::MakeEditable() : keys of animation \"{}\" ({}) are not loaded yet!", m_clipName, m_clipPath);
+            return;
+        }
+
+        constexpr float_t translationTolerance = 1e-5f;
+        constexpr float_t rotationTolerance = 1e-4f;
+        constexpr float_t scaleTolerance = 1e-5f;
+
+        SR_UTILS_NS::Vector<AnimationBoneTrack> tracks;
+        SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, uint32_t> trackIndices;
+
+        for (auto&& channel : m_data.channels) {
+            if (!channel.HasBoneIndex()) {
+                continue;
+            }
+
+            uint32_t trackIndex = static_cast<uint32_t>(tracks.size());
+            if (auto&& pIt = trackIndices.find(channel.GetChannelName()); pIt != trackIndices.end()) {
+                trackIndex = pIt->second;
+            }
+            else {
+                trackIndices.emplace(channel.GetChannelName(), trackIndex);
+                tracks.emplace_back().bone = channel.GetChannelName();
+            }
+
+            auto&& track = tracks[trackIndex];
+
+            for (auto&& key : channel.GetKeys()) {
+                switch (channel.GetType()) {
+                    case AnimationChannelType::Translation:
+                        track.translation.keys.emplace_back(key.time, key.data.translation, AnimationInterpolation::Linear);
+                        break;
+                    case AnimationChannelType::Rotation:
+                        track.rotation.keys.emplace_back(key.time, key.data.rotation, AnimationInterpolation::Linear);
+                        break;
+                    case AnimationChannelType::Scaling:
+                        track.scale.keys.emplace_back(key.time, key.data.scaling, AnimationInterpolation::Linear);
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
+
+        SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, SR_MATH_NS::FVector3> restTranslations;
+        SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, SR_MATH_NS::Quaternion> restRotations;
+        CollectSourceRest(restTranslations, restRotations);
+
+        uint32_t keysBefore = 0;
+        uint32_t keysAfter = 0;
+
+        for (auto&& track : tracks) {
+            keysBefore += static_cast<uint32_t>(track.translation.keys.size() + track.rotation.keys.size() + track.scale.keys.size());
+
+            AnimationCurveUtils::ReduceLinear(track.translation.keys, translationTolerance);
+            AnimationCurveUtils::ReduceLinear(track.rotation.keys, rotationTolerance);
+            AnimationCurveUtils::ReduceLinear(track.scale.keys, scaleTolerance);
+
+            keysAfter += static_cast<uint32_t>(track.translation.keys.size() + track.rotation.keys.size() + track.scale.keys.size());
+
+            if (auto&& pIt = restTranslations.find(track.bone); pIt != restTranslations.end()) {
+                track.restTranslation = pIt->second;
+            }
+            if (auto&& pIt = restRotations.find(track.bone); pIt != restRotations.end()) {
+                track.restRotation = pIt->second;
+            }
+        }
+
+        SR_LOG("AnimationClipData::MakeEditable() : animation \"{}\" has {} bone tracks, {} of {} keys are kept", m_clipName, tracks.size(), keysAfter, keysBefore);
+
+        m_boneTracks = std::move(tracks);
+        m_source = AnimationClipSource::Authored;
+        MarkDirty();
+    }
+
+    void AnimationClipData::SetSource(AnimationClipSource source) {
+        m_source = source;
+        MarkDirty();
+    }
+
+    void AnimationClipData::SetBoneTracks(SR_UTILS_NS::Vector<AnimationBoneTrack> tracks) {
+        m_boneTracks = std::move(tracks);
+        for (auto&& track : m_boneTracks) {
+            track.SortKeys();
+        }
+        MarkDirty();
+    }
+
+    void AnimationClipData::SetPropertyCurves(SR_UTILS_NS::Vector<AnimationPropertyCurve> curves) {
+        m_propertyCurves = std::move(curves);
+        for (auto&& curve : m_propertyCurves) {
+            curve.curve.SortKeys();
+        }
+        MarkBindingDirty();
+    }
+
+    void AnimationClipData::SetSyncMarkers(SR_UTILS_NS::Vector<AnimationSyncMarker> markers) {
+        m_syncMarkers = std::move(markers);
+        MarkBindingDirty();
+    }
+
+    void AnimationClipData::SetRootMotion(AnimationRootMotionMode mode, bool isRotation, SR_UTILS_NS::StringAtom bone) {
+        m_rootMotion = mode;
+        m_rootMotionRotation = isRotation;
+        m_rootMotionBone = bone;
+        MarkBindingDirty();
+    }
+
+    void AnimationClipData::SetAdditive(AnimationAdditiveReference reference, float_t time) {
+        m_additiveReference = reference;
+        m_additiveTime = time;
+        MarkBindingDirty();
+    }
+
+    void AnimationClipData::MarkEdited(bool isBoneTracks) {
+        if (isBoneTracks && m_source == AnimationClipSource::Authored) {
+            MarkDirty();
+        }
+        MarkBindingDirty();
+    }
+
+    float_t AnimationClipData::GetDuration() const {
+        float_t duration = m_curvesDuration;
+        if (auto&& pChannels = GetChannels(nullptr)) {
+            for (auto&& channel : *pChannels) {
+                if (!channel.GetKeys().empty()) {
+                    duration = SR_MAX(duration, channel.GetKeys().back().time);
+                }
+            }
+        }
+        return duration;
+    }
+
+    void AnimationClipData::UpdateCurvesDuration() {
+        m_curvesDuration = 0.f;
+        for (auto&& curve : m_propertyCurves) {
+            m_curvesDuration = SR_MAX(m_curvesDuration, curve.curve.GetDuration());
+        }
+    }
+
+    void AnimationClipData::MarkBindingDirty() {
+        UpdateCurvesDuration();
+        ++m_revision;
     }
 
     void AnimationClipData::FinishRetargetBake(SR_UTILS_NS::StringAtom targetRigName, RetargetBake& bake) const {
@@ -264,6 +518,21 @@ namespace SR_ANIMATIONS_NS {
         m_isSourceLoading = false;
         ++m_revision;
 
+        if (auto&& pRig = m_rig.GetResource()) {
+            SubscribeRigReload(*pRig);
+        }
+
+        for (auto&& profile : m_retargetProfiles) {
+            if (auto&& pTargetRig = profile.targetRig.GetResource()) {
+                SubscribeRigReload(*pTargetRig);
+            }
+        }
+
+        if (m_source == AnimationClipSource::Authored) {
+            BuildAuthoredChannels();
+            return;
+        }
+
         if (m_clipPath.empty()) {
             return;
         }
@@ -275,16 +544,6 @@ namespace SR_ANIMATIONS_NS {
         if (!m_rawMesh) {
             SR_ERROR("AnimationClipData::LoadClip() : failed to load raw mesh from path: {}", m_clipPath);
             return;
-        }
-
-        if (auto&& pRig = m_rig.GetResource()) {
-            SubscribeRigReload(*pRig);
-        }
-
-        for (auto&& profile : m_retargetProfiles) {
-            if (auto&& pTargetRig = profile.targetRig.GetResource()) {
-                SubscribeRigReload(*pTargetRig);
-            }
         }
 
         auto&& pRawMesh = m_rawMesh.GetResource();

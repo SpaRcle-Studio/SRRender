@@ -57,6 +57,8 @@ namespace SR_ANIMATIONS_NS {
 
     public:
         AnimationClipStateRuntime playback;
+        /// вес узла в фазе обновления этого кадра
+        float_t weight = 0.f;
 
     };
 
@@ -91,7 +93,7 @@ namespace SR_ANIMATIONS_NS {
         float_t m_startPosition = 0.f;
         /// @property
         AnimationStateLoopMode m_loopMode = AnimationStateLoopMode::FromClip;
-        /// @property @tooltip(Узлы одной группы играют с нормализованным временем узла с наибольшим весом)
+        /// @property @tooltip(Узлы одной группы играют со временем узла с наибольшим весом: по меткам синхронизации клипов, без меток - по нормализованному времени. События клипа даёт только он)
         SR_UTILS_NS::StringAtom m_syncGroup;
 
     };

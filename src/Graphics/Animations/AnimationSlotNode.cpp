@@ -75,9 +75,13 @@ namespace SR_ANIMATIONS_NS {
         }
 
         AnimationPose* const pPose = context.update.pPose;
+        const float_t parentWeight = context.update.weight;
+
         context.update.pPose = nullptr;
+        context.update.weight = weight;
         AnimationClipPlayback::Update(context.update, runtime.playback, runtime.clip, 1.f, AnimationStateLoopMode::Once);
         context.update.pPose = pPose;
+        context.update.weight = parentWeight;
 
         auto&& playback = runtime.playback;
         if (!playback.compiled) {

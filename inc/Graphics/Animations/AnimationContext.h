@@ -15,7 +15,9 @@ namespace SR_ANIMATIONS_NS {
     class AnimationBoneHierarchy;
     class Skeleton;
     class SkeletonRig;
+    class AnimationPropertyBindings;
     struct AnimationStateEvent;
+    struct AnimationEvent;
 
     struct SR_GRAPHICS_DLL_API UpdateContext : public SR_UTILS_NS::SRClass {
         SR_STRUCT()
@@ -42,6 +44,10 @@ namespace SR_ANIMATIONS_NS {
         AnimationParameterValues* pParameters = nullptr;
         /// события входа и выхода стейтов за обновление, nullptr - не собираются
         SR_UTILS_NS::Vector<AnimationStateEvent>* pStateEvents = nullptr;
+        /// события клипов за обновление, nullptr - не собираются
+        SR_UTILS_NS::Vector<AnimationEvent>* pEvents = nullptr;
+        /// анимируемые свойства экземпляра: клип регистрирует в них свои кривые; nullptr - кривые свойств не проигрываются
+        AnimationPropertyBindings* pProperties = nullptr;
         const SkeletonRig* pRig = nullptr;
         Skeleton* pSkeleton = nullptr;
     };

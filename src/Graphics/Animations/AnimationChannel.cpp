@@ -87,36 +87,127 @@ namespace SR_ANIMATIONS_NS {
         return low;
     }
 
-    void AnimationChannel::Sample(float_t time, uint32_t& hint, AnimationPose& pose, uint16_t poseBoneIndex) const {
+    const UnionAnimationKey& AnimationChannel::FindSegment(float_t time, uint32_t& hint, const UnionAnimationKey*& pNext, float_t& progress, float_t& duration) const {
         const auto count = static_cast<uint32_t>(m_keys.size());
-        if (count == 0 || poseBoneIndex >= pose.GetBonesCount()) SR_UNLIKELY_ATTRIBUTE {
-            return;
-        }
 
         const uint32_t index = FindKey(time, hint);
         hint = index;
 
         const UnionAnimationKey& key = m_keys[index];
-        const UnionAnimationKey* pNextKey = nullptr;
-        float_t progress = 0.f;
+        pNext = nullptr;
+        progress = 0.f;
+        duration = 0.f;
 
         if (index + 1 < count && time > key.time) {
-            pNextKey = &m_keys[index + 1];
-            const float_t interval = pNextKey->time - key.time;
-            if (interval > 0.f) {
-                progress = SR_CLAMP01((time - key.time) / interval);
+            pNext = &m_keys[index + 1];
+            duration = pNext->time - key.time;
+            if (duration > 0.f) {
+                progress = SR_CLAMP01((time - key.time) / duration);
             }
+        }
+
+        return key;
+    }
+
+    SR_MATH_NS::FVector3 AnimationChannel::SampleVector(float_t time, uint32_t& hint) const {
+        if (m_keys.empty()) SR_UNLIKELY_ATTRIBUTE {
+            return m_type == AnimationChannelType::Scaling ? SR_MATH_NS::FVector3::One() : SR_MATH_NS::FVector3::Zero();
+        }
+
+        const UnionAnimationKey* pNext = nullptr;
+        float_t progress = 0.f;
+        float_t duration = 0.f;
+        auto&& key = FindSegment(time, hint, pNext, progress, duration);
+
+        const SR_MATH_NS::FVector3& value = m_type == AnimationChannelType::Scaling ? key.data.scaling : key.data.translation;
+        if (!pNext) {
+            return value;
+        }
+
+        const SR_MATH_NS::FVector3& nextValue = m_type == AnimationChannelType::Scaling ? pNext->data.scaling : pNext->data.translation;
+
+        if (m_shapes.size() == m_keys.size()) {
+            auto&& shape = m_shapes[hint];
+            auto&& nextShape = m_shapes[hint + 1];
+
+            switch (shape.interpolation) {
+                case AnimationInterpolation::Constant:
+                    return value;
+                case AnimationInterpolation::Cubic:
+                case AnimationInterpolation::Auto: {
+                    SR_MATH_NS::FVector3 result;
+                    for (uint8_t axis = 0; axis < 3; ++axis) {
+                        result[axis] = AnimationCurveUtils::Hermite(value[axis], shape.outTangent[axis], nextValue[axis], nextShape.inTangent[axis], progress, duration);
+                    }
+                    return result;
+                }
+                default:
+                    break;
+            }
+        }
+
+        return value.Lerp(nextValue, progress);
+    }
+
+    SR_MATH_NS::Quaternion AnimationChannel::SampleRotation(float_t time, uint32_t& hint) const {
+        if (m_keys.empty()) SR_UNLIKELY_ATTRIBUTE {
+            return SR_MATH_NS::Quaternion::Identity();
+        }
+
+        const UnionAnimationKey* pNext = nullptr;
+        float_t progress = 0.f;
+        float_t duration = 0.f;
+        auto&& key = FindSegment(time, hint, pNext, progress, duration);
+
+        if (!pNext) {
+            return key.data.rotation;
+        }
+
+        if (m_shapes.size() == m_keys.size()) {
+            auto&& shape = m_shapes[hint];
+            auto&& nextShape = m_shapes[hint + 1];
+
+            switch (shape.interpolation) {
+                case AnimationInterpolation::Constant:
+                    return key.data.rotation;
+                case AnimationInterpolation::Cubic:
+                case AnimationInterpolation::Auto: {
+                    const SR_MATH_NS::Quaternion& from = key.data.rotation;
+                    const SR_MATH_NS::Quaternion& to = pNext->data.rotation;
+                    const float_t sign = from.Dot(to) < 0.f ? -1.f : 1.f;
+
+                    const float_t fromValues[4] = { from.x, from.y, from.z, from.w };
+                    const float_t toValues[4] = { to.x * sign, to.y * sign, to.z * sign, to.w * sign };
+
+                    float_t result[4];
+                    for (uint8_t axis = 0; axis < 4; ++axis) {
+                        result[axis] = AnimationCurveUtils::Hermite(fromValues[axis], shape.outTangent[axis], toValues[axis], nextShape.inTangent[axis] * sign, progress, duration);
+                    }
+
+                    return SR_MATH_NS::Quaternion(result[0], result[1], result[2], result[3]).NormalizeSafe();
+                }
+                default:
+                    break;
+            }
+        }
+
+        return key.data.rotation.Nlerp(pNext->data.rotation, progress);
+    }
+
+    void AnimationChannel::Sample(float_t time, uint32_t& hint, AnimationPose& pose, uint16_t poseBoneIndex) const {
+        if (m_keys.empty() || poseBoneIndex >= pose.GetBonesCount()) SR_UNLIKELY_ATTRIBUTE {
+            return;
         }
 
         switch (m_type) {
             case AnimationChannelType::Translation:
-                pose.GetTranslations()[poseBoneIndex] = pNextKey ? key.data.translation.Lerp(pNextKey->data.translation, progress) : key.data.translation;
+                pose.GetTranslations()[poseBoneIndex] = SampleVector(time, hint);
                 break;
             case AnimationChannelType::Rotation:
-                pose.GetRotations()[poseBoneIndex] = pNextKey ? key.data.rotation.Nlerp(pNextKey->data.rotation, progress) : key.data.rotation;
+                pose.GetRotations()[poseBoneIndex] = SampleRotation(time, hint);
                 break;
             case AnimationChannelType::Scaling:
-                pose.GetScales()[poseBoneIndex] = pNextKey ? key.data.scaling.Lerp(pNextKey->data.scaling, progress) : key.data.scaling;
+                pose.GetScales()[poseBoneIndex] = SampleVector(time, hint);
                 break;
             default:
                 SRHaltOnce("AnimationChannel::Sample() : unknown channel type!");

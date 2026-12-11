@@ -533,6 +533,8 @@ namespace SR_ANIMATIONS_NS {
         }
 
         runtime.sourcePose.CopyFrom(runtime.lastPose);
+        /// снимок не движется: перемещение кадра, в котором он снят, не повторяется в следующих кадрах перехода
+        runtime.sourcePose.SetRootMotion(AnimationRootMotion());
 
         return true;
     }

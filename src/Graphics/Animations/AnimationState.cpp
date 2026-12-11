@@ -70,6 +70,8 @@ namespace SR_ANIMATIONS_NS {
     void AnimationClipStateRuntime::Reset() {
         time = 0.f;
         sampleTime = 0.f;
+        advanceFrom = 0.f;
+        advanceDelta = 0.f;
         lastFrame = SR_UINT64_MAX;
         pendingNormalizedTime = -1.f;
         if (cycleOffset > 0.f) {
@@ -88,6 +90,8 @@ namespace SR_ANIMATIONS_NS {
         pendingNormalizedTime = -1.f;
         time = SR_CLAMP(normalizedTime, 0.f, 1.f) * duration;
         sampleTime = time;
+        advanceFrom = time;
+        advanceDelta = 0.f;
     }
 
     float_t AnimationClipStateRuntime::GetProgress() const noexcept {

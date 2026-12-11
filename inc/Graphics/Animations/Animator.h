@@ -73,6 +73,17 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD bool IsSlotPlaying(SR_UTILS_NS::StringAtom slotName) const;
         /// @method
         void SetSpeed(float_t speed) { m_speed = speed; }
+        /// @method
+        void SetApplyRootMotion(bool apply) { m_applyRootMotion = apply; }
+
+        /// Перемещение root motion последнего обновления в мировом пространстве
+        /// @method @evaluate
+        SR_NODISCARD SR_MATH_NS::FVector3 GetRootMotionTranslation() const noexcept { return m_rootMotionTranslation; }
+        /// Поворот root motion последнего обновления в мировом пространстве
+        /// @method @evaluate
+        SR_NODISCARD SR_MATH_NS::Quaternion GetRootMotionRotation() const noexcept { return m_rootMotionRotation; }
+        /// @method @evaluate
+        SR_NODISCARD bool IsApplyRootMotion() const noexcept { return m_applyRootMotion; }
 
         /// @method @evaluate
         SR_NODISCARD float_t GetSpeed() const noexcept { return m_speed; }
@@ -117,9 +128,20 @@ namespace SR_ANIMATIONS_NS {
 
         /// @method @editorButton @condition(This.CanInspectGraph())
         void InspectGraph();
+        /// Открывает окно Animation с клипом этого Animator
+        /// @method @editorButton
+        void EditAnimation();
 
         /// Применяет изменения источников графа и клипа: смену файла, режима, перезагрузку файла
         void SyncSources();
+
+        /// Предпросмотр клипа в редакторе: поза клипа во время time сразу в кости и свойства объекта, без графа.
+        /// false - данные клипа ещё не готовы
+        bool PreviewClip(const SR_UTILS_NS::AssetSlot& clip, float_t time);
+        /// Возвращает кости и свойства к состоянию до предпросмотра
+        void StopPreview();
+        SR_NODISCARD bool IsPreviewing() const noexcept { return m_previewInstance.Get() != nullptr; }
+        SR_NODISCARD SR_UTILS_NS::AssetSlot& GetClipSlot() noexcept { return m_animationClip; }
 
     private:
         void UpdateInternal(float_t dt);
@@ -127,12 +149,18 @@ namespace SR_ANIMATIONS_NS {
         void UpdateEventGraph(float_t dt);
         void SetGraphInternal(const AnimationGraph::Ptr& pGraph);
         void DispatchStateEvents();
+        void DispatchClipEvents();
+        /// Переводит root motion экземпляра в мировое пространство и при m_applyRootMotion двигает объект Animator
+        void UpdateRootMotion(const Skeleton* pSkeleton);
+        SR_NODISCARD UpdateContext MakePreviewContext();
 
     private:
         /// @property
         SR_UTILS_NS::EntityRef<Skeleton> m_skeleton;
         /// @property @drag(0.01f) @tooltip(Множитель скорости всех стейтов и переходов)
         float_t m_speed = 1.f;
+        /// @property @tooltip(Root motion клипов двигает и поворачивает объект Animator. Без него перемещение доступно через GetRootMotionTranslation/Rotation)
+        bool m_applyRootMotion = false;
 
         /// @property @group(Advanced) @drag(0.01f)
         float_t m_tolerance = 1.0f;
@@ -152,6 +180,8 @@ namespace SR_ANIMATIONS_NS {
 
         SR_HTYPES_NS::Ref<AnimationGraph> m_graph;
         AnimationGraphInstance::Ptr m_instance;
+        /// свой экземпляр предпросмотра: кости и свойства, которые он тронул, возвращаются при остановке
+        AnimationGraphInstance::Ptr m_previewInstance;
         uint64_t m_syncedRevision = SR_UINT64_MAX;
         bool m_isSimpleClipGraph = false;
         uint64_t m_frame = 0;
@@ -161,7 +191,12 @@ namespace SR_ANIMATIONS_NS {
         uint64_t m_eventProgramRevision = SR_UINT64_MAX;
         SR_UTILS_NS::Vector<SR_UTILS_NS::Reflection::Value> m_eventArguments;
         bool m_hasUpdateEvent = false;
+        bool m_hasAnimationEvent = false;
         SR_UTILS_NS::Vector<AnimationStateEvent> m_dispatchedEvents;
+        SR_UTILS_NS::Vector<AnimationEvent> m_dispatchedClipEvents;
+
+        SR_MATH_NS::FVector3 m_rootMotionTranslation = SR_MATH_NS::FVector3::Zero();
+        SR_MATH_NS::Quaternion m_rootMotionRotation = SR_MATH_NS::Quaternion::Identity();
 
     };
 }

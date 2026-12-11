@@ -59,15 +59,26 @@ namespace SR_ANIMATIONS_NS {
 
     void AnimationClipPlayerNode::Update(const AnimationNodeContext& context, float_t weight) const {
         auto&& runtime = context.GetRuntime<AnimationClipPlayerRuntime>();
+        runtime.weight = weight;
 
         AnimationPose* const pPose = context.update.pPose;
+        const float_t parentWeight = context.update.weight;
+
         context.update.pPose = nullptr;
+        /// в группе синхронизации события даёт лидер, он известен только после обновления всех узлов
+        context.update.weight = m_syncGroup.empty() ? weight : 0.f;
         AnimationClipPlayback::Update(context.update, runtime.playback, m_clip, GetSpeed(context), m_loopMode);
         context.update.pPose = pPose;
+        context.update.weight = parentWeight;
 
         auto&& playback = runtime.playback;
         if (playback.compiled && playback.duration > 0.f) {
-            context.ProposeSyncLeader(m_syncGroup, weight, playback.sampleTime / playback.duration);
+            AnimationSyncRange range;
+            range.from = playback.syncTrack.GetPosition(AnimationClipEventsUtils::WrapPhase(playback.advanceFrom / playback.duration));
+            range.to = playback.syncTrack.GetPosition(AnimationClipEventsUtils::WrapPhase(playback.sampleTime / playback.duration));
+            range.to.phase = playback.sampleTime / playback.duration;
+            range.delta = playback.advanceDelta / playback.duration;
+            context.ProposeSyncLeader(m_syncGroup, weight, range);
         }
     }
 
@@ -75,10 +86,29 @@ namespace SR_ANIMATIONS_NS {
         auto&& runtime = context.GetRuntime<AnimationClipPlayerRuntime>();
 
         auto&& playback = runtime.playback;
-        float_t phase = 0.f;
-        if (playback.compiled && playback.duration > 0.f && context.GetSyncLeaderPhase(m_syncGroup, phase)) {
-            playback.sampleTime = phase * playback.duration;
+        AnimationSyncRange range;
+        if (playback.compiled && playback.duration > 0.f && context.GetSyncLeader(m_syncGroup, range)) {
+            float_t from = range.from.phase;
+            float_t delta = range.delta;
+
+            if (playback.syncTrack.FindPhase(range.from, playback.advanceFrom / playback.duration, from)) {
+                float_t markerTo = 0.f;
+                if (playback.syncTrack.FindPhase(range.to, from, markerTo)) {
+                    delta = AnimationClipEventsUtils::PhaseDelta(from, markerTo, range.delta);
+                }
+            }
+
+            const float_t to = from + delta;
+
+            playback.advanceFrom = from * playback.duration;
+            playback.advanceDelta = delta * playback.duration;
+            playback.sampleTime = playback.isLooping ? AnimationClipEventsUtils::WrapPhase(to) * playback.duration : SR_CLAMP01(to) * playback.duration;
             playback.time = playback.sampleTime;
+        }
+        else if (playback.compiled && context.IsSyncLeader(m_syncGroup)) {
+            if (auto&& pClip = m_clip.GetData<AnimationClipData>()) {
+                AnimationClipPlayback::CollectEvents(context.update, playback, *pClip, runtime.weight);
+            }
         }
 
         AnimationPose* const pPose = context.update.pPose;

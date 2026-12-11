@@ -18,6 +18,7 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD uint16_t Find(SR_UTILS_NS::StringAtom name) const;
         SR_NODISCARD uint16_t GetBonesCount() const noexcept { return static_cast<uint16_t>(m_names.size()); }
         SR_NODISCARD uint16_t GetParent(uint16_t bone) const noexcept { return m_parents[bone]; }
+        SR_NODISCARD SR_UTILS_NS::StringAtom GetName(uint16_t bone) const noexcept { return m_names[bone]; }
         SR_NODISCARD uint64_t GetId() const noexcept { return m_id; }
 
     private:

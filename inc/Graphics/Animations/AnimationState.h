@@ -6,6 +6,9 @@
 #define SR_ENGINE_ANIMATIONSTATE_H
 
 #include <Graphics/Animations/AnimationStateTransition.h>
+#include <Graphics/Animations/AnimationClipEvents.h>
+#include <Graphics/Animations/AnimationRootMotion.h>
+#include <Graphics/Animations/AnimationPose.h>
 
 #include <Utils/Math/Vector2.h>
 #include <Utils/Types/RawPointerHolder.h>
@@ -146,15 +149,28 @@ namespace SR_ANIMATIONS_NS {
         /// индекс кости в позе для каждого канала клипа, SR_UINT16_MAX - кость не найдена
         SR_UTILS_NS::Vector<uint16_t> channelBones;
         SR_UTILS_NS::Vector<uint32_t> channelHints;
+        /// индекс значения в позе для каждой кривой свойства клипа, SR_ID_INVALID - свойство не привязано
+        SR_UTILS_NS::Vector<uint32_t> curveIndices;
+        SR_UTILS_NS::Vector<uint32_t> curveHints;
+        AnimationRootMotionBinding rootMotion;
+        AnimationSyncTrack syncTrack;
+        /// поза, относительно которой клип additive; nullptr - клип не additive
+        SR_UTILS_NS::RawPointerHolder<AnimationPose> pAdditiveBase;
         float_t duration = 0.f;
         float_t time = 0.f;
         float_t sampleTime = 0.f;
+        /// продвижение времени за последнее обновление: с advanceFrom на advanceDelta без заворачивания.
+        /// По нему срабатывают события клипа и считается root motion
+        float_t advanceFrom = 0.f;
+        float_t advanceDelta = 0.f;
         /// нормализованное время, которое применится после компиляции; < 0 - нет
         float_t pendingNormalizedTime = -1.f;
         float_t cycleOffset = 0.f;
         uint64_t lastFrame = SR_UINT64_MAX;
         uint64_t compiledSlotRevision = SR_UINT64_MAX;
         uint64_t compiledClipRevision = SR_UINT64_MAX;
+        uint64_t compiledAdditiveSlotRevision = SR_UINT64_MAX;
+        uint64_t compiledAdditiveRevision = SR_UINT64_MAX;
         /// id AnimationBoneHierarchy скелета и rig, под которые построены channelBones: пересборка скелета меняет индексы костей
         uint64_t compiledHierarchyId = SR_UINT64_MAX;
         const SkeletonRig* pCompiledRig = nullptr;

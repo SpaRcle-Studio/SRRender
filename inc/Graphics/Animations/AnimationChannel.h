@@ -7,6 +7,7 @@
 
 #include <Graphics/Animations/AnimationKey.h>
 #include <Graphics/Animations/AnimationCommon.h>
+#include <Graphics/Animations/AnimationCurve.h>
 
 struct aiNodeAnim;
 
@@ -55,6 +56,7 @@ namespace SR_ANIMATIONS_NS {
 
     class SR_GRAPHICS_DLL_API AnimationChannel final {
         using Keys = std::span<UnionAnimationKey>;
+        using Shapes = std::span<const AnimationKeyShape>;
         using Excluded = SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, ExcludeBoneTransforms>;
     public:
         ~AnimationChannel();
@@ -95,6 +97,9 @@ namespace SR_ANIMATIONS_NS {
 
         /// hint - индекс ключа прошлого сэмплинга этого канала, ускоряет поиск при времени, идущем вперёд
         void Sample(float_t time, uint32_t& hint, AnimationPose& pose, uint16_t poseBoneIndex) const;
+        /// Значение канала трансляции или масштаба
+        SR_NODISCARD SR_MATH_NS::FVector3 SampleVector(float_t time, uint32_t& hint) const;
+        SR_NODISCARD SR_MATH_NS::Quaternion SampleRotation(float_t time, uint32_t& hint) const;
 
     public:
         SR_NODISCARD const Keys& GetKeys() const { return m_keys; }
@@ -102,6 +107,8 @@ namespace SR_ANIMATIONS_NS {
         SR_NODISCARD AnimationChannelType GetType() const { return m_type; }
 
         void SetKeys(const Keys keys) { m_keys = keys; }
+        /// Формы отрезков по ключам; пусто - все отрезки линейные
+        void SetShapes(const Shapes shapes) { m_shapes = shapes; }
         void SetType(const AnimationChannelType type) { m_type = type; }
 
         SR_NODISCARD bool IsValid() const { return !m_keys.empty() && HasBoneIndex() && !m_name.empty(); }
@@ -113,11 +120,14 @@ namespace SR_ANIMATIONS_NS {
     private:
         /// Индекс последнего ключа со временем не больше time (0, если time раньше первого ключа)
         SR_NODISCARD uint32_t FindKey(float_t time, uint32_t hint) const;
+        /// Ключ отрезка, следующий ключ (nullptr - время вне отрезков) и доля отрезка
+        SR_NODISCARD const UnionAnimationKey& FindSegment(float_t time, uint32_t& hint, const UnionAnimationKey*& pNext, float_t& progress, float_t& duration) const;
 
     private:
         uint16_t m_boneIndex = SR_UINT16_MAX;
         SR_UTILS_NS::StringAtom m_name;
         Keys m_keys;
+        Shapes m_shapes;
         AnimationChannelType m_type = AnimationChannelType::None;
 
     };

@@ -6,6 +6,8 @@
 #include <Graphics/Animations/AnimationPoseNodes.h>
 #include <Graphics/Animations/AnimationValueNodes.h>
 #include <Graphics/Animations/AnimationSlotNode.h>
+#include <Graphics/Animations/AnimationClipPlayback.h>
+#include <Graphics/Animations/AnimationClip.h>
 #include <Graphics/Animations/Skeleton.h>
 
 namespace SR_ANIMATIONS_NS {
@@ -77,29 +79,36 @@ namespace SR_ANIMATIONS_NS {
         }
     }
 
-    void AnimationGraphInstance::ProposeSyncLeader(const UpdateContext& context, const SR_UTILS_NS::StringAtom group, const AnimationProgramNode* pNode, const float_t weight, const float_t phase) {
+    void AnimationGraphInstance::ProposeSyncLeader(const UpdateContext& context, const SR_UTILS_NS::StringAtom group, const AnimationProgramNode* pNode, const float_t weight, const AnimationSyncRange& range) {
         auto&& state = m_syncGroups[group];
         if (state.frame != context.frame || weight > state.weight) {
             state.frame = context.frame;
             state.pLeader = pNode;
             state.weight = weight;
-            state.phase = phase;
+            state.range = range;
         }
     }
 
-    bool AnimationGraphInstance::GetSyncLeaderPhase(const UpdateContext& context, const SR_UTILS_NS::StringAtom group, const AnimationProgramNode* pNode, float_t& phase) const {
+    bool AnimationGraphInstance::GetSyncLeader(const UpdateContext& context, const SR_UTILS_NS::StringAtom group, const AnimationProgramNode* pNode, AnimationSyncRange& range) const {
         auto&& pIt = m_syncGroups.find(group);
         if (pIt == m_syncGroups.end() || pIt->second.frame != context.frame || pIt->second.pLeader == pNode) {
             return false;
         }
-        phase = pIt->second.phase;
+        range = pIt->second.range;
         return true;
+    }
+
+    bool AnimationGraphInstance::IsSyncLeader(const UpdateContext& context, const SR_UTILS_NS::StringAtom group, const AnimationProgramNode* pNode) const {
+        auto&& pIt = m_syncGroups.find(group);
+        return pIt != m_syncGroups.end() && pIt->second.frame == context.frame && pIt->second.pLeader == pNode;
     }
 
     void AnimationGraphInstance::Update(UpdateContext& context) {
         SR_TRACY_ZONE;
 
-        if (!m_graph || !context.pSkeleton) {
+        m_rootMotion.Reset();
+
+        if (!m_graph) {
             return;
         }
 
@@ -118,40 +127,116 @@ namespace SR_ANIMATIONS_NS {
             m_isPrepared = true;
         }
 
-        auto&& referencePose = context.pSkeleton->GetReferencePose();
-        const uint16_t bonesCount = referencePose.GetBonesCount();
-        if (bonesCount == 0) {
+        if (!PrepareFrame(context)) {
             return;
         }
-
-        /// маску заполняют привязки клипов, а они перекомпилируются при смене иерархии
-        const uint64_t hierarchyId = context.pSkeleton->GetBoneHierarchy().GetId();
-        if (m_animatedBones.size() != bonesCount || m_animatedBonesHierarchyId != hierarchyId) {
-            m_animatedBones.resize(bonesCount);
-            memset(m_animatedBones.data(), AnimationPoseComponent::None, bonesCount * sizeof(uint8_t));
-            m_animatedBonesHierarchyId = hierarchyId;
-        }
-
-        m_pose.CopyFrom(referencePose);
-
-        context.pInstance = this;
-        context.pGraph = m_graph.Get();
-        context.pParameters = &m_parameters;
-        context.pStateEvents = &m_stateEvents;
-        context.pPose = nullptr;
-        context.pPosePool = &m_posePool;
-        context.pReferencePose = &referencePose;
-        context.pAnimatedBones = &m_animatedBones;
-        context.pBoneHierarchy = &context.pSkeleton->GetBoneHierarchy();
 
         EvaluateValues(context);
 
         const uint32_t output = m_pProgram->GetOutput();
         UpdateNode(context, output, 1.f);
 
-        if (EvaluateNode(context, output, m_pose)) {
+        if (!EvaluateNode(context, output, m_pose)) {
+            return;
+        }
+
+        if (context.pSkeleton) {
             context.pSkeleton->ApplyPose(m_pose, m_animatedBones, context.tolerance);
         }
+
+        m_properties.Apply(m_pose);
+        m_rootMotion = m_pose.GetRootMotion();
+    }
+
+    bool AnimationGraphInstance::PrepareFrame(UpdateContext& context) {
+        if (context.pSkeleton) {
+            auto&& skeletonPose = context.pSkeleton->GetReferencePose();
+            const uint16_t bonesCount = skeletonPose.GetBonesCount();
+            /// скелет ещё не построен
+            if (bonesCount == 0) {
+                return false;
+            }
+
+            m_referencePose.CopyFrom(skeletonPose);
+
+            /// маску заполняют привязки клипов, а они перекомпилируются при смене иерархии
+            const uint64_t hierarchyId = context.pSkeleton->GetBoneHierarchy().GetId();
+            if (m_animatedBones.size() != bonesCount || m_animatedBonesHierarchyId != hierarchyId) {
+                m_animatedBones.resize(bonesCount);
+                memset(m_animatedBones.data(), AnimationPoseComponent::None, bonesCount * sizeof(uint8_t));
+                m_animatedBonesHierarchyId = hierarchyId;
+            }
+        }
+        else {
+            m_referencePose.SetBonesCount(0);
+            m_animatedBones.clear();
+        }
+
+        m_referencePose.SetRootMotion(AnimationRootMotion());
+        m_properties.BeginFrame(m_referencePose);
+
+        m_pose.CopyFrom(m_referencePose);
+
+        context.pInstance = this;
+        context.pGraph = m_graph.Get();
+        context.pParameters = &m_parameters;
+        context.pStateEvents = &m_stateEvents;
+        context.pEvents = &m_events;
+        context.pProperties = &m_properties;
+        context.pPose = nullptr;
+        context.pPosePool = &m_posePool;
+        context.pReferencePose = &m_referencePose;
+        context.pAnimatedBones = &m_animatedBones;
+        context.pBoneHierarchy = context.pSkeleton ? &context.pSkeleton->GetBoneHierarchy() : nullptr;
+
+        return true;
+    }
+
+    bool AnimationGraphInstance::PreviewClip(UpdateContext& context, const SR_UTILS_NS::AssetSlot& clip, float_t time) {
+        SR_TRACY_ZONE;
+
+        if (!PrepareFrame(context)) {
+            return false;
+        }
+
+        context.pEvents = nullptr;
+        context.pStateEvents = nullptr;
+
+        auto&& pChannels = AnimationClipPlayback::Bind(context, m_previewRuntime, clip);
+        auto&& pClip = clip.GetData<AnimationClipData>();
+        if (!pChannels || !pClip) {
+            return false;
+        }
+
+        AnimationClipPlayback::Sample(context, m_previewRuntime, *pClip, *pChannels, SR_CLAMP(time, 0.f, m_previewRuntime.duration), m_pose);
+
+        if (context.pSkeleton) {
+            context.pSkeleton->ApplyPose(m_pose, m_animatedBones, context.tolerance);
+        }
+
+        m_properties.Apply(m_pose);
+
+        return true;
+    }
+
+    void AnimationGraphInstance::StopPreview(UpdateContext& context) {
+        SR_TRACY_ZONE;
+
+        m_properties.Restore();
+
+        if (context.pSkeleton && !m_animatedBones.empty()) {
+            context.pSkeleton->ApplyPose(context.pSkeleton->GetReferencePose(), m_animatedBones, 0.f);
+        }
+
+        m_previewRuntime.compiled = false;
+    }
+
+    void AnimationGraphInstance::SetPropertiesRoot(SR_UTILS_NS::SceneObject* pRoot) {
+        m_properties.SetRoot(pRoot);
+    }
+
+    void AnimationGraphInstance::RestoreProperties() {
+        m_properties.Restore();
     }
 
     const AnimationStateMachine* AnimationGraphInstance::GetMachine(const uint32_t machineIndex) const {

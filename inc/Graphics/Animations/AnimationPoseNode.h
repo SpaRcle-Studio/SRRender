@@ -6,6 +6,7 @@
 #define SR_ENGINE_GRAPHICS_ANIMATION_POSE_NODE_H
 
 #include <Graphics/Animations/AnimationContext.h>
+#include <Graphics/Animations/AnimationClipEvents.h>
 
 #include <Utils/Flux/Graph/FluxNativeNode.h>
 #include <Utils/Types/RawPointerHolder.h>
@@ -55,6 +56,11 @@ namespace SR_ANIMATIONS_NS {
         /// в фазе позы берёт время лидера группы (true), если лидер другой узел. Пустая группа - без синхронизации
         void ProposeSyncLeader(SR_UTILS_NS::StringAtom group, float_t weight, float_t phase) const;
         SR_NODISCARD bool GetSyncLeaderPhase(SR_UTILS_NS::StringAtom group, float_t& phase) const;
+        /// То же с продвижением лидера за кадр и позициями по меткам синхронизации клипа
+        void ProposeSyncLeader(SR_UTILS_NS::StringAtom group, float_t weight, const AnimationSyncRange& range) const;
+        SR_NODISCARD bool GetSyncLeader(SR_UTILS_NS::StringAtom group, AnimationSyncRange& range) const;
+        /// Узел - лидер группы в этом кадре
+        SR_NODISCARD bool IsSyncLeader(SR_UTILS_NS::StringAtom group) const;
 
         template<typename T> SR_NODISCARD T& GetRuntime() const { return *static_cast<T*>(pRuntime); }
 
