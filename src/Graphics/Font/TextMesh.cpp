@@ -12,6 +12,7 @@
 
 #include <Utils/ECS/TransformRect.h>
 #include <Utils/Events/Broadcaster.h>
+#include <Utils/Localization/LocalizationManager.h>
 
 #include <Codegen/TextMesh.generated.hpp>
 
@@ -79,19 +80,21 @@ namespace SR_GTYPES_NS {
 
     TextStyle TextMesh::ResolveStyle(uint32_t grapheme) const {
         TextStyle result;
-        for (auto&& style : m_styles) {
-            if (grapheme >= style.begin && grapheme < style.end) {
-                result.bold |= style.bold;
-                result.italic |= style.italic;
-                result.underline |= style.underline;
-                result.strike |= style.strike;
-                result.relativeSize *= style.relativeSize;
-                result.color = result.color * style.color;
-                if (style.customData0 != SR_MATH_NS::FVector4(0.f)) {
-                    result.customData0 = style.customData0;
-                }
-                if (style.customData1 != SR_MATH_NS::FVector4(0.f)) {
-                    result.customData1 = style.customData1;
+        for (auto&& pStyles : { &m_displayStyles, &m_styles }) {
+            for (auto&& style : *pStyles) {
+                if (grapheme >= style.begin && grapheme < style.end) {
+                    result.bold |= style.bold;
+                    result.italic |= style.italic;
+                    result.underline |= style.underline;
+                    result.strike |= style.strike;
+                    result.relativeSize *= style.relativeSize;
+                    result.color = result.color * style.color;
+                    if (style.customData0 != SR_MATH_NS::FVector4(0.f)) {
+                        result.customData0 = style.customData0;
+                    }
+                    if (style.customData1 != SR_MATH_NS::FVector4(0.f)) {
+                        result.customData1 = style.customData1;
+                    }
                 }
             }
         }
@@ -109,7 +112,7 @@ namespace SR_GTYPES_NS {
             return false;
         }
         auto pFont = m_font.GetResource();
-        if (!pFont || !pFont->BuildText(m_text, m_fontSize, glyphs)) {
+        if (!pFont || !pFont->BuildText(GetDisplayText(), m_fontSize, glyphs)) {
             SR_ERROR("TextMesh::BuildGlyphs() : unavailable font {}", m_font.GetId());
             return false;
         }
@@ -336,6 +339,7 @@ namespace SR_GTYPES_NS {
 
     void TextMesh::OnDestroy() {
         m_onFontReloadedSubscription.Reset();
+        m_onLanguageChangedSubscription.Reset();
         UIRenderComponent::OnDestroy();
     }
 
@@ -355,14 +359,32 @@ namespace SR_GTYPES_NS {
     }
 
     void TextMesh::SetText(SR_UTILS_NS::StringView text) {
-        if (m_text == text && m_styles.empty()) {
+        if (m_text == text && m_styles.empty() && m_textId.empty()) {
             SetVisibleGraphemeCount(std::numeric_limits<uint32_t>::max());
             return;
         }
         m_text = text;
+        m_textId.clear();
         m_styles.clear();
         m_visibleGraphemes = std::numeric_limits<uint32_t>::max();
         OnTextDirty();
+    }
+
+    void TextMesh::SetTextId(SR_UTILS_NS::StringAtom id) {
+        if (m_textId != id) {
+            m_textId = id;
+            OnTextDirty();
+        }
+    }
+
+    uint32_t TextMesh::GetMarkersCount() {
+        UpdateGraphemes();
+        return static_cast<uint32_t>(m_markers.size());
+    }
+
+    RichTextMarker TextMesh::GetMarker(uint32_t index) {
+        UpdateGraphemes();
+        return index < m_markers.size() ? m_markers[index] : RichTextMarker();
     }
 
     void TextMesh::SetVisibleGraphemeCount(uint32_t count) {
@@ -374,8 +396,9 @@ namespace SR_GTYPES_NS {
 
     uint32_t TextMesh::GetLoadedGlyphCount() {
         SR_TRACY_ZONE;
+        UpdateGraphemes();
         auto&& pFont = m_font.GetResource();
-        return pFont ? pFont->GetLoadedGlyphCount(m_text) : 0;
+        return pFont ? pFont->GetLoadedGlyphCount(GetDisplayText()) : 0;
     }
 
     uint32_t TextMesh::GetGraphemeCount() {
@@ -384,10 +407,38 @@ namespace SR_GTYPES_NS {
 
     bool TextMesh::UpdateGraphemes() {
         if (m_graphemesDirty) {
-            m_validUTF8 = SR_UTILS_NS::Localization::DecodeGraphemes(m_text, m_codepoints, m_graphemeCount);
+            UpdateDisplayText();
+            m_validUTF8 = SR_UTILS_NS::Localization::DecodeGraphemes(GetDisplayText(), m_codepoints, m_graphemeCount);
             m_graphemesDirty = false;
         }
         return m_validUTF8;
+    }
+
+    void TextMesh::UpdateDisplayText() {
+        m_hasDisplayText = false;
+        m_displayStyles.clear();
+        m_markers.clear();
+
+        if (!m_textId.empty()) {
+            if (!m_onLanguageChangedSubscription.IsValid()) {
+                m_onLanguageChangedSubscription = SR_UTILS_NS::Broadcaster::Instance().Subscribe(SR_UTILS_NS::Events::EVENT_ON_LANGUAGE_CHANGED_ID, [this](auto&&) {
+                    OnTextDirty();
+                });
+            }
+
+            auto&& localization = SR_UTILS_NS::LocalizationManager::Instance();
+            if (localization.Has(m_textId)) {
+                m_displayText = localization.Format(m_textId);
+                m_hasDisplayText = true;
+            }
+        }
+
+        if (m_richText) {
+            SR_UTILS_NS::String text;
+            RichText::Parse(GetDisplayText().ToStringView(), text, m_displayStyles, m_markers);
+            m_displayText = std::move(text);
+            m_hasDisplayText = true;
+        }
     }
 
     void TextMesh::AddStyle(const TextStyle& style) {

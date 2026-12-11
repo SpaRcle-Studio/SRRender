@@ -345,11 +345,8 @@ namespace SR_GTYPES_NS {
 
         /// Строка baseline в выходной текстуре (сверху вниз): pad + расстояние от верха **core** до baseline в px при sampling size.
         /// Без вертикального letterboxing: иначе чернила «плавают» внутри квада относительно bearingY в TextMesh.
-        const double baselineRowFromTop = SR_CLAMP(
-            static_cast<double>(padding) + coreBearingYPx,
-            0.0,
-            static_cast<double>(height > 0 ? height - 1u : 0u)
-        );
+        /// У тире и кавычек baseline лежит ниже картинки: ограничивать её границами картинки нельзя.
+        const double baselineRowFromTop = static_cast<double>(padding) + coreBearingYPx;
         /// В буфере msdfgen y идёт снизу вверх; после копирования flippedY верх картинки = y = height - 1.
         const double baselineYMsdf = static_cast<double>(height - 1u) - baselineRowFromTop;
 

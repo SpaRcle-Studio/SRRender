@@ -57,10 +57,17 @@ namespace SR_GRAPH_NS {
 
         float_t air = 1.f;
         /// Сумерки по горизонту наблюдателя - эффект воздуха; без него ночную сторону гасят нормали и тени
-        bool hasHorizon = true;
+        float_t horizonWeight = 1.f;
         if (auto&& pReference = pSystem ? pSystem->GetReferenceBody() : nullptr) {
             air = SR_MATH_NS::Clamp(pReference->GetAtmosphereDensity(), 0.f, 1.f);
-            hasHorizon = pReference->GetSurfaceObject() != nullptr && air > 0.f;
+            horizonWeight = pReference->GetSurfaceObject() != nullptr && air > 0.f ? 1.f : 0.f;
+
+            /// граница та же, что у atmoSpaceFactor в atmosphere.srsl
+            const float_t atmosphereHeight = SR_MAX(pReference->GetAtmosphereHeight(), 1.f);
+            const float_t altitude = static_cast<float_t>(pReference->GetObserverDistance() - pReference->GetRadius());
+            const float_t space = SR_MATH_NS::Curve::SmoothStep(0.5f, 2.5f, altitude / atmosphereHeight);
+            air *= 1.f - space;
+            horizonWeight *= 1.f - space;
         }
 
         if (pSystem && pSystem->GetReferenceBody() == pBody.Get() && m_shading == CelestialBodyShading::ReflectLight) {
@@ -96,11 +103,11 @@ namespace SR_GRAPH_NS {
         /// высота над горизонтом наблюдателя: на сферическом мире верх зависит от того, где он стоит
         const SR_MATH_NS::FVector3 observerUp = m_renderScene ? m_renderScene->GetLightSystem()->GetObserverUp() : SR_MATH_NS::FVector3::Up();
 
-        const float_t sunHeight = hasHorizon ? (SR_MATH_NS::Clamp(
+        const float_t sunHeight = SR_MATH_NS::Mix(1.f, SR_MATH_NS::Clamp(
             SR_MATH_NS::Dot(-m_params.direction, observerUp),
             0.0f,
             1.0f
-        ) + m_skyHeightOffset) : 1.f;
+        ) + m_skyHeightOffset, horizonWeight);
 
         // ------------------------------------------------------------
         // Base sun color (Kelvin + Filter)
@@ -149,7 +156,7 @@ namespace SR_GRAPH_NS {
         // Intensity (SOFTER curve, Unity-like)
         // ------------------------------------------------------------
         /// сумерки: свет под горизонтом плавно гаснет (0..-10 градусов), а не обрывается
-        const float_t rawHeight = hasHorizon ? SR_MATH_NS::Dot(-m_params.direction, observerUp) : 1.f;
+        const float_t rawHeight = SR_MATH_NS::Mix(1.f, SR_MATH_NS::Dot(-m_params.direction, observerUp), horizonWeight);
         const float_t twilight = SR_MATH_NS::Curve::SmoothStep(-0.17f, 0.02f, rawHeight);
 
         /// у горизонта прямой свет не обрывается в ноль, а затухает вместе с сумерками

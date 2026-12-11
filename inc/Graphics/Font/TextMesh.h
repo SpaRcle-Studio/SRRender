@@ -8,6 +8,7 @@
 #include <Graphics/Types/IRenderComponent.h>
 #include <Graphics/Font/FontAsset.h>
 #include <Graphics/Font/TextStyle.h>
+#include <Graphics/Font/RichText.h>
 #include <Utils/UI/ILayoutElement.h>
 #include <Utils/Localization/Grapheme.h>
 #include <Utils/Common/Vertices.h>
@@ -50,6 +51,13 @@ namespace SR_GTYPES_NS {
 
         /// @method
         void SetText(SR_UTILS_NS::StringView text);
+        /// @method
+        void SetTextId(SR_UTILS_NS::StringAtom id);
+        /// Метки разметки (RichText): теги, которые не меняют вид текста
+        /// @method @evaluate
+        uint32_t GetMarkersCount();
+        /// @method @evaluate
+        RichTextMarker GetMarker(uint32_t index);
         /// @method
         void SetFontPath(SR_UTILS_NS::StringAtom path);
         /// @method
@@ -97,6 +105,9 @@ namespace SR_GTYPES_NS {
         bool BuildGlyphs(SR_UTILS_NS::Vector<PositionedGlyph>& glyphs, SR_UTILS_NS::Vector<float_t>& scales);
         TextStyle ResolveStyle(uint32_t grapheme) const;
         bool UpdateGraphemes();
+        void UpdateDisplayText();
+        /// Текст, который рисуется: перевод m_textId и без тегов разметки
+        SR_NODISCARD const SR_UTILS_NS::String& GetDisplayText() const noexcept { return m_hasDisplayText ? m_displayText : m_text; }
 
     private:
         struct Batch {
@@ -126,6 +137,11 @@ namespace SR_GTYPES_NS {
         uint64_t m_layoutInputRevision = 0;
         SR_MATH_NS::FVector4 m_characterEffect;
         SR_UTILS_NS::Subscription m_onFontReloadedSubscription;
+        SR_UTILS_NS::Subscription m_onLanguageChangedSubscription;
+        SR_UTILS_NS::String m_displayText;
+        bool m_hasDisplayText = false;
+        SR_UTILS_NS::Vector<TextStyle> m_displayStyles;
+        SR_UTILS_NS::Vector<RichTextMarker> m_markers;
 
     private:
         /// @property @onChanged(OnTextDirty)
@@ -135,6 +151,10 @@ namespace SR_GTYPES_NS {
         /// @property @onChanged(OnTextDirty)
         /// @customArg(text-box: enabled)
         SR_UTILS_NS::String m_text;
+        /// @property @onChanged(OnTextDirty) @tooltip(Message id of the project localization shown instead of the text. The text is shown when there is no such message)
+        SR_UTILS_NS::StringAtom m_textId;
+        /// @property @onChanged(OnTextDirty) @tooltip(Parse markup tags in the text)
+        bool m_richText = false;
         /// @property @onChanged(OnTextDirty)
         SR_UTILS_NS::Vector<TextStyle> m_styles;
         /// @property @onChanged(OnTextDirty)
