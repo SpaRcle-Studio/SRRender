@@ -830,11 +830,30 @@ namespace SR_GRAPH_NS {
         return true;
     }
 
-    void RenderContext::ReloadGraphicsSettings(bool reload) {
-        auto&& path = SR_PLATFORM_NS::GetApplicationUserDataDirectory()
+    SR_UTILS_NS::Path RenderContext::GetUserGraphicsSettingsPath() {
+        return SR_PLATFORM_NS::GetApplicationUserDataDirectory()
             .Concat("User")
             .Concat(SR_PLATFORM_NS::GetApplicationInfo().project)
             .Concat("GraphicsSettings.sra");
+    }
+
+    bool RenderContext::SaveGraphicsSettings(const ActiveGraphicsSettings& settings) {
+        SR_TRACY_ZONE;
+
+        SR_UTILS_NS::SRASerializer serializer;
+        settings.Save(serializer);
+
+        auto&& path = GetUserGraphicsSettingsPath();
+        if (!serializer.SaveToFile(path)) {
+            SR_ERROR("RenderContext::SaveGraphicsSettings() : failed to save graphics settings to path: {}", path);
+            return false;
+        }
+
+        return true;
+    }
+
+    void RenderContext::ReloadGraphicsSettings(bool reload) {
+        auto&& path = GetUserGraphicsSettingsPath();
 
         if (path.IsFile()) {
             SR_LOG("RenderContext::ReloadGraphicsSettings() : loading active graphics settings from path: {}", path);

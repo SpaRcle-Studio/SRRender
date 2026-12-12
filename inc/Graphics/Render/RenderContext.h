@@ -126,6 +126,8 @@ namespace SR_GRAPH_NS {
 
         void SetActivePreset(SR_UTILS_NS::StringAtom name);
         void SetGraphicsSettings(const ActiveGraphicsSettings& settings, bool reload = true);
+        /// Файл в данных пользователя проекта, его читает ReloadGraphicsSettings при запуске
+        static bool SaveGraphicsSettings(const ActiveGraphicsSettings& settings);
 
         bool SetCurrentShader(ShaderPtr pShader);
         void GarbageCollect() { m_isNeedGarbageCollection = true; }
@@ -142,6 +144,8 @@ namespace SR_GRAPH_NS {
     private:
         bool LoadDefaultResources();
         bool InitPipeline();
+
+        SR_NODISCARD static SR_UTILS_NS::Path GetUserGraphicsSettingsPath();
 
     private:
         SR_UTILS_NS::StringAtom m_activePreset;
