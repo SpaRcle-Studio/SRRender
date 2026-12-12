@@ -115,6 +115,9 @@ namespace SR_GTYPES_NS {
         if (auto&& pRectTransform = GetTransformAs<SR_UTILS_NS::TransformRect>()) {
             info.internal.priority = pRectTransform->GetPriority();
         }
+        else {
+            info.internal.priority = GetRenderPriority();
+        }
 
         return info;
     }

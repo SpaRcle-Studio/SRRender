@@ -48,6 +48,9 @@ namespace SR_GRAPH_NS {
             return EvoVulkan::Core::VulkanKernel::Destroy();
         }
 
+        /// Потерянное устройство не восстанавливается, а дальнейшие отправки мешают драйверу вернуть GPU системе
+        void TerminateIfDeviceLost() const;
+
     private:
         SR_NODISCARD bool SurfaceIsAvailable() const;
 

@@ -189,7 +189,8 @@ namespace SR_SRSL_NS {
         }
 
         const bool isColorPassDefined = pShader->IsMacroDefined(SHADER_MACRO_SR_DEFINE_COLOR_PASS);
-        const bool isCascadedMapPassDefined = pShader->IsMacroDefined(SHADER_MACRO_SR_DEFINE_CASCADED_SHADOW_MAP_PASS);
+        const bool isDepthOnlyPass = pShader->IsMacroDefined(SHADER_MACRO_SR_DEFINE_CASCADED_SHADOW_MAP_PASS)
+            || pShader->IsMacroDefined(SHADER_MACRO_SR_DEFINE_DEPTH_PREPASS);
         const bool isColorUsed = isColorPassDefined || pUseStackFunction->IsVariableUsed("COLOR");
         const bool isFragCoordUsed = pUseStackFunction->IsVariableUsed("FRAG_COORD") || pUseStackFunction->IsVariableUsed("gl_FragCoord");
         const bool isFragDepthUsed = pUseStackFunction->IsVariableUsed("FRAG_DEPTH") || pUseStackFunction->IsVariableUsed("gl_FragDepth");
@@ -294,7 +295,7 @@ namespace SR_SRSL_NS {
                 SR_UTILS_NS::FormatTo(preCode, "COLOR = vec4<f32>({}, 1.0);\n", SHADER_PC_COLOR_BUFFER_VALUE);
             }
         }
-        else if (isCascadedMapPassDefined) {
+        else if (isDepthOnlyPass) {
             const bool discardExists = pShader->GetAnalyzedTree()->pLexicalTree->FindFunction("fragment_depth_buffer_discard") != nullptr;
             if (discardExists) {
                 postCode += GenerateTab(1);

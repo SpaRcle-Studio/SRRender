@@ -23,7 +23,6 @@
 namespace SR_GRAPH_NS {
     MeshDrawerPass::MeshDrawerPass()
         : Super()
-        , m_time(SR_HTYPES_NS::Time::Instance())
     { }
 
     bool MeshDrawerPass::IsObjectAllowed(const RenderObjectRegistrationInfo& info) const {
@@ -130,7 +129,7 @@ namespace SR_GRAPH_NS {
         }
 
         if (m_uniforms.shared.time) {
-            shader.SetFloat(SHADER_TIME, static_cast<float_t>(m_time.Clock()));
+            shader.SetFloat(SHADER_TIME, static_cast<float_t>(GetRenderScene()->GetFrameClock()));
         }
 
         if (m_uniforms.shared.camera) {
@@ -237,9 +236,14 @@ namespace SR_GRAPH_NS {
             m_shaderParams.AddDefine(definition);
         }
 
-        const uint32_t layers = GetColorLayersCount();
-        for (uint32_t i = 0; i < layers; ++i) {
-            m_shaderParams.AddDefine(SR_SRSL_NS::SR_SRSL_DEFAULT_OUT_LAYERS_USE_MACRO[i]);
+        m_isDepthPrepass = m_shaderParams.IsDefined(SHADER_MACRO_SR_DEFINE_DEPTH_PREPASS);
+
+        /// Без объявленных выходов WGSL-шейдер не получает FragmentOutput, и WebGPU не пишет цвет
+        if (!m_isDepthPrepass) {
+            const uint32_t layers = GetColorLayersCount();
+            for (uint32_t i = 0; i < layers; ++i) {
+                m_shaderParams.AddDefine(SR_SRSL_NS::SR_SRSL_DEFAULT_OUT_LAYERS_USE_MACRO[i]);
+            }
         }
 
         auto&& macros = GetRenderContext()->GetShaderMacros();

@@ -922,6 +922,8 @@ namespace SR_GRAPH_NS {
                     break;
             }
 
+            pShaderProgram->SetColorWriteEnabled(createInfo.colorWrite);
+
             EVK_PUSH_LOG_LEVEL(EvoVulkan::Tools::LogLevel::ErrorsOnly);
 
             {
@@ -2320,7 +2322,12 @@ namespace SR_GRAPH_NS {
             m_memory->OnFrameEnd();
         }
 
-        switch (m_kernel->NextFrame()) {
+        const EvoVulkan::Core::RenderResult renderResult = m_kernel->NextFrame();
+
+        /// Пересоздание свопчейна внутри кадра сообщает о потере устройства общей ошибкой Fatal
+        static_cast<SR_GRAPH_NS::VulkanKernel*>(m_kernel)->TerminateIfDeviceLost();
+
+        switch (renderResult) {
             case EvoVulkan::Core::RenderResult::Fatal:
                 PipelineError("VulkanPipeline::DrawFrame() : an fatal error has been occurred!");
                 ++m_errorsCount;
@@ -2792,6 +2799,7 @@ namespace SR_GRAPH_NS {
             m_kernel->WaitIdle();
             m_kernel->WaitDeviceIdle();
             m_kernel->ReCreate(EvoVulkan::Core::FrameResult::Dirty);
+            static_cast<SR_GRAPH_NS::VulkanKernel*>(m_kernel)->TerminateIfDeviceLost();
         }
 
         for (auto&& [type, pOverlay] : m_overlays) {
@@ -2806,6 +2814,7 @@ namespace SR_GRAPH_NS {
 
         if (m_kernel) {
             m_kernel->PrepareFrame();
+            static_cast<SR_GRAPH_NS::VulkanKernel*>(m_kernel)->TerminateIfDeviceLost();
         }
 
         if (!m_asyncTextureCreateInfos.empty()) {
@@ -3713,6 +3722,10 @@ namespace SR_GRAPH_NS {
         const VkResult result = vkQueueSubmit(m_kernel->GetDevice()->GetQueues()->GetComputeQueue(), 1, &submitInfo, asyncCompute.fence);
         if (result != VK_SUCCESS) {
             PipelineError("VulkanPipeline::SubmitAsyncCompute() : failed to submit command buffer!");
+            if (result == VK_ERROR_DEVICE_LOST) {
+                m_kernel->GetDevice()->OnDeviceLost();
+                static_cast<SR_GRAPH_NS::VulkanKernel*>(m_kernel)->TerminateIfDeviceLost();
+            }
             return false;
         }
 
@@ -3742,8 +3755,8 @@ namespace SR_GRAPH_NS {
         }
 
         auto&& asyncCompute = m_internalData->asyncComputes[taskId];
-        if (asyncCompute.isSubmitted) {
-            vkWaitForFences(*m_kernel->GetDevice(), 1, &asyncCompute.fence, VK_TRUE, UINT64_MAX);
+        if (asyncCompute.isSubmitted && !m_kernel->GetDevice()->WaitForFence(asyncCompute.fence)) {
+            static_cast<SR_GRAPH_NS::VulkanKernel*>(m_kernel)->TerminateIfDeviceLost();
         }
     }
 
@@ -3774,8 +3787,8 @@ namespace SR_GRAPH_NS {
 
         /// Задачи остаются за владельцами: ReleaseAsyncCompute вызывают они, здесь только ожидание
         for (auto&& asyncCompute : m_internalData->asyncComputes) {
-            if (asyncCompute.isSubmitted) {
-                vkWaitForFences(*m_kernel->GetDevice(), 1, &asyncCompute.fence, VK_TRUE, UINT64_MAX);
+            if (asyncCompute.isSubmitted && !m_kernel->GetDevice()->WaitForFence(asyncCompute.fence)) {
+                static_cast<SR_GRAPH_NS::VulkanKernel*>(m_kernel)->TerminateIfDeviceLost();
             }
         }
     }

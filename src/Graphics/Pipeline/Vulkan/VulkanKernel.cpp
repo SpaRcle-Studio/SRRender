@@ -340,7 +340,12 @@ namespace SR_GRAPH_NS {
 
     EvoVulkan::Core::FrameResult VulkanKernel::WaitIdle() {
         SR_TRACY_ZONE;
-        return Super::WaitIdle();
+        const EvoVulkan::Core::FrameResult result = Super::WaitIdle();
+        if (result == EvoVulkan::Core::FrameResult::DeviceLost) {
+            m_device->OnDeviceLost();
+            TerminateIfDeviceLost();
+        }
+        return result;
     }
 
     void VulkanKernel::PollWindowEvents() {
@@ -376,6 +381,16 @@ namespace SR_GRAPH_NS {
         SR_TRACY_ZONE;
         SR_TRACY_ZONE_COLOR(0xFF0000);
         Super::WaitAllFences();
+        TerminateIfDeviceLost();
+    }
+
+    void VulkanKernel::TerminateIfDeviceLost() const {
+        if (!m_device || !m_device->IsLost()) SR_LIKELY_ATTRIBUTE {
+            return;
+        }
+
+        SR_ERROR("VulkanKernel::TerminateIfDeviceLost() : device is lost, the application will be terminated!");
+        SR_PLATFORM_NS::Terminate();
     }
 
     void VulkanKernel::WaitDeviceIdle() {

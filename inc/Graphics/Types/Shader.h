@@ -74,6 +74,7 @@ namespace SR_GTYPES_NS {
         SR_NODISCARD const ShaderProperties& GetProperties() const;
         SR_NODISCARD const ShaderSamplers& GetSamplers() const noexcept { return m_samplers; };
         SR_NODISCARD bool IsBlendEnabled() const;
+        SR_NODISCARD bool IsDepthPrepass() const noexcept { return m_shaderCreateInfo.depthPrepass; }
         SR_NODISCARD bool IsAvailable() const;
         SR_NODISCARD bool IsSamplersValid() const;
         SR_NODISCARD bool HasSharedUBO() const noexcept { return m_uniformSharedBlock.Valid(); }

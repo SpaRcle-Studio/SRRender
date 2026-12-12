@@ -123,6 +123,9 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD SR_MATH_NS::FVector4 GetSkyRotation() const;
         /// Дальние небесные тела для неба, обновляются раз в кадр в Update
         SR_NODISCARD const SkyBodies& GetSkyBodies() const noexcept { return m_skyBodies; }
+        /// Time::Clock() на начало Update: TIME одинаков во всех проходах кадра, иначе сравнение глубины на равенство
+        /// после предварительного прохода расходится у анимированных в вершинном шейдере объектов
+        SR_NODISCARD uint64_t GetFrameClock() const noexcept { return m_frameClock; }
         SR_NODISCARD SR_ANIMATIONS_NS::Skeleton* GetCurrentSkeleton() const { return m_currentSkeleton; }
         SR_NODISCARD const RenderScene::PipelinePtr& GetPipelineRef() const;
         SR_NODISCARD const RenderScene::PipelinePtr& GetPipeline() const;
@@ -185,6 +188,8 @@ namespace SR_GRAPH_NS {
         bool m_dirtyCameras = true;
         bool m_hasDrawData  = false;
         bool m_bOverlay     = false;
+
+        uint64_t m_frameClock = 0;
 
         ParticleUpdater m_particleUpdater;
 

@@ -448,6 +448,10 @@ namespace SR_GRAPH_NS {
         const bool hasTransparentPass = useOffscreenRender && mainRenderColorLayers >= 3
             && technique.FindIntegration<RenderTechniquePresetIntegrationTransparent>();
 
+        /// Глубину пишет проход перед первым непрозрачным MeshDrawerPass кадра сцены; UI и гизмо SceneView в нём не участвуют
+        const bool useDepthPrepass = useOffscreenRender && !isSceneView && params.activeGraphicsSettings.depthPrepass;
+        MeshDrawerPass::Ptr pDepthPrepass = nullptr;
+
         MeshDrawerPass::Ptr pMeshDrawerPass = nullptr;
         SR_UTILS_NS::RenderLayerInfo lastMeshLayerInfo;
         auto&& layers = SR_UTILS_NS::LayerManager::Instance().GetLayersInfo();
@@ -475,10 +479,26 @@ namespace SR_GRAPH_NS {
             }
 
             if (layerInfo.mainRenderer && !layerInfo.isCustom) {
+                const bool isPrepassedLayer = useDepthPrepass && !layerInfo.transparent;
+                if (isPrepassedLayer && !pDepthPrepass) {
+                    pDepthPrepass = new MeshDrawerPass();
+                    pDepthPrepass->SetCustomName("DepthPrepass");
+                    pDepthPrepass->AddShaderDefine(SHADER_MACRO_SR_DEFINE_DEPTH_PREPASS);
+                    groupPass.AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pDepthPrepass));
+                }
+
+                if (isPrepassedLayer) {
+                    pDepthPrepass->GetAllowedLayers().insert(layerInfo.name);
+                }
+
                 if (!layerInfo.CompareParams(lastMeshLayerInfo)) {
                     pMeshDrawerPass = new MeshDrawerPass();
                     pMeshDrawerPass->SetCustomName("MeshDrawer_{}"_format(layerInfo.name));
                     groupPass.AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pMeshDrawerPass));
+
+                    if (isPrepassedLayer) {
+                        pMeshDrawerPass->AddShaderDefine(SHADER_MACRO_SR_DEFINE_DEPTH_PREPASSED);
+                    }
 
                     if (layerInfo.applyShadows && params.activeGraphicsSettings.shadowsQuality != Quality::None) {
                         if (pShadowIntegration) {

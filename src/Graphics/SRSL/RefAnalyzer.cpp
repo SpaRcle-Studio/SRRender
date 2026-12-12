@@ -268,7 +268,8 @@ namespace SR_SRSL_NS {
 
     void SRSLRefAnalyzer::PreprocessUseStack(SRSLUseStack::Ptr& pUseStack, const SR_SRSL_NS::ShaderParams& params) {
         const bool isColorPassDefined = params.IsDefined(SHADER_MACRO_SR_DEFINE_COLOR_PASS);
-        const bool isCascadedMapPassDefined = params.IsDefined(SHADER_MACRO_SR_DEFINE_CASCADED_SHADOW_MAP_PASS);
+        const bool isDepthOnlyPass = params.IsDefined(SHADER_MACRO_SR_DEFINE_CASCADED_SHADOW_MAP_PASS)
+            || params.IsDefined(SHADER_MACRO_SR_DEFINE_DEPTH_PREPASS);
 
         auto&& pFragmentEntryPoint = pUseStack->FindFunction(SR_SRSL_ENTRY_POINTS.at(ShaderStage::Fragment));
         if (!pFragmentEntryPoint) {
@@ -282,7 +283,7 @@ namespace SR_SRSL_NS {
                 pFragmentEntryPoint->forceUsedFunctions.insert("fragment_color_buffer_discard");
             }
         }
-        else if (isCascadedMapPassDefined) {
+        else if (isDepthOnlyPass) {
             if (pUseStack->FindFunction("fragment_depth_buffer_discard")) {
                 pFragmentEntryPoint->forceUsedFunctions.insert("fragment_depth_buffer_discard");
             }

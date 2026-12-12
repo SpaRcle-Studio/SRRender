@@ -18,7 +18,7 @@ namespace SR_GRAPH_NS {
         ActiveGraphicsSettings() = default;
 
         bool operator==(const ActiveGraphicsSettings& lrs) const {
-            return vsync == lrs.vsync && MSAA == lrs.MSAA && FXAA == lrs.FXAA && swapchainImages == lrs.swapchainImages
+            return vsync == lrs.vsync && MSAA == lrs.MSAA && FXAA == lrs.FXAA && depthPrepass == lrs.depthPrepass && swapchainImages == lrs.swapchainImages
                    && framerateLimit.has_value() == lrs.framerateLimit.has_value()
                    && (!framerateLimit.has_value() || framerateLimit.value() == lrs.framerateLimit.value())
                    && instancing == lrs.instancing
@@ -84,6 +84,8 @@ namespace SR_GRAPH_NS {
         uint8_t MSAA = 1;
         /// @property @tooltip(Сглаживание постобработкой по готовому кадру; дешевле MSAA, слегка размывает текстуры. Без post process не действует, и при MSAA 1 используется MSAA 4x)
         bool FXAA = true;
+        /// @property @tooltip(Предварительный проход глубины для листвы с альфа-тестом: каждый её пиксель освещается один раз. Только с post process)
+        bool depthPrepass = true;
         /// @property
         uint16_t swapchainImages = 3;
         /// @property

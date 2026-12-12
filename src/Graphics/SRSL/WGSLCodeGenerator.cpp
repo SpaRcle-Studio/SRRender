@@ -123,7 +123,7 @@ namespace SR_SRSL_NS {
         // the @builtin(position) field named "position".
         {
             code += "struct VertexOutput {\n";
-            code += "\t@builtin(position) position : vec4<f32>,\n";
+            code += pShader->GetCreateInfo().depthPrepass ? "\t@invariant @builtin(position) position : vec4<f32>,\n" : "\t@builtin(position) position : vec4<f32>,\n";
             uint32_t locationIdx = 0;
             vertexLayoutDescriptions.ForEachAttribute([&](const SR_UTILS_NS::VertexAttributeDescription& vertexAttribute, uint32_t) {
                 SR_UTILS_NS::StringView attributeName = SR_UTILS_NS::VertexAttributeToName(vertexAttribute.attribute);

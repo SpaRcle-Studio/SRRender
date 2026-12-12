@@ -186,6 +186,13 @@ namespace SR_GRAPH_NS {
     SR_INLINE SR_UTILS_NS::StringAtom SHADER_MACRO_SR_DEFINE_USE_CASCADED_SHADOW_MAP = "SR_DEFINE_USE_CASCADED_SHADOW_MAP";
     /// Проход теней локальных источников: вместе с SR_DEFINE_CASCADED_SHADOW_MAP_PASS, матрицы - LOCAL_SHADOW_MATRICES
     SR_INLINE SR_UTILS_NS::StringAtom SHADER_MACRO_SR_DEFINE_LOCAL_SHADOW_MAP_PASS = "SR_DEFINE_LOCAL_SHADOW_MAP_PASS";
+    /// Предварительный проход глубины: как в проходе теней, тело fragment() выбрасывается и вызывается только
+    /// fragment_depth_buffer_discard(), цвет не пишется
+    SR_INLINE SR_UTILS_NS::StringAtom SHADER_MACRO_SR_DEFINE_DEPTH_PREPASS = "SR_DEFINE_DEPTH_PREPASS";
+    /// Основной проход после предварительного: участвующие шейдеры сравнивают глубину на равенство и не делают discard
+    SR_INLINE SR_UTILS_NS::StringAtom SHADER_MACRO_SR_DEFINE_DEPTH_PREPASSED = "SR_DEFINE_DEPTH_PREPASSED";
+    /// Объявляется в самом шейдере: он участвует в предварительном проходе глубины
+    SR_INLINE SR_UTILS_NS::StringAtom SHADER_MACRO_SR_DEPTH_PREPASS = "SR_DEPTH_PREPASS";
     /// Проход, читающий тени локальных источников (сэмплер localShadowMap)
     SR_INLINE SR_UTILS_NS::StringAtom SHADER_MACRO_SR_LOCAL_SHADOWS = "SR_LOCAL_SHADOWS";
     SR_INLINE SR_UTILS_NS::StringAtom SHADER_MACRO_SR_DEFINE_HAS_NORMAL = "HAS_NORMAL";
@@ -328,6 +335,9 @@ namespace SR_GRAPH_NS {
         bool depthWrite   = false;
         bool depthTest    = false;
         bool alphaCoverage = false;
+        bool colorWrite   = true;
+        /// Шейдер объявил SR_DEPTH_PREPASS
+        bool depthPrepass = false;
 
     };
 

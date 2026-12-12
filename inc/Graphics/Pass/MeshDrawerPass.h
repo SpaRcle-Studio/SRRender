@@ -82,6 +82,8 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD bool HasPreRender() const noexcept override { return false; }
         SR_NODISCARD bool HasPostRender() const noexcept override { return false; }
         SR_NODISCARD bool IsFrustumCullingEnabled() const noexcept { return m_frustumCulling; }
+        /// Проход рисует только шейдеры с SR_DEPTH_PREPASS
+        SR_NODISCARD bool IsDepthPrepass() const noexcept { return m_isDepthPrepass; }
         SR_NODISCARD virtual bool IsNeedUpdate() const noexcept { return false; }
 
         void SetRenderTechnique(SR_GRAPH_NS::IRenderTechnique* pRenderTechnique) override;
@@ -125,8 +127,8 @@ namespace SR_GRAPH_NS {
 
     private:
         std::vector<RenderQueuePtr> m_renderQueues;
-        SR_HTYPES_NS::Time& m_time;
         std::vector<BasePass*> m_useSharedFromPass;
+        bool m_isDepthPrepass = false;
 
         /// @property
         bool m_frustumCulling = true;

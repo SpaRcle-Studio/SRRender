@@ -38,6 +38,8 @@ namespace SR_GRAPH_NS {
         , depthWrite(ref.depthWrite)
         , depthTest(ref.depthTest)
         , alphaCoverage(ref.alphaCoverage)
+        , colorWrite(ref.colorWrite)
+        , depthPrepass(ref.depthPrepass)
     { }
 
     SRShaderCreateInfo& SRShaderCreateInfo::operator=(SRShaderCreateInfo&& ref) noexcept {
@@ -55,6 +57,8 @@ namespace SR_GRAPH_NS {
             depthWrite = ref.depthWrite;
             depthTest = ref.depthTest;
             alphaCoverage = ref.alphaCoverage;
+            colorWrite = ref.colorWrite;
+            depthPrepass = ref.depthPrepass;
         }
         return *this;
     }

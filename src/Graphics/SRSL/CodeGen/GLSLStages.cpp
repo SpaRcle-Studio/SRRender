@@ -125,6 +125,11 @@ namespace SR_SRSL_NS {
 
         SR_UTILS_NS::String globalsCode;
 
+        /// Основной проход сравнивает глубину с предварительным на равенство: позиция обязана совпасть бит в бит
+        if (m_shader->GetCreateInfo().depthPrepass) {
+            globalsCode += "invariant gl_Position;\n\n";
+        }
+
         if (isOutPositionUsed) {
             globalsCode += "vec4 OUT_POSITION;\n\n";
         }
@@ -195,7 +200,8 @@ namespace SR_SRSL_NS {
         }
 
         const bool isColorPassDefined = m_shader->IsMacroDefined(SHADER_MACRO_SR_DEFINE_COLOR_PASS);
-        const bool isCascadedMapPassDefined = m_shader->IsMacroDefined(SHADER_MACRO_SR_DEFINE_CASCADED_SHADOW_MAP_PASS);
+        const bool isDepthOnlyPass = m_shader->IsMacroDefined(SHADER_MACRO_SR_DEFINE_CASCADED_SHADOW_MAP_PASS)
+            || m_shader->IsMacroDefined(SHADER_MACRO_SR_DEFINE_DEPTH_PREPASS);
         const bool isColorUsed = isColorPassDefined || pUseStackFunction->IsVariableUsed("COLOR");
         const bool isFragCoordUsed = pUseStackFunction->IsVariableUsed("FRAG_COORD");
 
@@ -254,7 +260,7 @@ namespace SR_SRSL_NS {
             preCode += GenerateTab(1);
             SR_UTILS_NS::FormatTo(preCode, "COLOR = vec4({}, 1.0);\n", SHADER_PC_COLOR_BUFFER_VALUE);
         }
-        else if (isCascadedMapPassDefined) {
+        else if (isDepthOnlyPass) {
             const bool discardExists = m_shader->GetAnalyzedTree()->pLexicalTree->FindFunction("fragment_depth_buffer_discard") != nullptr;
             if (discardExists) {
                 CodeGenDetail::Append(postCode, GenerateTab(1), "fragment_depth_buffer_discard();\n");

@@ -386,6 +386,13 @@ namespace SR_GRAPH_NS {
                     shaderGpuZone = false;
                 }
 
+                /// Тип известен после загрузки шейдера; до неё вариант не готов, и UseShader его всё равно не нарисует
+                const bool isLoaded = info.pShader->GetType() != SR_SRSL_NS::ShaderType::Unknown;
+                if (m_meshDrawerPass->IsDepthPrepass() && isLoaded && !info.pShader->IsDepthPrepass()) {
+                    pElement = FindNextShader(queue, pElement);
+                    continue;
+                }
+
                 pCurrentShader = info.pShader;
                 shaderOk = UseShader(pCurrentShader);
                 currentVBO = SR_ID_INVALID;

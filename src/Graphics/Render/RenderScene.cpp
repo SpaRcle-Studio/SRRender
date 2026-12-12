@@ -180,6 +180,8 @@ namespace SR_GRAPH_NS {
     void RenderScene::Update() {
         SR_TRACY_ZONE_N("Update render");
 
+        m_frameClock = SR_HTYPES_NS::Time::Instance().Clock();
+
         const bool isPaused = m_scene && m_scene->IsPausedMode();
         m_particleUpdater.Update(isPaused ? 0.f : SR_HTYPES_NS::Time::Instance().DeltaTime() * (m_scene ? SR_MAX(m_scene->GetSpeed(), 0.f) : 1.f));
 

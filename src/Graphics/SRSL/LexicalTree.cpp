@@ -327,9 +327,10 @@ namespace SR_SRSL_NS {
         SR_TRACY_ZONE;
 
         const bool isColorPassDefined = params.IsDefined(SHADER_MACRO_SR_DEFINE_COLOR_PASS);
-        const bool isCascadedMapPassDefined = params.IsDefined(SHADER_MACRO_SR_DEFINE_CASCADED_SHADOW_MAP_PASS);
+        const bool isDepthOnlyPass = params.IsDefined(SHADER_MACRO_SR_DEFINE_CASCADED_SHADOW_MAP_PASS)
+            || params.IsDefined(SHADER_MACRO_SR_DEFINE_DEPTH_PREPASS);
 
-        const bool isNeedRemoveFragmentEntryPoint = isColorPassDefined || isCascadedMapPassDefined;
+        const bool isNeedRemoveFragmentEntryPoint = isColorPassDefined || isDepthOnlyPass;
 
         for (auto&& pUnit : pLexicalTree->lexicalTree) {
             if (pUnit->GetLexicalUnitType() != LexicalUnitType::Function) {

@@ -83,6 +83,9 @@ namespace SR_GTYPES_NS {
         SR_NODISCARD const SR_HTYPES_NS::Ref<SR_GRAPH_NS::BaseMaterial>& GetMaterial() const noexcept { return m_material; }
         SR_NODISCARD SR_HTYPES_NS::Ref<SR_GRAPH_NS::BaseMaterial>& GetMaterial() noexcept { return m_material; }
         SR_NODISCARD virtual FrustumCullingType GetFrustumCullingType() const noexcept { return FrustumCullingType::None; }
+        /// Порядок внутри слоя, меньший рисуется раньше; при равном порядок шейдеров произвольный и меняется между запусками.
+        /// Постоянен, пока объект зарегистрирован. У объектов с TransformRect действует его приоритет
+        SR_NODISCARD virtual int64_t GetRenderPriority() const noexcept { return 0; }
         SR_NODISCARD virtual int32_t GetVirtualUBO() const { return SR_ID_INVALID; }
         SR_NODISCARD virtual bool IsSupportShadows() const { return false; }
         SR_NODISCARD bool IsCastShadows() const noexcept { return m_castShadows && IsSupportShadows(); }

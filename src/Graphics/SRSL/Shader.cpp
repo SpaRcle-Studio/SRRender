@@ -450,6 +450,19 @@ namespace SR_SRSL_NS {
             return false;
         }
 
+        m_createInfo.depthPrepass = IsMacroDefined(SHADER_MACRO_SR_DEPTH_PREPASS);
+
+        if (IsMacroDefined(SHADER_MACRO_SR_DEFINE_DEPTH_PREPASS)) {
+            m_createInfo.colorWrite = false;
+            m_createInfo.blendEnabled = false;
+            m_createInfo.depthWrite = true;
+        }
+        else if (m_createInfo.depthPrepass && IsMacroDefined(SHADER_MACRO_SR_DEFINE_DEPTH_PREPASSED)) {
+            /// Покрытие уже записано предварительным проходом: рисуется только ближайшая поверхность, без discard
+            m_createInfo.depthCompare = DepthCompare::Equal;
+            m_createInfo.depthWrite = false;
+        }
+
         return true;
     }
 

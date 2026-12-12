@@ -270,14 +270,10 @@ namespace SR_GRAPH_NS {
     bool Pipeline::BindDescriptorSet(uint32_t descriptorSet) {
         ++m_state.operations;
 
-        if (m_bindedDescriptors.Get(descriptorSet, false)) {
-            //PipelineError("Pipeline::BindDescriptorSet() : descriptor set already binded!");
-            //return false;
-            return true;
-        }
-
         m_bindedDescriptors.Set(descriptorSet, true);
 
+        /// Номер, освобождённый внутри кадра, достаётся новому сету, поэтому текущим он становится и при повторной привязке:
+        /// иначе дескрипторы запишутся в предыдущий сет, а этот уйдёт на GPU незаполненным
         m_state.descriptorSetId = static_cast<int32_t>(descriptorSet);
 
         return true;

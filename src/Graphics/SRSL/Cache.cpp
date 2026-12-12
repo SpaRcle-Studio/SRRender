@@ -249,6 +249,8 @@ namespace SR_SRSL_NS {
             SR_UTILS_NS::MarshalUtils::SaveValue<bool>(marshal, createInfo.depthWrite);
             SR_UTILS_NS::MarshalUtils::SaveValue<bool>(marshal, createInfo.depthTest);
             SR_UTILS_NS::MarshalUtils::SaveValue<bool>(marshal, createInfo.alphaCoverage);
+            SR_UTILS_NS::MarshalUtils::SaveValue<bool>(marshal, createInfo.colorWrite);
+            SR_UTILS_NS::MarshalUtils::SaveValue<bool>(marshal, createInfo.depthPrepass);
 
             SR_UTILS_NS::MarshalUtils::SaveVector(marshal, createInfo.uniforms);
 
@@ -282,6 +284,8 @@ namespace SR_SRSL_NS {
             createInfo.depthWrite = SR_UTILS_NS::MarshalUtils::LoadValue<bool>(marshal);
             createInfo.depthTest = SR_UTILS_NS::MarshalUtils::LoadValue<bool>(marshal);
             createInfo.alphaCoverage = SR_UTILS_NS::MarshalUtils::LoadValue<bool>(marshal);
+            createInfo.colorWrite = SR_UTILS_NS::MarshalUtils::LoadValue<bool>(marshal);
+            createInfo.depthPrepass = SR_UTILS_NS::MarshalUtils::LoadValue<bool>(marshal);
 
             createInfo.uniforms = SR_UTILS_NS::MarshalUtils::LoadVector<UBOInfo>(marshal);
 
@@ -519,6 +523,6 @@ namespace SR_GRAPH_NS {
 
     uint64_t ShaderCache::GetVersion() {
         /// Обязательно менять при изменении формата кеша (например, при добавлении полей в Uniform)
-        return 0xBAD90002;
+        return 0xBAD90003;
     }
 }
