@@ -55,6 +55,11 @@ namespace SR_ANIMATIONS_NS {
     void Animator::UpdateInternal(float_t dt) {
         SR_TRACY_ZONE;
 
+        /// объект уничтожен, но сцена ещё не удалила его: дочерние объекты уже уничтожены, и пути кривых свойств не находятся
+        if (auto&& pSceneObject = GetSceneObject(); !pSceneObject || pSceneObject->IsDestroyed()) {
+            return;
+        }
+
         /// скелет задан, но ещё не найден; без скелета анимируются только свойства
         if (!m_skeleton && m_skeleton.GetEntityId() != SR_ID_INVALID) {
             return;
@@ -189,6 +194,20 @@ namespace SR_ANIMATIONS_NS {
         /// обработчик может вызвать Play и добавить события: рассылается копия
         m_dispatchedClipEvents = m_instance->GetEvents();
         m_instance->ClearEvents();
+
+        if (m_queueEvents) {
+            constexpr SR_UTILS_NS::SizeType maxQueuedEvents = 256;
+            for (auto&& event : m_dispatchedClipEvents) {
+                if (m_queuedEvents.size() >= maxQueuedEvents) {
+                    if (!m_isQueueOverflowReported) {
+                        m_isQueueOverflowReported = true;
+                        SR_ERROR("Animator::DispatchClipEvents() : the event queue is full, new events are dropped! Read them and call ClearQueuedEvents.");
+                    }
+                    break;
+                }
+                m_queuedEvents.emplace_back(event);
+            }
+        }
 
         auto&& pParent = GetParent();
 
@@ -550,6 +569,32 @@ namespace SR_ANIMATIONS_NS {
     SR_UTILS_NS::StringAtom Animator::GetCurrentStateTag() const {
         auto&& pState = m_instance ? m_instance->GetCurrentState() : nullptr;
         return pState ? pState->GetTag() : SR_UTILS_NS::StringAtom();
+    }
+
+    bool Animator::SetClipNormalizedTime(const float_t normalizedTime) {
+        SyncSources();
+        if (!m_instance) {
+            return false;
+        }
+
+        if (!m_instance->SetClipNormalizedTime(normalizedTime)) {
+            SR_WARN("Animator::SetClipNormalizedTime() : the animator has neither a clip nor a Clip Player node!");
+            return false;
+        }
+
+        return true;
+    }
+
+    float_t Animator::GetClipNormalizedTime() const {
+        return m_instance ? m_instance->GetClipNormalizedTime() : 0.f;
+    }
+
+    SR_UTILS_NS::StringAtom Animator::GetQueuedEventName(const uint32_t index) const {
+        return index < m_queuedEvents.size() ? m_queuedEvents[index].name : SR_UTILS_NS::StringAtom();
+    }
+
+    SR_UTILS_NS::StringAtom Animator::GetQueuedEventPayload(const uint32_t index) const {
+        return index < m_queuedEvents.size() ? m_queuedEvents[index].payload : SR_UTILS_NS::StringAtom();
     }
 
     float_t Animator::GetCurrentStateNormalizedTime() const {

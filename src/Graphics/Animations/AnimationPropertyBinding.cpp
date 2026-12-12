@@ -325,7 +325,7 @@ namespace SR_ANIMATIONS_NS {
 
         if (!entry.isReported) {
             entry.isReported = true;
-            SR_WARN("AnimationPropertyBindings::WriteEntry() : animated property \"{}\" (object path | component | property) is not found or is not a number!", entry.name);
+            SR_ERROR("AnimationPropertyBindings::WriteEntry() : animated property \"{}\" (object path | component | property) is not found or is not a number!", entry.name);
         }
     }
 

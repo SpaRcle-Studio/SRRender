@@ -49,6 +49,7 @@ namespace SR_ANIMATIONS_NS {
         m_root.Clear();
         m_machineNodes.clear();
         m_slotNodes.clear();
+        m_clipPlayerNodes.clear();
         m_syncGroups.clear();
         m_animatedBones.clear();
         m_pProgram = nullptr;
@@ -75,6 +76,9 @@ namespace SR_ANIMATIONS_NS {
             }
             else if (dynamic_cast<const AnimationSlotNode*>(programNodes[i].pNode)) {
                 m_slotNodes.emplace_back(i);
+            }
+            else if (dynamic_cast<const AnimationClipPlayerNode*>(programNodes[i].pNode)) {
+                m_clipPlayerNodes.emplace_back(i);
             }
         }
     }
@@ -383,6 +387,41 @@ namespace SR_ANIMATIONS_NS {
         }
 
         return false;
+    }
+
+    bool AnimationGraphInstance::SetClipNormalizedTime(const float_t normalizedTime) {
+        if (!IsActual()) {
+            Rebuild();
+        }
+
+        bool isSet = false;
+
+        for (const uint32_t nodeIndex : m_clipPlayerNodes) {
+            if (auto&& pRuntime = static_cast<AnimationClipPlayerRuntime*>(m_root.GetNodeRuntime(nodeIndex))) {
+                pRuntime->playback.SetNormalizedTime(normalizedTime);
+                isSet = true;
+            }
+        }
+
+        return isSet;
+    }
+
+    float_t AnimationGraphInstance::GetClipNormalizedTime() const {
+        if (!IsActual() || m_clipPlayerNodes.empty()) {
+            return 0.f;
+        }
+
+        auto&& pRuntime = static_cast<const AnimationClipPlayerRuntime*>(m_root.GetNodeRuntime(m_clipPlayerNodes.front()));
+        if (!pRuntime) {
+            return 0.f;
+        }
+
+        auto&& playback = pRuntime->playback;
+        if (playback.pendingNormalizedTime >= 0.f) {
+            return SR_CLAMP(playback.pendingNormalizedTime, 0.f, 1.f);
+        }
+
+        return playback.compiled && playback.duration > 0.f ? playback.time / playback.duration : 0.f;
     }
 
     AnimationNodeRuntime* AnimationGraphInstance::FindNodeRuntime(const uint32_t graphNodeId) const {

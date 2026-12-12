@@ -54,6 +54,10 @@ namespace SR_ANIMATIONS_NS {
         bool PlayOneShot(SR_UTILS_NS::StringAtom slotName, const SR_UTILS_NS::Path& clipPath);
         void StopSlot(SR_UTILS_NS::StringAtom slotName);
         SR_NODISCARD bool IsSlotPlaying(SR_UTILS_NS::StringAtom slotName) const;
+        /// Нормализованное время всех узлов Clip Player корневого графа позы; false - таких узлов нет
+        bool SetClipNormalizedTime(float_t normalizedTime);
+        /// Время первого узла Clip Player корневого графа позы (0..1); 0 - узла нет
+        SR_NODISCARD float_t GetClipNormalizedTime() const;
 
         /// События входа и выхода стейтов последнего обновления и вызовов Play/CrossFade после него
         SR_NODISCARD const SR_UTILS_NS::Vector<AnimationStateEvent>& GetStateEvents() const noexcept { return m_stateEvents; }
@@ -120,6 +124,7 @@ namespace SR_ANIMATIONS_NS {
         /// индексы узлов корневой программы со стейт-машинами в порядке программы
         SR_UTILS_NS::Vector<uint32_t> m_machineNodes;
         SR_UTILS_NS::Vector<uint32_t> m_slotNodes;
+        SR_UTILS_NS::Vector<uint32_t> m_clipPlayerNodes;
         SR_HTYPES_NS::FlatHashMap<SR_UTILS_NS::StringAtom, SyncGroup> m_syncGroups;
 
         SR_UTILS_NS::Vector<AnimationEvent> m_events;

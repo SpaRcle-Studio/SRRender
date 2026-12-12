@@ -71,6 +71,24 @@ namespace SR_ANIMATIONS_NS {
         void StopSlot(SR_UTILS_NS::StringAtom slotName);
         /// @method @evaluate
         SR_NODISCARD bool IsSlotPlaying(SR_UTILS_NS::StringAtom slotName) const;
+
+        /// Время клипа (0..1) в режиме клипа и у узлов Clip Player корневого графа: клип продолжит с него без событий пропущенного отрезка
+        /// @method
+        bool SetClipNormalizedTime(float_t normalizedTime);
+        /// Время клипа в режиме клипа или первого узла Clip Player корневого графа (0..1)
+        /// @method @evaluate
+        SR_NODISCARD float_t GetClipNormalizedTime() const;
+
+        void SetQueueEvents(bool isQueueEvents) noexcept { m_queueEvents = isQueueEvents; }
+        /// События клипов, накопленные при Queue Events с последнего ClearQueuedEvents
+        /// @method @evaluate
+        SR_NODISCARD uint32_t GetQueuedEventsCount() const noexcept { return static_cast<uint32_t>(m_queuedEvents.size()); }
+        /// @method @evaluate
+        SR_NODISCARD SR_UTILS_NS::StringAtom GetQueuedEventName(uint32_t index) const;
+        /// @method @evaluate
+        SR_NODISCARD SR_UTILS_NS::StringAtom GetQueuedEventPayload(uint32_t index) const;
+        /// @method
+        void ClearQueuedEvents() { m_queuedEvents.clear(); }
         /// @method
         void SetSpeed(float_t speed) { m_speed = speed; }
         /// @method
@@ -168,6 +186,8 @@ namespace SR_ANIMATIONS_NS {
         float_t m_tolerance = 1.0f;
         /// @property @group(Advanced)
         bool m_sync = false;
+        /// @property @tooltip(События клипов копятся в очереди для скрипта вне объекта Animator: GetQueuedEventsCount, GetQueuedEventName/Payload, ClearQueuedEvents)
+        bool m_queueEvents = false;
         /// @property @group(Advanced)
         SR_UTILS_NS::Vector<SR_UTILS_NS::EntityRef<IKSystem>> m_IKSystems;
         /// @property @group(Advanced) @tooltip(Вызываются после анимации и IK. Например Bone Dynamics)
@@ -196,6 +216,8 @@ namespace SR_ANIMATIONS_NS {
         bool m_hasAnimationEvent = false;
         SR_UTILS_NS::Vector<AnimationStateEvent> m_dispatchedEvents;
         SR_UTILS_NS::Vector<AnimationEvent> m_dispatchedClipEvents;
+        SR_UTILS_NS::Vector<AnimationEvent> m_queuedEvents;
+        bool m_isQueueOverflowReported = false;
 
         SR_MATH_NS::FVector3 m_rootMotionTranslation = SR_MATH_NS::FVector3::Zero();
         SR_MATH_NS::Quaternion m_rootMotionRotation = SR_MATH_NS::Quaternion::Identity();
