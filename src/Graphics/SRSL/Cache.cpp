@@ -153,6 +153,7 @@ namespace SR_SRSL_NS {
 
                 SR_UTILS_NS::MarshalUtils::SaveValue(marshal, sampler.binding);
                 SR_UTILS_NS::MarshalUtils::SaveValue<bool>(marshal, sampler.isArray);
+                SR_UTILS_NS::MarshalUtils::SaveValue<bool>(marshal, sampler.isTextureArray);
                 SR_UTILS_NS::MarshalUtils::SaveValue<bool>(marshal, sampler.isAttachment);
 
                 SR_UTILS_NS::MarshalUtils::SaveString(marshal, sampler.defaultValue);
@@ -169,6 +170,7 @@ namespace SR_SRSL_NS {
                 sampler.name = SR_UTILS_NS::MarshalUtils::LoadStrAtom(marshal);
                 sampler.binding = SR_UTILS_NS::MarshalUtils::LoadValue<uint32_t>(marshal);
                 sampler.isArray = SR_UTILS_NS::MarshalUtils::LoadValue<bool>(marshal);
+                sampler.isTextureArray = SR_UTILS_NS::MarshalUtils::LoadValue<bool>(marshal);
                 sampler.isAttachment = SR_UTILS_NS::MarshalUtils::LoadValue<bool>(marshal);
                 sampler.defaultValue = SR_UTILS_NS::MarshalUtils::LoadString(marshal);
                 if (!samplers.insert(sampler)) {
@@ -517,6 +519,6 @@ namespace SR_GRAPH_NS {
 
     uint64_t ShaderCache::GetVersion() {
         /// Обязательно менять при изменении формата кеша (например, при добавлении полей в Uniform)
-        return 0xBAD90001;
+        return 0xBAD90002;
     }
 }

@@ -390,6 +390,42 @@ namespace SR_GTYPES_NS {
         return pTexture;
     }
 
+    void Texture::TintArrayLayer(uint8_t* pPixels, uint64_t size, const TextureLoadInfo& info, const SR_MATH_NS::FVector3& color) {
+        if (SR_EQUALS(color.x, 1.f) && SR_EQUALS(color.y, 1.f) && SR_EQUALS(color.z, 1.f)) {
+            return;
+        }
+
+        const bool isSrgb = info.format == ImageFormat::RGBA8_SRGB;
+        if (info.channels < 3 || (info.format != ImageFormat::RGBA8_UNORM && !isSrgb)) {
+            SR_WARN("Texture::TintArrayLayer() : layer color is supported only for RGBA8 layers, the color is ignored");
+            return;
+        }
+
+        std::array<std::array<uint8_t, 256>, 3> table = { };
+        for (uint32_t channel = 0; channel < 3; ++channel) {
+            for (uint32_t value = 0; value < 256; ++value) {
+                float_t linear = static_cast<float_t>(value) / 255.f;
+                if (isSrgb) {
+                    linear = linear <= 0.04045f ? linear / 12.92f : std::pow((linear + 0.055f) / 1.055f, 2.4f);
+                }
+
+                linear = std::clamp(linear * color[static_cast<int32_t>(channel)], 0.f, 1.f);
+
+                if (isSrgb) {
+                    linear = linear <= 0.0031308f ? linear * 12.92f : 1.055f * std::pow(linear, 1.f / 2.4f) - 0.055f;
+                }
+                table[channel][value] = static_cast<uint8_t>(std::clamp(linear * 255.f + 0.5f, 0.f, 255.f));
+            }
+        }
+
+        const uint64_t channels = info.channels;
+        for (uint64_t i = 0; i + 2 < size; i += channels) {
+            pPixels[i] = table[0][pPixels[i]];
+            pPixels[i + 1] = table[1][pPixels[i + 1]];
+            pPixels[i + 2] = table[2][pPixels[i + 2]];
+        }
+    }
+
     SR_HTYPES_NS::Ref<TextureData> Texture::LoadArrayLayers(const SR_UTILS_NS::Path& path, const TextureLoadInfo& info, uint32_t& layers) {
         SR_TRACY_ZONE;
         SR_TRACY_ZONE_TEXT(path);
@@ -412,17 +448,17 @@ namespace SR_GTYPES_NS {
         SR_UTILS_NS::Vector<TextureData::Ptr> layersData;
         layersData.reserve(description.layers.size());
 
-        for (auto&& layerPath : description.layers) {
-            auto&& pLayer = TextureLoader::Load(layerPath, info);
+        for (auto&& layer : description.layers) {
+            auto&& pLayer = TextureLoader::Load(layer.path, info);
             if (!pLayer) {
-                SR_ERROR("Texture::LoadArrayLayers() : failed to load layer \"{}\" of \"{}\"!", layerPath, path);
+                SR_ERROR("Texture::LoadArrayLayers() : failed to load layer \"{}\" of \"{}\"!", layer.path, path);
                 return nullptr;
             }
 
             if (!layersData.empty() && (pLayer->GetWidth() != layersData[0]->GetWidth() || pLayer->GetHeight() != layersData[0]->GetHeight()
                 || pLayer->GetNumberOfBytes() != layersData[0]->GetNumberOfBytes())) {
                 SR_ERROR("Texture::LoadArrayLayers() : layer \"{}\" is {}x{}, but the first layer of \"{}\" is {}x{}! All layers must be the same size.",
-                    layerPath, pLayer->GetWidth(), pLayer->GetHeight(), path, layersData[0]->GetWidth(), layersData[0]->GetHeight());
+                    layer.path, pLayer->GetWidth(), pLayer->GetHeight(), path, layersData[0]->GetWidth(), layersData[0]->GetHeight());
                 return nullptr;
             }
 
@@ -433,6 +469,7 @@ namespace SR_GTYPES_NS {
         auto&& pData = new uint8_t[layerSize * layersData.size()];
         for (uint64_t i = 0; i < layersData.size(); ++i) {
             std::memcpy(pData + layerSize * i, layersData[i]->GetData(), layerSize);
+            TintArrayLayer(pData + layerSize * i, layerSize, info, description.layers[i].color);
         }
 
         layers = static_cast<uint32_t>(layersData.size());

@@ -22,13 +22,22 @@ namespace SR_GRAPH_NS {
 namespace SR_GTYPES_NS {
     class TextureImpl;
 
+    struct SR_GRAPHICS_DLL_API TextureArrayLayer : public SR_UTILS_NS::Serializable {
+        SR_STRUCT()
+    public:
+        /// @property
+        SR_UTILS_NS::Path path;
+        /// @property @tooltip(Множитель цвета в линейном пространстве, применяется при загрузке; результат выше 1 обрезается)
+        SR_MATH_NS::FVector3 color = SR_MATH_NS::FVector3(1.f);
+    };
+
     /// Содержимое файла .srtexarray - массива текстур (sampler2DArray). Слои одного размера, без готовых мипов и сжатия;
     /// формат, фильтр и мипы берутся из .meta самого файла массива, а не слоёв
     struct SR_GRAPHICS_DLL_API TextureArrayDescription : public SR_UTILS_NS::Serializable {
         SR_STRUCT()
     public:
         /// @property
-        SR_UTILS_NS::Vector<SR_UTILS_NS::Path> layers;
+        SR_UTILS_NS::Vector<TextureArrayLayer> layers;
     };
 
     /// @extension(png, jpg, jpeg, tga, bmp, hdr, srtexarray)
@@ -85,6 +94,10 @@ namespace SR_GTYPES_NS {
     public:
         /// Слои .srtexarray друг под другом в одних данных (высота - слой × число слоёв). nullptr - ошибка
         SR_NODISCARD static SR_HTYPES_NS::Ref<TextureData> LoadArrayLayers(const SR_UTILS_NS::Path& path, const TextureLoadInfo& info, uint32_t& layers);
+
+    private:
+        /// TextureArrayLayer::color: множитель RGB в линейном пространстве (RGBA8_SRGB декодируется и кодируется обратно)
+        static void TintArrayLayer(uint8_t* pPixels, uint64_t size, const TextureLoadInfo& info, const SR_MATH_NS::FVector3& color);
 
     private:
         SR_HTYPES_NS::Ref<TextureData> m_textureData;
