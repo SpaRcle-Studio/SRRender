@@ -496,7 +496,6 @@ namespace SR_GTYPES_NS {
     }
 
     void TextMesh::OnMatrixDirty() {
-        m_isCalculated = false;
         if (auto&& pScene = TryGetRenderScene()) {
             pScene->SetDirty();
         }

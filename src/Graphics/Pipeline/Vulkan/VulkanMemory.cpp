@@ -262,12 +262,29 @@ namespace SR_GRAPH_NS::VulkanTools {
         return m_vboPool.Add(pVBO);
     }
 
-    void MemoryManager::RetireBuffer(EvoVulkan::Types::VmaBuffer* pBuffer) {
+    void MemoryManager::RetireBuffer(EvoVulkan::Types::VmaBuffer* pBuffer, bool isReusable) {
         if (!pBuffer) {
             return;
         }
 
-        m_retiredBuffers.emplace_back(RetiredBuffer { .pBuffer = pBuffer, .freeFrame = GetRetireFrame() });
+        m_retiredBuffers.emplace_back(RetiredBuffer { .pBuffer = pBuffer, .freeFrame = GetRetireFrame(), .isReusable = isReusable });
+    }
+
+    EvoVulkan::Types::VmaBuffer* MemoryManager::TakeReusableBuffer(const EvoVulkan::Types::VmaBuffer* pBuffer) {
+        for (uint64_t i = 0; i < m_reusableBuffers.size(); ++i) {
+            EvoVulkan::Types::VmaBuffer* pCandidate = m_reusableBuffers[i].pBuffer;
+            if (pCandidate->GetSize() != pBuffer->GetSize() || pCandidate->GetUsage() != pBuffer->GetUsage() ||
+                pCandidate->GetMemoryUsage() != pBuffer->GetMemoryUsage()
+            ) {
+                continue;
+            }
+
+            m_reusableBuffers[i] = m_reusableBuffers.back();
+            m_reusableBuffers.pop_back();
+            return pCandidate;
+        }
+
+        return nullptr;
     }
 
     uint64_t MemoryManager::GetRetireFrame() const {
@@ -279,18 +296,36 @@ namespace SR_GRAPH_NS::VulkanTools {
     void MemoryManager::OnFrameEnd() {
         ++m_frame;
 
-        if (m_retiredBuffers.empty() && m_retiredDescriptorSets.empty()) {
+        if (m_retiredBuffers.empty() && m_retiredDescriptorSets.empty() && m_reusableBuffers.empty()) {
             return;
         }
 
         SR_TRACY_ZONE;
+
+        /// Буфер, который за это число кадров не понадобился для замены, удаляется
+        constexpr uint64_t reuseFrames = 120;
+
+        for (uint64_t i = 0; i < m_reusableBuffers.size();) {
+            if (m_reusableBuffers[i].expireFrame > m_frame) {
+                ++i;
+                continue;
+            }
+            delete m_reusableBuffers[i].pBuffer;
+            m_reusableBuffers[i] = m_reusableBuffers.back();
+            m_reusableBuffers.pop_back();
+        }
 
         for (uint64_t i = 0; i < m_retiredBuffers.size();) {
             if (m_retiredBuffers[i].freeFrame > m_frame) {
                 ++i;
                 continue;
             }
-            delete m_retiredBuffers[i].pBuffer;
+            if (m_retiredBuffers[i].isReusable) {
+                m_reusableBuffers.emplace_back(ReusableBuffer { .pBuffer = m_retiredBuffers[i].pBuffer, .expireFrame = m_frame + reuseFrames });
+            }
+            else {
+                delete m_retiredBuffers[i].pBuffer;
+            }
             m_retiredBuffers[i] = m_retiredBuffers.back();
             m_retiredBuffers.pop_back();
         }
@@ -317,13 +352,16 @@ namespace SR_GRAPH_NS::VulkanTools {
 
         /// Писать в старый буфер нельзя - его может читать GPU. Новый буфер той же ёмкости, старый удаляется отложенно.
         /// ID в пуле не меняется, поэтому меш не перерегистрируется
-        auto&& pNewBuffer = EvoVulkan::Types::VmaBuffer::Create(
-            m_kernel->GetAllocator(),
-            pBuffer->GetUsage(),
-            pBuffer->GetMemoryUsage(),
-            pBuffer->GetSize(),
-            nullptr
-        );
+        auto&& pNewBuffer = TakeReusableBuffer(pBuffer);
+        if (!pNewBuffer) {
+            pNewBuffer = EvoVulkan::Types::VmaBuffer::Create(
+                m_kernel->GetAllocator(),
+                pBuffer->GetUsage(),
+                pBuffer->GetMemoryUsage(),
+                pBuffer->GetSize(),
+                nullptr
+            );
+        }
 
         if (!pNewBuffer) {
             return nullptr;
@@ -332,7 +370,7 @@ namespace SR_GRAPH_NS::VulkanTools {
         pNewBuffer->CopyToDevice(pData, size, true);
         pNewBuffer->SetDebugInfo(pBuffer->GetDebugInfo());
 
-        RetireBuffer(pBuffer);
+        RetireBuffer(pBuffer, true);
 
         return pNewBuffer;
     }
@@ -513,6 +551,11 @@ namespace SR_GRAPH_NS::VulkanTools {
             delete retired.pBuffer;
         }
         m_retiredBuffers.clear();
+
+        for (auto&& reusable : m_reusableBuffers) {
+            delete reusable.pBuffer;
+        }
+        m_reusableBuffers.clear();
 
         for (auto&& retired : m_retiredDescriptorSets) {
             if (!m_descriptorManager->FreeDescriptorSet(&retired.descriptorSet)) {

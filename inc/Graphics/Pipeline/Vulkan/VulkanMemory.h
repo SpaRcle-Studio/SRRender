@@ -167,14 +167,21 @@ namespace SR_GRAPH_NS::VulkanTools {
     private:
         /// Буфер может читать кадр в полёте или закешированный командный буфер другого изображения свапчейна.
         /// Вместо ожидания GPU (WaitAllFences) он удаляется через несколько кадров
-        void RetireBuffer(EvoVulkan::Types::VmaBuffer* pBuffer);
+        void RetireBuffer(EvoVulkan::Types::VmaBuffer* pBuffer, bool isReusable = false);
         SR_NODISCARD EvoVulkan::Types::VmaBuffer* ReplaceBuffer(EvoVulkan::Types::VmaBuffer* pBuffer, const void* pData, uint64_t size);
+        SR_NODISCARD EvoVulkan::Types::VmaBuffer* TakeReusableBuffer(const EvoVulkan::Types::VmaBuffer* pBuffer);
 
         SR_NODISCARD uint64_t GetRetireFrame() const;
 
         struct RetiredBuffer {
             EvoVulkan::Types::VmaBuffer* pBuffer = nullptr;
             uint64_t freeFrame = 0;
+            bool isReusable = false;
+        };
+
+        struct ReusableBuffer {
+            EvoVulkan::Types::VmaBuffer* pBuffer = nullptr;
+            uint64_t expireFrame = 0;
         };
 
         struct RetiredDescriptorSet {
@@ -183,6 +190,9 @@ namespace SR_GRAPH_NS::VulkanTools {
         };
 
         SR_UTILS_NS::Vector<RetiredBuffer> m_retiredBuffers;
+        /// Освободившиеся после ReplaceBuffer буферы, которые GPU уже не читает: следующая замена буфера той же ёмкости
+        /// берёт их вместо создания нового
+        SR_UTILS_NS::Vector<ReusableBuffer> m_reusableBuffers;
         /// Как и буферы: сет может быть привязан в кадре в полёте или закешированном командном буфере
         SR_UTILS_NS::Vector<RetiredDescriptorSet> m_retiredDescriptorSets;
         uint64_t m_frame = 0;
