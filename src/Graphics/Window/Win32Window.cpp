@@ -351,7 +351,9 @@ namespace SR_GRAPH_NS {
             m_dwStyle &= ~WS_SYSMENU;
         }
 
-        SetWindowLong(m_hWnd, GWL_STYLE, m_dwStyle);
+        /// Сброс WS_VISIBLE через стиль, даже на мгновение, навсегда отключает окно от захвата экрана (Windows Graphics Capture).
+        const DWORD visibleStyle = static_cast<DWORD>(GetWindowLongPtr(m_hWnd, GWL_STYLE)) & WS_VISIBLE;
+        SetWindowLong(m_hWnd, GWL_STYLE, m_dwStyle | visibleStyle);
         UpdateWindow(m_hWnd);
 
         m_styleState = WinAPI::StyleState::Changed;
