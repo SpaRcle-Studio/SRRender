@@ -21,7 +21,7 @@ namespace SR_GRAPH_GUI_NS {
         if (m_customDraw) {
             m_customDraw(this);
         }
-        else if (SR_IMMEDIATE_GUI_NS::Button(m_text.c_str(), SR_MATH_NS::FVector2(m_width, 22)) && m_onClick) {
+        else if (SR_IMMEDIATE_GUI_NS::Button(m_text.c_str(), SR_MATH_NS::FVector2(m_width * SR_IMMEDIATE_GUI_NS::GetDpiScale(), SR_IMMEDIATE_GUI_NS::GetFrameHeight())) && m_onClick) {
             m_onClick(isActive);
         }
 
@@ -37,9 +37,11 @@ namespace SR_GRAPH_GUI_NS {
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::FrameRounding, 0);
         SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::FrameBorderSize, 1);
 
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+
         for (uint32_t i = 0; i < m_elements.size(); ++i) {
             SR_IMMEDIATE_GUI_NS::PushStyleVar(SR_IMMEDIATE_GUI_NS::StyleVar::ItemSpacing,
-                SR_MATH_NS::FVector2(m_elements[i]->GetItemSpacing().x, m_elements[i]->GetItemSpacing().y)
+                SR_MATH_NS::FVector2(m_elements[i]->GetItemSpacing().x, m_elements[i]->GetItemSpacing().y) * dpiScale
             );
 
             m_elements[i]->Draw();

@@ -344,6 +344,7 @@ namespace SR_GRAPH_NS {
         MeshInfo* pStart = queue.data();
         const MeshInfo* pEnd = pStart + queue.size();
         bool shaderOk = false;
+        bool shaderGpuZone = false;
 
         for (MeshInfo* pElement = pStart; pElement < pEnd; ) {
             const MeshInfo info = *pElement;
@@ -380,6 +381,11 @@ namespace SR_GRAPH_NS {
             }
 
             if (info.pShader != pCurrentShader) SR_UNLIKELY_ATTRIBUTE {
+                if (shaderGpuZone) {
+                    m_pipeline->EndGpuZone();
+                    shaderGpuZone = false;
+                }
+
                 pCurrentShader = info.pShader;
                 shaderOk = UseShader(pCurrentShader);
                 currentVBO = SR_ID_INVALID;
@@ -388,6 +394,8 @@ namespace SR_GRAPH_NS {
                     pElement = FindNextShader(queue, pElement);
                     continue;
                 }
+
+                shaderGpuZone = m_pipeline->BeginGpuZone(pCurrentShader->GetResourceId());
 
                 const auto pIt = m_shaders.LowerBound(pCurrentShader);
                 if (pIt == m_shaders.end() || *pIt != pCurrentShader) {
@@ -433,6 +441,10 @@ namespace SR_GRAPH_NS {
             pElement->state = QUEUE_STATE_OK;
             ++pElement;
             m_rendered = true;
+        }
+
+        if (shaderGpuZone) {
+            m_pipeline->EndGpuZone();
         }
 
         if (pCurrentShader && shaderOk) SR_LIKELY_ATTRIBUTE {

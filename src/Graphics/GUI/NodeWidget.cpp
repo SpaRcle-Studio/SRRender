@@ -49,16 +49,19 @@ namespace SR_GRAPH_GUI_NS {
 
         SR_IMMEDIATE_GUI_NS::Separator();
 
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+        const float_t leftPaneWidth = m_leftPaneWidth * dpiScale;
+
         auto&& availableSize = SR_IMMEDIATE_GUI_NS::GetContentRegionAvail();
 
-        if (SR_IMMEDIATE_GUI_NS::BeginChild("InspectPanel", SR_MATH_NS::FVector2(m_leftPaneWidth, availableSize.y))) {
+        if (SR_IMMEDIATE_GUI_NS::BeginChild("InspectPanel", SR_MATH_NS::FVector2(leftPaneWidth, availableSize.y))) {
             DrawInspectPanel();
         }
         SR_IMMEDIATE_GUI_NS::EndChild();
 
         SR_IMMEDIATE_GUI_NS::SameLine();
 
-        if (SR_IMMEDIATE_GUI_NS::BeginChild("NodeEditor", SR_MATH_NS::FVector2(availableSize.x - m_leftPaneWidth - 10, availableSize.y))) {
+        if (SR_IMMEDIATE_GUI_NS::BeginChild("NodeEditor", SR_MATH_NS::FVector2(availableSize.x - leftPaneWidth - 10 * dpiScale, availableSize.y))) {
             DrawNodeEditor();
         }
         SR_IMMEDIATE_GUI_NS::EndChild();

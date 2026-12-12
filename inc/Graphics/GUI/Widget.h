@@ -115,6 +115,7 @@ namespace SR_GRAPH_GUI_NS {
 
         SR_NODISCARD virtual bool IsHoveredImpl() const;
         SR_NODISCARD virtual bool IsFocusedImpl() const;
+        SR_NODISCARD virtual ChildWindowFlags GetSubWindowFlags() const { return ChildWindowFlags::None; }
 
         void TextCenter(const std::string& text) const;
 

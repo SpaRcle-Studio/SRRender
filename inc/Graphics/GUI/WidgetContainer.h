@@ -52,6 +52,8 @@ namespace SR_GRAPH_GUI_NS {
     public:
         void Draw() final;
 
+        SR_NODISCARD ChildWindowFlags GetSubWindowFlags() const override { return ChildWindowFlags::AutoResizeY; }
+
         WidgetContainerElement& AddElement(WidgetContainerElement::Ptr pElement) { return *m_elements.emplace_back(std::move(pElement)); }
         WidgetContainerElement& AddElement() { return *m_elements.emplace_back(WidgetContainerElement::MakeShared()); }
         WidgetContainerElement& AddElement(std::string text);

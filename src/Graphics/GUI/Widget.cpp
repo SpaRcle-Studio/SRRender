@@ -30,8 +30,8 @@ namespace SR_GRAPH_GUI_NS {
             SR_IMMEDIATE_GUI_NS::PushStyleColor(SR_IMMEDIATE_GUI_NS::StyleColor::WindowBg, color + SR_MATH_NS::FVector4(0.02f, 0.02f, 0.02f, 0.f));
         }
 
-        auto&& size = m_size.Contains(SR_INT32_MAX) ? SR_MATH_NS::FVector2(0, 0) : SR_MATH_NS::FVector2(m_size.x, m_size.y);
-        if (SR_IMMEDIATE_GUI_NS::BeginChild(m_name.c_str(), size, ChildWindowFlags::None, flags)) {
+        auto&& size = m_size.Contains(SR_INT32_MAX) ? SR_MATH_NS::FVector2(0, 0) : SR_MATH_NS::FVector2(m_size.x, m_size.y) * SR_IMMEDIATE_GUI_NS::GetDpiScale();
+        if (SR_IMMEDIATE_GUI_NS::BeginChild(m_name.c_str(), size, GetSubWindowFlags(), flags)) {
             Draw();
 
             for (auto&& pWidget : m_subWidgets) {
@@ -66,12 +66,14 @@ namespace SR_GRAPH_GUI_NS {
             SR_IMMEDIATE_GUI_NS::PushStyleColor(SR_IMMEDIATE_GUI_NS::StyleColor::WindowBg, color + SR_MATH_NS::FVector4(0.02f, 0.02f, 0.02f, 0.f));
         }
 
+        const float_t dpiScale = SR_IMMEDIATE_GUI_NS::GetDpiScale();
+
         if (!m_size.Contains(SR_INT32_MAX)) {
-            SR_IMMEDIATE_GUI_NS::SetNextWindowSize(SR_MATH_NS::FVector2(m_size.x, m_size.y));
+            SR_IMMEDIATE_GUI_NS::SetNextWindowSize(SR_MATH_NS::FVector2(m_size.x, m_size.y) * dpiScale);
             flags |= WindowFlags::NoResize;
         }
         else if (!m_defaultSize.HasZero()) {
-            SR_IMMEDIATE_GUI_NS::SetNextWindowSize(m_defaultSize.CastToFloat(), SR_IMMEDIATE_GUI_NS::Condition::FirstUseEver);
+            SR_IMMEDIATE_GUI_NS::SetNextWindowSize(m_defaultSize.CastToFloat() * dpiScale, SR_IMMEDIATE_GUI_NS::Condition::FirstUseEver);
         }
 
         auto&& pPreviousViewport = SR_IMMEDIATE_GUI_NS::GetWindowViewport();
@@ -81,7 +83,7 @@ namespace SR_GRAPH_GUI_NS {
             auto&& windowSize = SR_IMMEDIATE_GUI_NS::GetWindowSize();
             if (windowSize.x < 40.0f || windowSize.y < 40.0f) {
                 if (!m_defaultSize.HasZero()) {
-                    SR_IMMEDIATE_GUI_NS::SetWindowSize(SR_MATH_NS::FVector2(m_defaultSize.x, m_defaultSize.y));
+                    SR_IMMEDIATE_GUI_NS::SetWindowSize(SR_MATH_NS::FVector2(m_defaultSize.x, m_defaultSize.y) * dpiScale);
                 }
             }
 
