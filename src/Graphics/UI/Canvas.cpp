@@ -275,9 +275,11 @@ namespace SR_GRAPH_UI_NS {
 
         float_t scale = 1.f;
         switch (m_scaleMode) {
-            case CanvasScaleMode::ConstantPixelSize:
-                scale = m_scaleFactor;
+            case CanvasScaleMode::ConstantPixelSize: {
+                constexpr float_t logicalPixelDPI = 96.f;
+                scale = dpi > 0.f ? m_scaleFactor * dpi / logicalPixelDPI : m_scaleFactor;
                 break;
+            }
             case CanvasScaleMode::ScaleWithScreenSize: {
                 if (screenSize.HasZero() || m_referenceResolution.HasZero()) {
                     break;

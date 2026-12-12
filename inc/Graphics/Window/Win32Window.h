@@ -66,6 +66,11 @@ namespace SR_GRAPH_NS {
         LRESULT CALLBACK ReadWmdProcedure(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
         static LRESULT CALLBACK WndProcedure(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam);
 
+        SR_NODISCARD uint32_t GetWindowDPI() const;
+        SR_NODISCARD int32_t ScaleByDPI(int32_t value) const;
+        /// Отступы неклиентской области для текущего стиля: left и top отрицательные.
+        SR_NODISCARD RECT CalculateFrameInsets() const;
+
     private:
         std::atomic<WinAPI::StyleState> m_styleState;
         std::atomic<bool> m_fullscreen = false;

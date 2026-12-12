@@ -830,7 +830,7 @@ namespace SR_GRAPH_NS {
         PipelinePreInitInfo pipelinePreInitInfo;
         pipelinePreInitInfo.appName = m_renderSettings->appName;
         pipelinePreInitInfo.engineName = m_renderSettings->engineName;
-        pipelinePreInitInfo.samplesCount = m_activeGraphicsSettings.MSAA;
+        pipelinePreInitInfo.samplesCount = m_activeGraphicsSettings.GetEffectiveMSAA();
         pipelinePreInitInfo.multisampling = SR_UTILS_NS::Features::Instance().Enabled("Multisampling", true);
         pipelinePreInitInfo.vsync = m_activeGraphicsSettings.vsync;
 
@@ -901,8 +901,15 @@ namespace SR_GRAPH_NS {
         const bool needReloadTextures = m_activeGraphicsSettings.sRGB != settings.sRGB
             || m_activeGraphicsSettings.textureCompression != settings.textureCompression;
 
-        const bool needReloadShaders = m_activeGraphicsSettings != settings;
+        ActiveGraphicsSettings shaderSettings = settings;
+        shaderSettings.renderScale = m_activeGraphicsSettings.renderScale;
+        shaderSettings.FXAA = m_activeGraphicsSettings.FXAA;
+
+        const bool needReloadShaders = m_activeGraphicsSettings != shaderSettings;
+        const bool needRebuildTechniques = !SR_EQUALS(m_activeGraphicsSettings.renderScale, settings.renderScale)
+            || m_activeGraphicsSettings.FXAA != settings.FXAA;
         m_activeGraphicsSettings = settings;
+        m_activeGraphicsSettings.renderScale = SR_CLAMP(m_activeGraphicsSettings.renderScale, 0.25f, 1.f);
         uint8_t samples = 1;
         while (samples < 64 && samples * 2 <= m_activeGraphicsSettings.MSAA) {
             samples *= 2;
@@ -913,8 +920,11 @@ namespace SR_GRAPH_NS {
         SR_INFO("RenderContext::SetGraphicsSettings() : graphics presentation settings:\n"
             "  VSync:            {}\n"
             "  MSAA samples:     {}\n"
-            "  Swapchain images: {}",
-            m_activeGraphicsSettings.vsync, m_activeGraphicsSettings.MSAA, m_activeGraphicsSettings.swapchainImages);
+            "  FXAA:             {}\n"
+            "  Swapchain images: {}\n"
+            "  Render scale:     {}",
+            m_activeGraphicsSettings.vsync, m_activeGraphicsSettings.GetEffectiveMSAA(), m_activeGraphicsSettings.FXAA,
+            m_activeGraphicsSettings.swapchainImages, m_activeGraphicsSettings.renderScale);
 
         SR_INFO("RenderContext::SetGraphicsSettings() : active graphics settings:\n"
             "  Instancing:          {}\n"
@@ -964,11 +974,16 @@ namespace SR_GRAPH_NS {
             if (m_pipeline->IsVSyncEnabled() != m_activeGraphicsSettings.vsync) {
                 m_pipeline->SetVSyncEnabled(m_activeGraphicsSettings.vsync);
             }
-            m_pipeline->SetSampleCount(m_activeGraphicsSettings.MSAA);
+            m_pipeline->SetSampleCount(m_activeGraphicsSettings.GetEffectiveMSAA());
         }
 
         if (needReloadShaders) {
             ReloadShaders();
+        }
+        else if (needRebuildTechniques) {
+            SR_UTILS_NS::Broadcaster::Instance().Broadcast(SR_UTILS_NS::Events::EVENT_ON_RENDER_SETTINGS_CHANGED_ID);
+            SetDirty();
+            m_isNeedGarbageCollection = true;
         }
         if (needReloadTextures) {
             ReloadTextures();

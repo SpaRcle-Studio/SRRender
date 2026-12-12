@@ -18,7 +18,7 @@ namespace SR_GRAPH_NS {
         ActiveGraphicsSettings() = default;
 
         bool operator==(const ActiveGraphicsSettings& lrs) const {
-            return vsync == lrs.vsync && MSAA == lrs.MSAA && swapchainImages == lrs.swapchainImages
+            return vsync == lrs.vsync && MSAA == lrs.MSAA && FXAA == lrs.FXAA && swapchainImages == lrs.swapchainImages
                    && framerateLimit.has_value() == lrs.framerateLimit.has_value()
                    && (!framerateLimit.has_value() || framerateLimit.value() == lrs.framerateLimit.value())
                    && instancing == lrs.instancing
@@ -33,11 +33,20 @@ namespace SR_GRAPH_NS {
                    && volumetricClouds == lrs.volumetricClouds
                    && volumetricFog == lrs.volumetricFog
                    && bloom == lrs.bloom
-                   && SSR == lrs.SSR;
+                   && SSR == lrs.SSR
+                   && SR_EQUALS(renderScale, lrs.renderScale);
         }
 
         bool operator!=(const ActiveGraphicsSettings& lrs) const {
             return !(*this == lrs);
+        }
+
+        /// FXAA работает только с post process: без него вместо незаданного MSAA берётся 4x.
+        SR_NODISCARD uint8_t GetEffectiveMSAA() const noexcept {
+            if (FXAA && !postProcess && MSAA <= 1) {
+                return 4;
+            }
+            return MSAA;
         }
 
         void CorrectByCameraRenderParameters(const CameraRenderParameters& parameters) {
@@ -72,7 +81,9 @@ namespace SR_GRAPH_NS {
         /// @property
         SR_UTILS_NS::Optional<uint32_t> framerateLimit;
         /// @property
-        uint8_t MSAA = 64;
+        uint8_t MSAA = 1;
+        /// @property @tooltip(Сглаживание постобработкой по готовому кадру; дешевле MSAA, слегка размывает текстуры. Без post process не действует, и при MSAA 1 используется MSAA 4x)
+        bool FXAA = true;
         /// @property
         uint16_t swapchainImages = 3;
         /// @property
@@ -105,6 +116,8 @@ namespace SR_GRAPH_NS {
         Quality bloom = Quality::High;
         /// @property
         Quality SSR = Quality::None;
+        /// @property @drag(0.01f) @range(0.25f, 1.f) @tooltip(Доля разрешения окна для 3D-сцены; интерфейс остаётся в полном разрешении. Действует только с post process)
+        float_t renderScale = 1.f;
     };
 }
 

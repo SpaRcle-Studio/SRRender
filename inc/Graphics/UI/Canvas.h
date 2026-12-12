@@ -118,7 +118,7 @@ namespace SR_GRAPH_UI_NS {
         /// @property @onChanged(SetScaleDirty)
         CanvasScaleMode m_scaleMode = CanvasScaleMode::ConstantPixelSize;
 
-        /// @property @onChanged(SetScaleDirty) @condition(This.m_scaleMode == CanvasScaleMode::ConstantPixelSize) @drag(0.1f)
+        /// @property @onChanged(SetScaleDirty) @condition(This.m_scaleMode == CanvasScaleMode::ConstantPixelSize) @drag(0.1f) @tooltip(Размеры в логических пикселях: умножаются на масштаб экрана системы)
         float_t m_scaleFactor = 1.f;
 
         /// @property @onChanged(SetScaleDirty) @condition(This.m_scaleMode == CanvasScaleMode::ScaleWithScreenSize)

@@ -82,27 +82,28 @@ namespace SR_GRAPH_NS {
                     return 0;
                 }
 
-                rect.top -= 8; /// делаем проверку выше на 8 пикселей для удобства
+                rect.top -= ScaleByDPI(8); /// делаем проверку выше на 8 пикселей для удобства
 
                 int32_t width = rect.right - rect.left;
                 int32_t height = rect.bottom - rect.top;
+                const int32_t borderSize = ScaleByDPI(SR_BORDERSIZE);
 
                 /// Decide what result message should have
-                if ((std::abs(rect.left + width - point.x) < SR_BORDERSIZE) && (std::abs(rect.top + height - point.y) < SR_BORDERSIZE))
+                if ((std::abs(rect.left + width - point.x) < borderSize) && (std::abs(rect.top + height - point.y) < borderSize))
                     return HTBOTTOMRIGHT;
-                else if ((std::abs(rect.left - point.x) < SR_BORDERSIZE) && (std::abs(rect.top + height - point.y) < SR_BORDERSIZE))
+                else if ((std::abs(rect.left - point.x) < borderSize) && (std::abs(rect.top + height - point.y) < borderSize))
                     return HTBOTTOMLEFT;
-                else if ((std::abs(rect.left + width - point.x) < SR_BORDERSIZE) && (std::abs(rect.top - point.y) < SR_BORDERSIZE))
+                else if ((std::abs(rect.left + width - point.x) < borderSize) && (std::abs(rect.top - point.y) < borderSize))
                     return HTTOPRIGHT;
-                else if ((std::abs(rect.left - point.x) < SR_BORDERSIZE) && (std::abs(rect.top - point.y) < SR_BORDERSIZE))
+                else if ((std::abs(rect.left - point.x) < borderSize) && (std::abs(rect.top - point.y) < borderSize))
                     return HTTOPLEFT;
-                else if (std::abs(rect.left - point.x) < SR_BORDERSIZE)
+                else if (std::abs(rect.left - point.x) < borderSize)
                     return HTLEFT;
-                else if (std::abs(rect.top - point.y) < SR_BORDERSIZE)
+                else if (std::abs(rect.top - point.y) < borderSize)
                     return HTTOP;
-                else if (std::abs(rect.left + width - point.x) < SR_BORDERSIZE)
+                else if (std::abs(rect.left + width - point.x) < borderSize)
                     return HTRIGHT;
-                else if (std::abs(rect.top + height - point.y) < SR_BORDERSIZE)
+                else if (std::abs(rect.top + height - point.y) < borderSize)
                     return HTBOTTOM;
                 else {
                     return DefWindowProc(hwnd, msg, wParam, lParam);
@@ -124,7 +125,15 @@ namespace SR_GRAPH_NS {
             case WM_DPICHANGED: {
                 SR_LOG("Win32Window::ReadWmdProcedure() : WM_DPICHANGED. DPI has been changed!");
                 m_screenDPI.reset();
-                return DefWindowProc(hwnd, msg, wParam, lParam);
+
+                if (!m_fullscreen.load()) {
+                    const RECT* pSuggestedRect = reinterpret_cast<const RECT*>(lParam);
+                    SetWindowPos(hwnd, nullptr, pSuggestedRect->left, pSuggestedRect->top,
+                        pSuggestedRect->right - pSuggestedRect->left, pSuggestedRect->bottom - pSuggestedRect->top,
+                        SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+
+                return 0;
             }
             case WM_WINDOWPOSCHANGING: {
                 return DefWindowProc(hwnd, msg, wParam, lParam);
@@ -176,7 +185,8 @@ namespace SR_GRAPH_NS {
                         }
 
                         if (m_surfaceSize.y != 0 && m_styleState != WinAPI::StyleState::Changing) {
-                            m_size.y = m_headerEnabled ? m_surfaceSize.y + 30 : m_surfaceSize.y;
+                            /// Обратное к Resize(): та же высота заголовка, что вычитает Resize() при восстановлении размера.
+                            m_size.y = m_headerEnabled ? m_surfaceSize.y - CalculateFrameInsets().top - 1 : m_surfaceSize.y;
                         }
 
                         m_collapsed = m_surfaceSize.HasZero();
@@ -284,7 +294,7 @@ namespace SR_GRAPH_NS {
         RECT rect;
         GetWindowRect(m_hWnd, &rect);
 
-        int32_t offsetX = m_headerEnabled ? 8 : 0;
+        int32_t offsetX = m_headerEnabled ? -CalculateFrameInsets().left : 0;
 
         MoveWindow(m_hWnd, x - offsetX, y,
                    (rect.right  - rect.left),
@@ -389,11 +399,11 @@ namespace SR_GRAPH_NS {
         RECT newRect = RECT{
                 .left = 0L,
                 .top = 0,
-                .right = static_cast<LONG>(m_headerEnabled ? w + 8 : w),
+                .right = static_cast<LONG>(m_headerEnabled ? w - CalculateFrameInsets().left : w),
                 .bottom = static_cast<LONG>(m_headerEnabled ? h + 1 : h)
         };
-        
-        AdjustWindowRectEx(&newRect, m_dwStyle, FALSE, m_dwExStyle);
+
+        AdjustWindowRectExForDpi(&newRect, m_dwStyle, FALSE, m_dwExStyle, GetWindowDPI());
 
         const UINT flags = SR_UTILS_NS::Input::Instance().IsSystemInputEnabled() ? SWP_NOMOVE : (SWP_NOMOVE | SWP_NOACTIVATE);
         if (!SetWindowPos(m_hWnd, NULL, newRect.left, newRect.top, newRect.right, newRect.bottom, flags)) {
@@ -610,5 +620,20 @@ namespace SR_GRAPH_NS {
             m_screenDPI = static_cast<float_t>(dpi);
         }
         return m_screenDPI.value_or(0.f);
+    }
+
+    uint32_t Win32Window::GetWindowDPI() const {
+        const UINT dpi = m_hWnd ? GetDpiForWindow(m_hWnd) : 0;
+        return dpi != 0 ? dpi : USER_DEFAULT_SCREEN_DPI;
+    }
+
+    int32_t Win32Window::ScaleByDPI(int32_t value) const {
+        return MulDiv(value, static_cast<int32_t>(GetWindowDPI()), USER_DEFAULT_SCREEN_DPI);
+    }
+
+    RECT Win32Window::CalculateFrameInsets() const {
+        RECT insets = { 0, 0, 0, 0 };
+        AdjustWindowRectExForDpi(&insets, m_dwStyle, FALSE, m_dwExStyle, GetWindowDPI());
+        return insets;
     }
 }

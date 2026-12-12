@@ -10,6 +10,7 @@
 #include <Graphics/Pass/FrameBufferPass.h>
 #include <Graphics/Pass/SwapchainPass.h>
 #include <Graphics/Pass/PostProcessPass.h>
+#include <Graphics/Pass/FXAAPass.h>
 #include <Graphics/Pass/AutoExposurePass.h>
 #include <Graphics/Pass/SSAOPass.h>
 #include <Graphics/Pass/BlurPass.h>
@@ -51,7 +52,19 @@ namespace SR_GRAPH_NS {
         }
     }
 
+    static SR_MATH_NS::FVector2 GetCameraScale(const RenderTechniqueLoadParams& params) {
+        if (params.pCameraParams && params.pCameraParams->screenScale) {
+            return params.pCameraParams->screenScale.value();
+        }
+        return SR_MATH_NS::FVector2(1.f);
+    }
+
+    static SR_MATH_NS::FVector2 GetSceneScale(const RenderTechniqueLoadParams& params) {
+        return GetCameraScale(params) * params.activeGraphicsSettings.renderScale;
+    }
+
     static const SR_UTILS_NS::StringAtom SCENE_DISTANCE_CONTROLLER_NAME = "SceneDistance";
+    static const SR_UTILS_NS::StringAtom POST_PROCESSED_CONTROLLER_NAME = "PostProcessed";
 
     /// Общий для проходов пониженного разрешения буфер дистанции до сцены (половинное разрешение,
     /// см. Common/scene-distance.srsl). Создается один раз сразу после offscreen.
@@ -81,12 +94,7 @@ namespace SR_GRAPH_NS {
             pController->SetSize(params.pCameraParams->screenSize.value());
             pController->SetDynamicResizing(false);
         }
-        if (params.pCameraParams && params.pCameraParams->screenScale) {
-            pController->SetPreScale(params.pCameraParams->screenScale.value() * preScale);
-        }
-        else {
-            pController->SetPreScale(SR_MATH_NS::FVector2(preScale));
-        }
+        pController->SetPreScale(GetSceneScale(params) * preScale);
 
         data.frameBuffers.emplace_back(pController);
 
@@ -393,9 +401,7 @@ namespace SR_GRAPH_NS {
             pController->SetSize(params.pCameraParams->screenSize.value());
             pController->SetDynamicResizing(false);
         }
-        if (params.pCameraParams && params.pCameraParams->screenScale) {
-            pController->SetPreScale(params.pCameraParams->screenScale.value());
-        }
+        pController->SetPreScale(GetSceneScale(params));
 
         data.frameBuffers.emplace_back(pController);
 
@@ -471,6 +477,7 @@ namespace SR_GRAPH_NS {
             if (layerInfo.mainRenderer && !layerInfo.isCustom) {
                 if (!layerInfo.CompareParams(lastMeshLayerInfo)) {
                     pMeshDrawerPass = new MeshDrawerPass();
+                    pMeshDrawerPass->SetCustomName("MeshDrawer_{}"_format(layerInfo.name));
                     groupPass.AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pMeshDrawerPass));
 
                     if (layerInfo.applyShadows && params.activeGraphicsSettings.shadowsQuality != Quality::None) {
@@ -569,13 +576,12 @@ namespace SR_GRAPH_NS {
                     pFrameBufferController->SetSize(params.pCameraParams->screenSize.value());
                     pFrameBufferController->SetDynamicResizing(false);
                 }
-                if (params.pCameraParams->screenScale) {
-                    pFrameBufferController->SetPreScale(params.pCameraParams->screenScale.value());
-                }
                 if (params.pCameraParams->multisampling && !params.pCameraParams->multisampling.value()) {
                     pFrameBufferController->SetSamples(1);
                 }
             }
+            /// Без post process это финальный SceneView: UI и гизмо в нём рисуются в полном разрешении.
+            pFrameBufferController->SetPreScale(useOffscreenRender ? GetSceneScale(params) : GetCameraScale(params));
 
             data.frameBuffers.emplace_back(pFrameBufferController);
         }
@@ -592,6 +598,31 @@ namespace SR_GRAPH_NS {
             AddLayers(*pMainGroupPass, technique, params, useOffscreenRender, false);
 
             GroupPass::Ptr pPostProcessGroupPass;
+
+            /// FXAA читает готовый кадр целиком, поэтому post process рисует в отдельный буфер до финального прохода с UI
+            GroupPass::Ptr pPostProcessedPass;
+            if (params.activeGraphicsSettings.FXAA) {
+                FrameBufferController::Ptr pFrameBufferController = new FrameBufferController();
+                pFrameBufferController->SetName(POST_PROCESSED_CONTROLLER_NAME);
+                pFrameBufferController->SetColorFormats({ ImageFormat::RGBA8_UNORM });
+                pFrameBufferController->SetDepthEnabled(false);
+                pFrameBufferController->SetSamples(1);
+                if (params.pCameraParams && params.pCameraParams->screenSize) {
+                    pFrameBufferController->SetSize(params.pCameraParams->screenSize.value());
+                    pFrameBufferController->SetDynamicResizing(false);
+                }
+                pFrameBufferController->SetPreScale(GetCameraScale(params));
+                data.frameBuffers.emplace_back(pFrameBufferController);
+
+                FrameBufferPass::Ptr pFrameBufferPass = new FrameBufferPass();
+                pFrameBufferPass->SetCustomName(POST_PROCESSED_CONTROLLER_NAME);
+                pFrameBufferPass->SetFrameBufferName(POST_PROCESSED_CONTROLLER_NAME);
+                pFrameBufferPass->GetFrameBufferPassData().SetClearDepth(SR_UTILS_NS::Optional<float_t>());
+                pFrameBufferPass->GetFrameBufferPassData().GetClearColors().emplace_back(SR_MATH_NS::FColor(0.f, 0.f, 0.f, 1.f));
+
+                SR_UTILS_NS::DynamicPointerCast<GroupPass>(data.pass)->AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pFrameBufferPass));
+                pPostProcessedPass = SR_UTILS_NS::StaticPointerCast<GroupPass>(pFrameBufferPass);
+            }
 
             if (params.editor || params.offscreen) {
                 FrameBufferController::Ptr pFrameBufferController = new FrameBufferController();
@@ -640,7 +671,21 @@ namespace SR_GRAPH_NS {
                 pPostProcessPass->GetSamplersData().AddSampler(shadowSampler);
             }
 
-            pPostProcessGroupPass->AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pPostProcessPass));
+            if (pPostProcessedPass) {
+                pPostProcessedPass->AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pPostProcessPass));
+
+                FXAAPass::Ptr pFXAAPass = new FXAAPass();
+                SamplerData colorSampler;
+                colorSampler.fboName = POST_PROCESSED_CONTROLLER_NAME;
+                colorSampler.index = 0;
+                colorSampler.usageType = SamplerDataUsageType::FrameBufferColor;
+                colorSampler.id = "colorMap";
+                pFXAAPass->GetSamplersData().AddSampler(colorSampler);
+                pPostProcessGroupPass->AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pFXAAPass));
+            }
+            else {
+                pPostProcessGroupPass->AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pPostProcessPass));
+            }
             AddLayers(*pPostProcessGroupPass, technique, params, useOffscreenRender, true);
         }
         else {
@@ -712,16 +757,11 @@ namespace SR_GRAPH_NS {
                 pFrameBufferController->SetSize(params.pCameraParams->screenSize.value());
                 pFrameBufferController->SetDynamicResizing(false);
             }
-            if (params.pCameraParams->screenScale) {
-                pFrameBufferController->SetPreScale(params.pCameraParams->screenScale.value() * SSAOpreset.preScale);
-            }
-            else{
-                pFrameBufferController->SetPreScale(SSAOpreset.preScale);
-            }
             if (params.pCameraParams->multisampling && !params.pCameraParams->multisampling.value()) {
                 pFrameBufferController->SetSamples(1);
             }
         }
+        pFrameBufferController->SetPreScale(GetSceneScale(params) * SSAOpreset.preScale);
 
 
         data.frameBuffers.emplace_back(pFrameBufferController);
@@ -784,16 +824,11 @@ namespace SR_GRAPH_NS {
                 pFrameBufferController->SetSize(params.pCameraParams->screenSize.value());
                 pFrameBufferController->SetDynamicResizing(false);
             }
-            if (params.pCameraParams->screenScale) {
-                pFrameBufferController->SetPreScale(params.pCameraParams->screenScale.value() * SSAOpreset.preScale);
-            }
-            else{
-                pFrameBufferController->SetPreScale(SSAOpreset.preScale);
-            }
             if (params.pCameraParams->multisampling && !params.pCameraParams->multisampling.value()) {
                 pFrameBufferController->SetSamples(1);
             }
         }
+        pFrameBufferController->SetPreScale(GetSceneScale(params) * SSAOpreset.preScale);
 
         data.frameBuffers.emplace_back(pFrameBufferController);
 
@@ -892,10 +927,7 @@ namespace SR_GRAPH_NS {
         auto&& data = technique.GetInternalData();
         auto&& pMainGroup = SR_UTILS_NS::DynamicPointerCast<GroupPass>(data.pass);
 
-        SR_MATH_NS::FVector2 preScale = SR_MATH_NS::FVector2(GetVolumetricsPreScale(quality));
-        if (params.pCameraParams && params.pCameraParams->screenScale) {
-            preScale = params.pCameraParams->screenScale.value() * GetVolumetricsPreScale(quality);
-        }
+        const SR_MATH_NS::FVector2 preScale = GetSceneScale(params) * GetVolumetricsPreScale(quality);
 
         if (auto&& pExisting = pMainGroup->FindPassAs<VolumetricsPass>(VOLUMETRICS_PASS_NAME)) {
             for (auto&& pController : data.frameBuffers) {
@@ -1044,12 +1076,7 @@ namespace SR_GRAPH_NS {
                 pController->SetSize(params.pCameraParams->screenSize.value());
                 pController->SetDynamicResizing(false);
             }
-            if (params.pCameraParams && params.pCameraParams->screenScale) {
-                pController->SetPreScale(params.pCameraParams->screenScale.value() * scale);
-            }
-            else {
-                pController->SetPreScale(SR_MATH_NS::FVector2(scale));
-            }
+            pController->SetPreScale(GetSceneScale(params) * scale);
 
             data.frameBuffers.emplace_back(pController);
 
@@ -1178,12 +1205,7 @@ namespace SR_GRAPH_NS {
                 pController->SetSize(params.pCameraParams->screenSize.value());
                 pController->SetDynamicResizing(false);
             }
-            if (params.pCameraParams && params.pCameraParams->screenScale) {
-                pController->SetPreScale(params.pCameraParams->screenScale.value() * preset.preScale);
-            }
-            else {
-                pController->SetPreScale(SR_MATH_NS::FVector2(preset.preScale));
-            }
+            pController->SetPreScale(GetSceneScale(params) * preset.preScale);
 
             data.frameBuffers.emplace_back(pController);
 
