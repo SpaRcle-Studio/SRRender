@@ -141,6 +141,9 @@ namespace SR_GTYPES_NS {
 
     private:
         void SetSampler(SR_UTILS_NS::StringAtom name, int32_t sampler) noexcept;
+        /// Заглушки того же вида, что слот: 2D или массив
+        SR_NODISCARD SR_HTYPES_NS::Ref<Texture> GetNoneTexture(const ShaderSampler& sampler) const;
+        SR_NODISCARD SR_HTYPES_NS::Ref<Texture> GetDefaultTexture(const ShaderSampler& sampler) const;
 
     private:
         Memory::UBOManager& m_uboManager;

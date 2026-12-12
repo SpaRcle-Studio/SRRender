@@ -104,6 +104,8 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD MaterialPtr GetDefaultTextMeshMaterial() const;
         SR_NODISCARD TexturePtr GetDefaultTexture() const;
         SR_NODISCARD TexturePtr GetNoneTexture() const;
+        /// Белый массив из одного слоя для слотов sampler2DArray
+        SR_NODISCARD TexturePtr GetNoneTextureArray() const;
         SR_NODISCARD ShaderPtr GetCurrentShader() const noexcept;
         SR_NODISCARD FramebufferPtr FindFramebuffer(SR_UTILS_NS::StringAtom name) const;
         SR_NODISCARD FramebufferPtr FindFramebuffer(SR_UTILS_NS::StringAtom name, CameraPtr pCamera) const;
@@ -172,6 +174,7 @@ namespace SR_GRAPH_NS {
         MaterialPtr m_defaultMaterial;
         TexturePtr m_defaultTexture;
         TexturePtr m_noneTexture;
+        TexturePtr m_noneTextureArray;
 
         PipelinePtr m_pipeline;
 

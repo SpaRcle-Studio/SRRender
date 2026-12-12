@@ -287,7 +287,10 @@ namespace SR_GRAPH_NS {
             for (MaterialShaderProperty& sampler : samplers) {
                 SR_MAYBE_UNUSED SR_UTILS_NS::StringView idView = id.ToStringView();
                 if (sampler.id == id) {
-                    if (sampler.type != type) {
+                    /// SetTexture и скрипты передают Sampler2D для любой текстуры: вид проверяет шейдер при привязке
+                    const bool isTextureSlot = (sampler.type == ShaderVarType::Sampler2D || sampler.type == ShaderVarType::Sampler2DArray)
+                        && (type == ShaderVarType::Sampler2D || type == ShaderVarType::Sampler2DArray);
+                    if (sampler.type != type && !isTextureSlot) {
                         SR_ERROR("MaterialShaderData::SetData() : invalid property!\n\tProperty: {}\n\tLoaded type: {}\n\tExpected type: {}", id, type, sampler.type);
                         return MaterialPropertyChangeResult::Error;
                     }

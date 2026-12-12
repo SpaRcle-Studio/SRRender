@@ -250,6 +250,16 @@ namespace SR_GRAPH_NS {
 
         m_pipeline->SetNoneTextureId(m_noneTexture->GetId());
 
+        if ((m_noneTextureArray = SR_GTYPES_NS::Texture::LoadArrayFromMemory(decodedImage, imageMetaInfo))) {
+            m_noneTextureArray->AddUsePoint();
+        }
+        else {
+            SR_ERROR("RenderContext::LoadDefaultResources() : failed to create none texture array!");
+            return false;
+        }
+
+        m_pipeline->SetNoneTextureArrayId(m_noneTextureArray->GetId());
+
         /// ----------------------------------------------------------------------------
 
         if (SR_UTILS_NS::Features::Instance().Enabled("LoadDefaultGraphicsResources", true)) {
@@ -275,6 +285,11 @@ namespace SR_GRAPH_NS {
         if (m_noneTexture) {
             m_noneTexture->RemoveUsePoint();
             m_noneTexture = nullptr;
+        }
+
+        if (m_noneTextureArray) {
+            m_noneTextureArray->RemoveUsePoint();
+            m_noneTextureArray = nullptr;
         }
 
         if (m_defaultTexture) {
@@ -411,7 +426,7 @@ namespace SR_GRAPH_NS {
     }
 
     bool RenderContext::IsEmpty() const {
-        if (m_defaultTexture || m_noneTexture || m_defaultMaterial || m_defaultTextMeshMaterial || m_defaultUIMaterial || m_renderSettings) {
+        if (m_defaultTexture || m_noneTexture || m_noneTextureArray || m_defaultMaterial || m_defaultTextMeshMaterial || m_defaultUIMaterial || m_renderSettings) {
             return false;
         }
 
@@ -461,6 +476,10 @@ namespace SR_GRAPH_NS {
 
     RenderContext::TexturePtr RenderContext::GetNoneTexture() const {
         return m_noneTexture;
+    }
+
+    RenderContext::TexturePtr RenderContext::GetNoneTextureArray() const {
+        return m_noneTextureArray;
     }
 
     void RenderContext::OnResize(const SR_MATH_NS::UVector2& size) {
@@ -552,6 +571,10 @@ namespace SR_GRAPH_NS {
 
         if (m_noneTexture) {
             m_noneTexture->PrepareFrame();
+        }
+
+        if (m_noneTextureArray) {
+            m_noneTextureArray->PrepareFrame();
         }
 
         if (m_defaultTexture) {

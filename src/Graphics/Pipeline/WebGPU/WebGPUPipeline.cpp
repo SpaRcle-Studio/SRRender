@@ -47,6 +47,8 @@ namespace SR_GRAPH_NS {
     struct WebGPUSamplerSlot {
         uint32_t binding = 0;        // биндинг из SRSL, с которым приходит BindTexture()
         bool     isAttachment = false;
+        /// sampler2DArray: в слот можно положить только вид e2DArray
+        bool     isArray = false;
     };
 
     /// Слот буфера в group 0.
@@ -86,6 +88,8 @@ namespace SR_GRAPH_NS {
         wgpu::Texture     texture;
         wgpu::TextureView view;
         wgpu::Sampler     sampler;
+        /// вид e2DArray (SRTextureCreateInfo::arrayLayers)
+        bool              isArray = false;
 
         void Destroy() {
             sampler  = nullptr;
@@ -1584,8 +1588,13 @@ namespace SR_GRAPH_NS {
 
                 /// Группу нельзя привязать частично, поэтому непривязанные слоты получают заглушку
                 int32_t textureId = pIt != bindGroup.textures.end() ? pIt->textureId : SR_ID_INVALID;
+                const int32_t noneTextureId = samplerSlot.isArray ? m_noneTextureArrayId : m_noneTextureId;
                 if (textureId < 0 || !m_internalData->textures.IsAlive(textureId)) {
-                    textureId = m_noneTextureId;
+                    textureId = noneTextureId;
+                }
+                else if (!samplerSlot.isAttachment && m_internalData->textures.At(textureId).isArray != samplerSlot.isArray) {
+                    SR_ERROR("WebGPUPipeline::FlushTextureBindGroup() : texture {} does not match the sampler dimension at binding {}!", textureId, samplerSlot.binding);
+                    textureId = noneTextureId;
                 }
 
                 if (textureId < 0 || !m_internalData->textures.IsAlive(textureId)) SR_UNLIKELY_ATTRIBUTE {
@@ -2718,7 +2727,7 @@ namespace SR_GRAPH_NS {
                 : wgpu::SamplerBindingType::Filtering;
             bglEntries1.push_back(samplerEntry);
 
-            samplerSlots.push_back(WebGPUSamplerSlot { info.binding, info.isAttachment });
+            samplerSlots.push_back(WebGPUSamplerSlot { info.binding, info.isAttachment, info.dimension == SamplerDimension::Texture2DArray });
         }
 
         // Create BindGroupLayout for group 0 (always present, even if empty)
@@ -3051,6 +3060,10 @@ namespace SR_GRAPH_NS {
             return SR_ID_INVALID;
         }
 
+        if (createInfo.arrayLayers > 0) {
+            return AllocateTextureArray(createInfo);
+        }
+
         const uint32_t nativeFormat = TextureContainer::GetNativeFormat(createInfo.compression, createInfo.format);
         if (createInfo.preparedMipChain && !SupportsTextureFormat(nativeFormat)) {
             return SR_ID_INVALID;
@@ -3280,6 +3293,113 @@ namespace SR_GRAPH_NS {
         webTexture.texture = std::move(texture);
         webTexture.view    = std::move(view);
         webTexture.sampler = std::move(sampler);
+
+        ++m_state.operations;
+        ++m_state.allocations;
+        m_state.allocatedMemory += static_cast<uint32_t>(createInfo.imageSize);
+
+        return m_internalData->textures.Add(std::move(webTexture));
+    }
+
+    int32_t WebGPUPipeline::AllocateTextureArray(const SRTextureCreateInfo& createInfo) {
+        SR_TRACY_ZONE;
+
+        const wgpu::TextureFormat format = ImageFormatToWGPU(createInfo.format);
+        if (format == wgpu::TextureFormat::Undefined || IsDepthFormat(format) || createInfo.preparedMipChain
+            || createInfo.compression != TextureCompression::None || !createInfo.pData
+            || createInfo.width > m_internalData->limits.maxTextureDimension2D || createInfo.height > m_internalData->limits.maxTextureDimension2D
+            || createInfo.arrayLayers > m_internalData->limits.maxTextureArrayLayers) {
+            SR_ERROR("WebGPUPipeline::AllocateTextureArray() : unsupported texture array! Format: {}, size: {}x{}, layers: {}",
+                static_cast<uint32_t>(createInfo.format), createInfo.width, createInfo.height, createInfo.arrayLayers);
+            return SR_ID_INVALID;
+        }
+
+        const uint64_t layerSize = createInfo.imageSize / createInfo.arrayLayers;
+
+        wgpu::Texture texture;
+        uint32_t mips = 1;
+
+        /// Слой собирается обычной текстурой (преобразование формата и мипы - в AllocateTexture) и копируется в свой слой
+        for (uint32_t layer = 0; layer < createInfo.arrayLayers; ++layer) {
+            SRTextureCreateInfo layerInfo = createInfo;
+            layerInfo.arrayLayers = 0;
+            layerInfo.async = false;
+            layerInfo.replaceId = SR_ID_INVALID;
+            layerInfo.pData = createInfo.pData + layerSize * layer;
+            layerInfo.imageSize = layerSize;
+
+            const int32_t layerId = AllocateTexture(layerInfo);
+            if (layerId == SR_ID_INVALID) {
+                SR_ERROR("WebGPUPipeline::AllocateTextureArray() : failed to create layer {}!", layer);
+                return SR_ID_INVALID;
+            }
+
+            const wgpu::Texture source = m_internalData->textures.At(layerId).texture;
+
+            if (!texture) {
+                mips = source.GetMipLevelCount();
+
+                wgpu::TextureDescriptor texDesc{};
+                texDesc.size          = { createInfo.width, createInfo.height, createInfo.arrayLayers };
+                texDesc.format        = format;
+                texDesc.usage         = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst | wgpu::TextureUsage::CopySrc;
+                texDesc.mipLevelCount = mips;
+                texDesc.sampleCount   = 1;
+                texDesc.dimension     = wgpu::TextureDimension::e2D;
+
+                texture = m_internalData->device.CreateTexture(&texDesc);
+                if (!texture) {
+                    m_internalData->textures.RemoveByIndex(layerId);
+                    SR_ERROR("WebGPUPipeline::AllocateTextureArray() : failed to create array texture!");
+                    return SR_ID_INVALID;
+                }
+            }
+
+            auto encoder = m_internalData->device.CreateCommandEncoder();
+            for (uint32_t mip = 0; mip < std::min(mips, source.GetMipLevelCount()); ++mip) {
+                wgpu::TexelCopyTextureInfo src{};
+                src.texture = source;
+                src.mipLevel = mip;
+
+                wgpu::TexelCopyTextureInfo dst{};
+                dst.texture = texture;
+                dst.mipLevel = mip;
+                dst.origin = { 0, 0, layer };
+
+                const wgpu::Extent3D extent { std::max(1u, createInfo.width >> mip), std::max(1u, createInfo.height >> mip), 1 };
+                encoder.CopyTextureToTexture(&src, &dst, &extent);
+            }
+            const auto commands = encoder.Finish();
+            m_internalData->queue.Submit(1, &commands);
+
+            /// отправленное копирование держит свои ресурсы: временный слот пула можно освободить
+            m_internalData->textures.RemoveByIndex(layerId);
+            InvalidateTextureBindGroups();
+        }
+
+        wgpu::TextureViewDescriptor viewDesc{};
+        viewDesc.format          = format;
+        viewDesc.dimension       = wgpu::TextureViewDimension::e2DArray;
+        viewDesc.mipLevelCount   = mips;
+        viewDesc.arrayLayerCount = createInfo.arrayLayers;
+        viewDesc.aspect          = wgpu::TextureAspect::All;
+
+        wgpu::TextureView view = texture.CreateView(&viewDesc);
+
+        wgpu::SamplerDescriptor samplerDesc{};
+        samplerDesc.addressModeU  = AddressModeToWGPU(createInfo.addressMode);
+        samplerDesc.addressModeV  = AddressModeToWGPU(createInfo.addressMode);
+        samplerDesc.addressModeW  = AddressModeToWGPU(createInfo.addressMode);
+        samplerDesc.magFilter     = TextureFilterToWGPU(createInfo.filter);
+        samplerDesc.minFilter     = TextureFilterToWGPU(createInfo.filter);
+        samplerDesc.mipmapFilter  = TextureFilterToMipWGPU(createInfo.filter);
+        samplerDesc.maxAnisotropy = 1;
+
+        WebGPUTexture webTexture;
+        webTexture.texture = std::move(texture);
+        webTexture.view    = std::move(view);
+        webTexture.sampler = m_internalData->device.CreateSampler(&samplerDesc);
+        webTexture.isArray = true;
 
         ++m_state.operations;
         ++m_state.allocations;

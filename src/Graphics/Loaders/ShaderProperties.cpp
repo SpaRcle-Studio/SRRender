@@ -48,6 +48,7 @@ namespace SR_GRAPH_NS {
             case ShaderVarType::SamplerCube:
             case ShaderVarType::Sampler1DShadow:
             case ShaderVarType::Sampler2DShadow:
+            case ShaderVarType::Sampler2DArray:
                 return SR_UTILS_NS::ResourceRef<SR_GTYPES_NS::Texture>();
             default:
                 SRAssert(false);

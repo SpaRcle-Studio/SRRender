@@ -152,6 +152,9 @@ namespace SR_GRAPH_NS {
         void ProbeSupportedSampleCount(uint8_t sampleCount);
         SR_NODISCARD uint8_t ResolveSupportedSampleCount(uint8_t requested) const noexcept;
 
+        /// SRTextureCreateInfo::arrayLayers > 0: вид e2DArray
+        SR_NODISCARD int32_t AllocateTextureArray(const SRTextureCreateInfo& createInfo);
+
     private:
         WebGPUPipelineInternalData* m_internalData = nullptr;
         uint64_t m_supportedSampleCounts = 1;

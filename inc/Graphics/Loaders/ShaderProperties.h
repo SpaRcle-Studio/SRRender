@@ -159,7 +159,8 @@ namespace SR_GRAPH_NS {
           SamplerCube,
           Sampler1DShadow,
           Sampler2DShadow, /// see MaterialProperty::IsSampler()
-          Skeleton128
+          Skeleton128,
+          Sampler2DArray
     )
 
     struct ShaderProperty {
@@ -194,6 +195,8 @@ namespace SR_GRAPH_NS {
         uint32_t binding = SR_UINT32_MAX;
         uint32_t samplerId = SR_UINT32_MAX;
         bool isArray = false;
+        /// sampler2DArray: принимает только текстуру-массив (Texture::IsArray)
+        bool isTextureArray = false;
         bool isAttachment = false;
         SR_UTILS_NS::StringAtom defaultValue;
 
@@ -217,6 +220,7 @@ namespace SR_GRAPH_NS {
             case ShaderVarType::SamplerCube:
             case ShaderVarType::Sampler1DShadow:
             case ShaderVarType::Sampler2DShadow:
+            case ShaderVarType::Sampler2DArray:
                 return true;
             default:
                 return false;

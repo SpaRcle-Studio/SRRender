@@ -46,7 +46,7 @@ namespace SR_GRAPH_NS::Types {
         }
 
         for (auto&& sampler : m_samplers) {
-            if (sampler.isAttachment || sampler.isArray) {
+            if (sampler.isAttachment || (sampler.isArray && !sampler.isTextureArray)) {
                 continue;
             }
 
@@ -59,11 +59,11 @@ namespace SR_GRAPH_NS::Types {
                     SetSampler2D(sampler.name, pTexture);
                 }
                 else {
-                    SetSampler2D(sampler.name, GetRenderContext()->GetDefaultTexture());
+                    SetSampler2D(sampler.name, GetDefaultTexture(sampler));
                 }
             }
             else {
-                SetSampler2D(sampler.name, GetRenderContext()->GetDefaultTexture());
+                SetSampler2D(sampler.name, GetDefaultTexture(sampler));
             }
             SRAssert(sampler.samplerId != SR_ID_INVALID);
         }
@@ -221,8 +221,15 @@ namespace SR_GRAPH_NS::Types {
     void Shader::SetConstIVec3(uint64_t hashId, const SR_MATH_NS::IVector3& v) noexcept { SetValue<true>(hashId, &v); }
 
     void Shader::SetSampler(SR_UTILS_NS::StringAtom name, int32_t sampler) noexcept {
+        ShaderSampler compare;
+        compare.name = name;
+        auto&& pSlot = m_samplers.Find(compare);
+        if (!pSlot) {
+            return;
+        }
+
         if (sampler == SR_ID_INVALID) SR_UNLIKELY_ATTRIBUTE {
-            auto&& pSampler = GetRenderContext()->GetNoneTexture();
+            auto&& pSampler = GetNoneTexture(*pSlot);
             if (!pSampler) SR_UNLIKELY_ATTRIBUTE {
                 SRHalt("The none texture is nullptr!");
                 return;
@@ -236,11 +243,7 @@ namespace SR_GRAPH_NS::Types {
             }
         }
 
-        ShaderSampler compare;
-        compare.name = name;
-        if (auto&& pSampler = m_samplers.Find(compare)) {
-            pSampler->samplerId = sampler;
-        }
+        pSlot->samplerId = sampler;
     }
 
     void Shader::SetSampler2D(SR_UTILS_NS::StringAtom name, int32_t sampler) noexcept {
@@ -269,8 +272,21 @@ namespace SR_GRAPH_NS::Types {
             return;
         }
 
+        ShaderSampler compare;
+        compare.name = name;
+        auto&& pSlot = m_samplers.Find(compare);
+        if (!pSlot) {
+            return;
+        }
+
+        if (pSampler && pSampler->CanBeUsed() && pSampler->IsArray() != pSlot->isTextureArray) SR_UNLIKELY_ATTRIBUTE {
+            SR_ERROR("Shader::SetSampler2D() : texture \"{}\" does not match the \"{}\" sampler dimension!\n\tShader: {}",
+                pSampler->GetResourceId(), name, GetResourceId());
+            pSampler = nullptr;
+        }
+
         if (!pSampler || !pSampler->CanBeUsed()) SR_UNLIKELY_ATTRIBUTE {
-            pSampler = GetRenderContext()->GetNoneTexture();
+            pSampler = GetNoneTexture(*pSlot);
             if (!pSampler) {
                 SRHalt("The none texture is nullptr!");
                 return;
@@ -278,11 +294,19 @@ namespace SR_GRAPH_NS::Types {
         }
 
         if (const auto textureId = pSampler->GetId(); textureId == SR_ID_INVALID) SR_UNLIKELY_ATTRIBUTE {
-            SetSampler(name, GetRenderContext()->GetNoneTexture()->GetId());
+            SetSampler(name, GetNoneTexture(*pSlot)->GetId());
         }
         else {
-            SetSampler(name, pSampler->GetId());
+            SetSampler(name, textureId);
         }
+    }
+
+    SR_HTYPES_NS::Ref<Texture> Shader::GetNoneTexture(const ShaderSampler& sampler) const {
+        return sampler.isTextureArray ? GetRenderContext()->GetNoneTextureArray() : GetRenderContext()->GetNoneTexture();
+    }
+
+    SR_HTYPES_NS::Ref<Texture> Shader::GetDefaultTexture(const ShaderSampler& sampler) const {
+        return sampler.isTextureArray ? GetRenderContext()->GetNoneTextureArray() : GetRenderContext()->GetDefaultTexture();
     }
 
     bool Shader::Ready() const {
@@ -494,6 +518,7 @@ namespace SR_GRAPH_NS::Types {
             pSampler->binding = sampler.binding;
             pSampler->isAttachment = sampler.attachment >= 0;
             pSampler->isArray = sampler.type.Contains("Array");
+            pSampler->isTextureArray = sampler.type.ToStringView() == "sampler2DArray";
             pSampler->defaultValue = sampler.defaultValue;
 
             const ShaderVarType varType = SR_SRSL_NS::SRSLTypeInfo::Instance().StringToType(sampler.type);
@@ -692,7 +717,7 @@ namespace SR_GRAPH_NS::Types {
                 if (!SR_UTILS_NS::CLIManager::Instance().IsHeadlessMode()) {
                     SR_ERROR("Shader::AttachDescriptorSets() : invalid \"{}\" sampler!", samplerInfo.name);
                 }
-                samplerInfo.samplerId = GetRenderContext()->GetDefaultTexture()->GetId();
+                samplerInfo.samplerId = GetDefaultTexture(samplerInfo)->GetId();
             }
 
             if (samplerInfo.isAttachment) {

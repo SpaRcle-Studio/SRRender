@@ -47,6 +47,8 @@ namespace SR_GRAPH_NS {
         uint32_t height = 0;
         uint64_t imageSize = 0;
         uint8_t mipLevels = 0;
+        /// 0 - обычная 2D-текстура; иначе массив (sampler2DArray): слои по height строк подряд в pData, без готовых мипов
+        uint32_t arrayLayers = 0;
         bool alpha = false;
         bool preparedMipChain = false;
         bool cpuUsage = false;

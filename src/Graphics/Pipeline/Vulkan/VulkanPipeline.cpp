@@ -982,7 +982,8 @@ namespace SR_GRAPH_NS {
 
         SRAssert(createInfo.compression >= TextureCompression::None && createInfo.compression < TextureCompression::TextureCompressionMAX);
 
-        if (createInfo.async) {
+        /// заглушка на время асинхронной загрузки - 2D, а массиву нужен вид 2D_ARRAY
+        if (createInfo.async && createInfo.arrayLayers == 0) {
             m_asyncTextureCreateInfos.emplace_back(createInfo);
             SRAssert(m_noneTextureId != SR_ID_INVALID);
             return m_memory->AllocateTextureClone(m_noneTextureId);

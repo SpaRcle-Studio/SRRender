@@ -390,6 +390,8 @@ namespace SR_GRAPH_NS {
         virtual void ResetLastShader();
 
         void SetNoneTextureId(int32_t id) { m_noneTextureId = id; }
+        /// Заглушка для слотов sampler2DArray
+        void SetNoneTextureArrayId(int32_t id) { m_noneTextureArrayId = id; }
 
         void SetDrawInstancesCount(uint32_t count, uint32_t start = 0);
         void ResetDrawInstancesCount();
@@ -481,6 +483,7 @@ namespace SR_GRAPH_NS {
         std::optional<SR_UTILS_NS::TimePointType> m_lastSecond;
 
         int32_t m_noneTextureId = SR_ID_INVALID;
+        int32_t m_noneTextureArrayId = SR_ID_INVALID;
 
         bool m_isShaderChanged = true;
         bool m_reverseDepth = false;

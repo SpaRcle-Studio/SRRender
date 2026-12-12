@@ -207,6 +207,7 @@ namespace SR_SRSL_NS {
         { "sampler2D",           ShaderVarType::Sampler2D        },
         { "sampler2DMS",         ShaderVarType::Sampler2D        },
         { "sampler2DArrayDepth", ShaderVarType::Sampler2D        },
+        { "sampler2DArray",      ShaderVarType::Sampler2DArray   },
         { "sampler3D",           ShaderVarType::Sampler3D        },
         { "sampler1DShadow",     ShaderVarType::Sampler1DShadow  },
         { "sampler2DShadow",     ShaderVarType::Sampler2DShadow  },

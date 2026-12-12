@@ -16,6 +16,7 @@
 #include <Utils/Types/RefObject.h>
 #include <Utils/TaskManager/TaskManager.h>
 #include <Utils/Common/Features.h>
+#include <Utils/FileSystem/PathDataAccessor.h>
 
 #ifdef SR_USE_VULKAN
     #include <EvoVulkan/Tools/VulkanDebug.h>
@@ -171,7 +172,21 @@ namespace SR_GTYPES_NS {
         loadInfo.channels = loadInfo.preparedVariants.empty() ? TextureLoader::GetAlignedChannels(m_format) : 4;
         loadInfo.disableAlphaChannel = metaInfo.disableAlphaChannel;
 
-        if (metaInfo.loadMode == SR_UTILS_NS::ResourceLoadMode::Async && asyncLoadSupport) {
+        if (GetResourcePath().GetExtensionView() == "srtexarray") {
+            loadInfo.preparedVariants.clear();
+            loadInfo.preparedHashes.clear();
+            loadInfo.supportedFormats.clear();
+            loadInfo.channels = TextureLoader::GetAlignedChannels(m_format);
+
+            uint32_t layers = 0;
+            m_textureData = LoadArrayLayers(GetResourcePath(), loadInfo, layers);
+            m_arrayLayers = layers;
+            if (!m_textureData) {
+                SR_ERROR("Texture::Load() : failed to load texture array \"{}\"!", GetResourcePath());
+                hasErrors |= true;
+            }
+        }
+        else if (metaInfo.loadMode == SR_UTILS_NS::ResourceLoadMode::Async && asyncLoadSupport) {
             m_syncLoadTaskId = SR_UTILS_NS::TaskManager::Instance().ExecuteAsync([loadInfo, pWeak = GetWeakThis<Texture>(), path = GetResourcePath()](auto&&) {
                 SR_TRACY_ZONE_N("Texture::LoadAsync");
                 SR_TRACY_ZONE_TEXT(path);
@@ -238,7 +253,8 @@ namespace SR_GTYPES_NS {
         createInfo.imageSize = m_textureData->GetNumberOfBytes();
         createInfo.pData = m_textureData->GetData();
         createInfo.width = m_textureData->GetWidth();
-        createInfo.height = m_textureData->GetHeight();
+        createInfo.height = GetHeight();
+        createInfo.arrayLayers = m_arrayLayers;
         createInfo.compression = m_textureData->GetInfo().compression;
         createInfo.preparedMipChain = m_textureData->GetInfo().preparedMipChain;
         createInfo.format = createInfo.preparedMipChain ? m_textureData->GetInfo().format : m_format;
@@ -246,7 +262,7 @@ namespace SR_GTYPES_NS {
         createInfo.filter = m_activeImageMetaInfo.filter;
         createInfo.addressMode = m_activeImageMetaInfo.addressMode;
         createInfo.cpuUsage = m_activeImageMetaInfo.cpuUsage;
-        createInfo.async = m_activeImageMetaInfo.loadMode == SR_UTILS_NS::ResourceLoadMode::Async;
+        createInfo.async = m_activeImageMetaInfo.loadMode == SR_UTILS_NS::ResourceLoadMode::Async && !IsArray();
         createInfo.pTexture = this;
 
     #ifdef SR_USE_VULKAN
@@ -366,8 +382,69 @@ namespace SR_GTYPES_NS {
         return pTexture;
     }
 
+    Texture::Ptr Texture::LoadArrayFromMemory(const SR_UTILS_NS::String& data, const ImageMetaInfo& meta) {
+        auto&& pTexture = LoadFromMemory(data, meta);
+        if (pTexture) {
+            pTexture->m_arrayLayers = 1;
+        }
+        return pTexture;
+    }
+
+    SR_HTYPES_NS::Ref<TextureData> Texture::LoadArrayLayers(const SR_UTILS_NS::Path& path, const TextureLoadInfo& info, uint32_t& layers) {
+        SR_TRACY_ZONE;
+        SR_TRACY_ZONE_TEXT(path);
+
+        layers = 0;
+
+        auto&& fullPath = SR_UTILS_NS::ResourceManager::Instance().GetResPath().Concat(path);
+        SR_UTILS_NS::SRADeserializer deserializer;
+        if (!deserializer.LoadFromFile(fullPath)) {
+            SR_ERROR("Texture::LoadArrayLayers() : failed to read \"{}\"!", path);
+            return nullptr;
+        }
+
+        TextureArrayDescription description;
+        if (!description.Load(deserializer) || description.layers.empty()) {
+            SR_ERROR("Texture::LoadArrayLayers() : \"{}\" has no layers!", path);
+            return nullptr;
+        }
+
+        SR_UTILS_NS::Vector<TextureData::Ptr> layersData;
+        layersData.reserve(description.layers.size());
+
+        for (auto&& layerPath : description.layers) {
+            auto&& pLayer = TextureLoader::Load(layerPath, info);
+            if (!pLayer) {
+                SR_ERROR("Texture::LoadArrayLayers() : failed to load layer \"{}\" of \"{}\"!", layerPath, path);
+                return nullptr;
+            }
+
+            if (!layersData.empty() && (pLayer->GetWidth() != layersData[0]->GetWidth() || pLayer->GetHeight() != layersData[0]->GetHeight()
+                || pLayer->GetNumberOfBytes() != layersData[0]->GetNumberOfBytes())) {
+                SR_ERROR("Texture::LoadArrayLayers() : layer \"{}\" is {}x{}, but the first layer of \"{}\" is {}x{}! All layers must be the same size.",
+                    layerPath, pLayer->GetWidth(), pLayer->GetHeight(), path, layersData[0]->GetWidth(), layersData[0]->GetHeight());
+                return nullptr;
+            }
+
+            layersData.emplace_back(pLayer);
+        }
+
+        const uint64_t layerSize = layersData[0]->GetNumberOfBytes();
+        auto&& pData = new uint8_t[layerSize * layersData.size()];
+        for (uint64_t i = 0; i < layersData.size(); ++i) {
+            std::memcpy(pData + layerSize * i, layersData[i]->GetData(), layerSize);
+        }
+
+        layers = static_cast<uint32_t>(layersData.size());
+
+        return TextureData::Create(layersData[0]->GetWidth(), layersData[0]->GetHeight() * layers, pData, [](uint8_t* pBytes) {
+            delete[] pBytes;
+        }, layersData[0]->GetInfo());
+    }
+
     void* Texture::GetDescriptor() {
-        if (!CanBeUsed()) {
+        /// превью ImGui ждёт вид 2D
+        if (!CanBeUsed() || IsArray()) {
             return nullptr;
         }
 
@@ -409,7 +486,10 @@ namespace SR_GTYPES_NS {
             SRHalt("Texture::GetHeight() : the texture is still loading asynchronously!");
             return 0;
         }
-        return m_textureData ? m_textureData->GetHeight() : 0;
+        if (!m_textureData) {
+            return 0;
+        }
+        return IsArray() ? m_textureData->GetHeight() / m_arrayLayers : m_textureData->GetHeight();
     }
 
     uint32_t Texture::GetChannels() const noexcept {
