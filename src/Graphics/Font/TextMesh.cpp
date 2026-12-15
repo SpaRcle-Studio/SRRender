@@ -310,6 +310,14 @@ namespace SR_GTYPES_NS {
     }
 
     SR_MATH_NS::FRect TextMesh::GetTextBounds() {
+        SR_MATH_NS::FVector2 layoutSize;
+        if (auto&& pRect = GetTransformAs<SR_UTILS_NS::TransformRect>()) {
+            layoutSize = pRect->GetLayoutRect().Size();
+        }
+        if (m_textBoundsRevision == m_layoutInputRevision && m_textBoundsLayoutSize == layoutSize) {
+            return m_textBounds;
+        }
+
         SR_TRACY_ZONE;
         SR_UTILS_NS::Vector<PositionedGlyph> glyphs;
         SR_UTILS_NS::Vector<float_t> scales;
@@ -326,9 +334,7 @@ namespace SR_GTYPES_NS {
         context.pGraphemes = &m_glyphGraphemes;
         context.horizontalAlignment = m_horizontalAlignment;
         context.verticalAlignment = m_verticalAlignment;
-        if (auto&& pRect = GetTransformAs<SR_UTILS_NS::TransformRect>()) {
-            context.layoutSize = pRect->GetLayoutRect().Size();
-        }
+        context.layoutSize = layoutSize;
         TextMeshDetails::CalculateGlyphPlacements(*m_font.GetResource(), glyphs, context, placements);
         TextMeshDetails::Bounds bounds;
         for (auto&& placement : placements) {
@@ -336,7 +342,10 @@ namespace SR_GTYPES_NS {
                 bounds.IncludeQuad(placement.pos.x, placement.pos.y, placement.size);
             }
         }
-        return bounds.IsValid() ? SR_MATH_NS::FRect(bounds.minX, bounds.minY, bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) : SR_MATH_NS::FRect();
+        m_textBounds = bounds.IsValid() ? SR_MATH_NS::FRect(bounds.minX, bounds.minY, bounds.maxX - bounds.minX, bounds.maxY - bounds.minY) : SR_MATH_NS::FRect();
+        m_textBoundsRevision = m_layoutInputRevision;
+        m_textBoundsLayoutSize = layoutSize;
+        return m_textBounds;
     }
 
     void TextMesh::OnDestroy() {

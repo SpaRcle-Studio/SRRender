@@ -93,6 +93,11 @@ namespace SR_GRAPH_NS {
         }
         else {
             for (auto pIt = std::begin(resourceList); pIt != std::end(resourceList); ) {
+                if (*pIt && (*pIt)->GetCountUses() != 1) {
+                    ++pIt;
+                    continue;
+                }
+
                 auto pResource = *pIt;
                 if (!pResource) {
                     SRHalt("Resource is nullptr!");
@@ -100,26 +105,21 @@ namespace SR_GRAPH_NS {
                     continue;
                 }
 
-                if (pResource->GetCountUses() == 1) {
-                    pResource->Execute([&]() {
-                        SRAssert(pResource->GetContainerParents().empty());
-                        /// Ресурс необязательно имеет видеопамять, а лишь содержит другие ресурсы, например материал.
-                        if (auto&& pGraphicsResource = dynamic_cast<Memory::IGraphicsResource*>(pResource.Get())) {
-                            pGraphicsResource->DeInitGraphicsResource();
-                        }
-                        else {
-                            SRHalt("Resource is not IGraphicsResource!");
-                        }
-                        pResource->RemoveUsePoint();
-                        pIt = resourceList.erase(pIt);
-                        /// После освобождения ресурса необходимо перестроить все контекстные сцены рендера.
-                        dirty |= true;
-                        return true;
-                    });
-                }
-                else {
-                    ++pIt;
-                }
+                pResource->Execute([&]() {
+                    SRAssert(pResource->GetContainerParents().empty());
+                    /// Ресурс необязательно имеет видеопамять, а лишь содержит другие ресурсы, например материал.
+                    if (auto&& pGraphicsResource = dynamic_cast<Memory::IGraphicsResource*>(pResource.Get())) {
+                        pGraphicsResource->DeInitGraphicsResource();
+                    }
+                    else {
+                        SRHalt("Resource is not IGraphicsResource!");
+                    }
+                    pResource->RemoveUsePoint();
+                    pIt = resourceList.erase(pIt);
+                    /// После освобождения ресурса необходимо перестроить все контекстные сцены рендера.
+                    dirty |= true;
+                    return true;
+                });
             }
         }
 

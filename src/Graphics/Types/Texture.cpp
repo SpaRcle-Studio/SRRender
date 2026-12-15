@@ -552,8 +552,6 @@ namespace SR_GTYPES_NS {
     }
 
     void Texture::PrepareFrame() {
-        SR_TRACY_ZONE;
-
         auto&& pRenderContext = GetRenderContext();
         if (!pRenderContext) {
             return;
@@ -572,6 +570,8 @@ namespace SR_GTYPES_NS {
         else if (m_imageMetaInfo == m_activeImageMetaInfo) {
             return;
         }
+
+        SR_TRACY_ZONE;
 
         pRenderContext->SetDirty();
         SetImageMetaInfoInternal(m_imageMetaInfo);

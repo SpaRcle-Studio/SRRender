@@ -135,6 +135,9 @@ namespace SR_GTYPES_NS {
         float_t m_measuredWrapWidth = 0.f;
         SR_MATH_NS::FVector2 m_calculatedLayoutSize;
         uint64_t m_layoutInputRevision = 0;
+        SR_UTILS_NS::Optional<uint64_t> m_textBoundsRevision;
+        SR_MATH_NS::FVector2 m_textBoundsLayoutSize;
+        SR_MATH_NS::FRect m_textBounds;
         SR_MATH_NS::FVector4 m_characterEffect;
         SR_UTILS_NS::Subscription m_onFontReloadedSubscription;
         SR_UTILS_NS::Subscription m_onLanguageChangedSubscription;
