@@ -2,8 +2,6 @@
 // Created by Nikita on 03.12.2020.
 //
 
-#define STB_IMAGE_IMPLEMENTATION
-
 #include <Graphics/Loaders/TextureLoader.h>
 #include <Graphics/Types/Texture.h>
 #include <Graphics/Loaders/TextureContainer.h>
@@ -17,8 +15,8 @@
 #include <Enum/TextureCompression.hpp>
 #include <Enum/ImageFormat.hpp>
 
-#include <stbi/stb_image.c> /// NOLINT
-#include <stbi/stb_image_write.c> /// NOLINT
+#include <stbi/stb_image.h>
+#include <stbi/stb_image_write.h>
 
 #ifdef SR_RENDER_USE_LIBSPNG
     #include <spng.h>
@@ -258,31 +256,75 @@ namespace SR_GRAPH_NS {
             return nullptr;
         }
         const uint64_t pixelCount = uint64_t(width) * height;
-        auto&& pPixels = static_cast<uint8_t*>(SRMalloc(pixelCount * info.channels));
-        if (!pPixels) {
+        uint8_t* pPixels = pSource;
+        if (info.channels != 4) {
+            pPixels = AllocatePixels(pixelCount * info.channels);
+            if (pPixels) {
+                PackChannels(pSource, pPixels, pixelCount, info.channels);
+            }
             Free(pSource, info.loadMode);
-            return nullptr;
-        }
-        for (uint64_t pixel = 0; pixel < pixelCount; ++pixel) {
-            for (uint32_t channel = 0; channel < info.channels; ++channel) {
-                pPixels[pixel * info.channels + channel] = pSource[pixel * 4 + channel];
-            }
-            if (info.disableAlphaChannel && info.channels == 4) {
-                pPixels[pixel * 4 + 3] = 255;
+            if (!pPixels) {
+                return nullptr;
             }
         }
-        Free(pSource, info.loadMode);
+        else if (info.disableAlphaChannel) {
+            auto&& pEnd = pPixels + pixelCount * 4;
+            for (auto pAlpha = pPixels + 3; pAlpha < pEnd; pAlpha += 4) {
+                *pAlpha = 255;
+            }
+        }
         uint32_t maxMips = 1;
         for (uint32_t dimension = std::max(width, height); dimension > 1; dimension /= 2) {
             ++maxMips;
         }
         info.mips = info.mips == 0 ? maxMips : std::min(info.mips, maxMips);
         info.compression = TextureCompression::None;
-        auto pTextureData = TextureData::Create(width, height, pPixels, [](uint8_t* pData) {
-            SRFree(pData);
+        auto pTextureData = TextureData::Create(width, height, pPixels, [isSourceBuffer = info.channels == 4, mode = info.loadMode](uint8_t* pData) {
+            if (isSourceBuffer) {
+                TextureLoader::Free(pData, mode);
+            }
+            else {
+                TextureLoader::FreePixels(pData);
+            }
         }, std::move(info));
         pTextureData->SetPath(path);
         return pTextureData;
+    }
+
+    uint8_t* TextureLoader::AllocatePixels(uint64_t size) {
+        SR_TRACY_ZONE;
+    #if defined(SR_MSVC) && defined(_DEBUG)
+        return static_cast<uint8_t*>(_malloc_base(size));
+    #else
+        return static_cast<uint8_t*>(SRMalloc(size));
+    #endif
+    }
+
+    void TextureLoader::FreePixels(uint8_t* pPixels) {
+        SR_TRACY_ZONE;
+    #if defined(SR_MSVC) && defined(_DEBUG)
+        _free_base(pPixels);
+    #else
+        SRFree(pPixels);
+    #endif
+    }
+
+    void TextureLoader::PackChannels(const uint8_t* pSource, uint8_t* pTarget, uint64_t pixelCount, uint8_t channels) {
+        SR_TRACY_ZONE;
+
+        auto&& pSourceEnd = pSource + pixelCount * 4;
+
+        if (channels == 2) {
+            for (; pSource != pSourceEnd; pSource += 4, pTarget += 2) {
+                pTarget[0] = pSource[0];
+                pTarget[1] = pSource[1];
+            }
+        }
+        else {
+            for (; pSource != pSourceEnd; pSource += 4, ++pTarget) {
+                *pTarget = *pSource;
+            }
+        }
     }
 
     bool TextureLoader::ReadSourceInfo(SR_UTILS_NS::StringView bytes, TextureSourceInfo& info) {

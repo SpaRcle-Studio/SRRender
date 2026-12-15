@@ -1,4 +1,4 @@
-set(MSDFGEN_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/libs/msdfgen)
+set(MSDFGEN_ROOT ${CMAKE_CURRENT_LIST_DIR}/../libs/msdfgen)
 message(STATUS "Including msdfgen from ${MSDFGEN_ROOT}")
 set(MSDFGEN_BUILD_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 

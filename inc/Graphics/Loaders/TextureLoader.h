@@ -74,6 +74,10 @@ namespace SR_GRAPH_NS {
         static SR_UTILS_NS::String EncodeRgbPng(const uint8_t* pPixels, uint32_t width, uint32_t height);
         static SR_UTILS_NS::String EncodeRgbaPng(const uint8_t* pPixels, uint32_t width, uint32_t height);
 
+        /// Большие буферы пикселей: в отладочной CRT - мимо malloc, который заполняет блок под общей блокировкой кучи
+        static uint8_t* AllocatePixels(uint64_t size);
+        static void FreePixels(uint8_t* pPixels);
+
         static bool Free(uint8_t* data, TextureLoadMode mode);
         static uint8_t* LoadRaw(SR_UTILS_NS::StringView buffer, uint32_t& width, uint32_t& height, uint8_t& channels, const SR_UTILS_NS::Path& path, TextureLoadMode mode);
         static int GetAlignedChannels(ImageFormat format);
@@ -83,6 +87,8 @@ namespace SR_GRAPH_NS {
         static TextureData::Ptr LoadSource(const SR_UTILS_NS::Path& path, SR_UTILS_NS::StringView bytes, TextureLoadInfo info);
         static TextureData::Ptr LoadPrepared(const SR_UTILS_NS::Path& path, const TextureLoadInfo& info);
         static TextureData::Ptr LoadHalf(SR_UTILS_NS::StringView bytes, TextureLoadInfo info);
+        /// RGBA8 -> первый или первые два канала
+        static void PackChannels(const uint8_t* pSource, uint8_t* pTarget, uint64_t pixelCount, uint8_t channels);
 
     };
 }

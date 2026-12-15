@@ -172,34 +172,32 @@ namespace SR_GTYPES_NS {
         loadInfo.channels = loadInfo.preparedVariants.empty() ? TextureLoader::GetAlignedChannels(m_format) : 4;
         loadInfo.disableAlphaChannel = metaInfo.disableAlphaChannel;
 
-        if (GetResourcePath().GetExtensionView() == "srtexarray") {
+        const bool isTextureArray = GetResourcePath().GetExtensionView() == "srtexarray";
+        if (isTextureArray) {
             loadInfo.preparedVariants.clear();
             loadInfo.preparedHashes.clear();
             loadInfo.supportedFormats.clear();
             loadInfo.channels = TextureLoader::GetAlignedChannels(m_format);
-
-            uint32_t layers = 0;
-            m_textureData = LoadArrayLayers(GetResourcePath(), loadInfo, layers);
-            m_arrayLayers = layers;
-            if (!m_textureData) {
-                SR_ERROR("Texture::Load() : failed to load texture array \"{}\"!", GetResourcePath());
-                hasErrors |= true;
-            }
         }
-        else if (metaInfo.loadMode == SR_UTILS_NS::ResourceLoadMode::Async && asyncLoadSupport) {
-            m_syncLoadTaskId = SR_UTILS_NS::TaskManager::Instance().ExecuteAsync([loadInfo, pWeak = GetWeakThis<Texture>(), path = GetResourcePath()](auto&&) {
+
+        if (metaInfo.loadMode == SR_UTILS_NS::ResourceLoadMode::Async && asyncLoadSupport) {
+            m_syncLoadTaskId = SR_UTILS_NS::TaskManager::Instance().ExecuteAsync([loadInfo, isTextureArray, pWeak = GetWeakThis<Texture>(), path = GetResourcePath()](auto&&) {
                 SR_TRACY_ZONE_N("Texture::LoadAsync");
                 SR_TRACY_ZONE_TEXT(path);
                 if (auto&& pStrong = pWeak.Lock()) {
-                    pStrong->OnAsyncLoaded(TextureLoader::Load(path, loadInfo));
+                    uint32_t layers = 0;
+                    auto&& pTextureData = isTextureArray ? LoadArrayLayers(path, loadInfo, layers) : TextureLoader::Load(path, loadInfo);
+                    pStrong->OnAsyncLoaded(std::move(pTextureData), layers);
                 }
             }, SR_UTILS_NS::TaskPriority::Normal);
             SR_UTILS_NS::TaskManager::Instance().SetDescription(*m_syncLoadTaskId, GetResourceId());
         }
         else {
-            m_textureData = TextureLoader::Load(GetResourcePath(), loadInfo);
+            uint32_t layers = 0;
+            m_textureData = isTextureArray ? LoadArrayLayers(GetResourcePath(), loadInfo, layers) : TextureLoader::Load(GetResourcePath(), loadInfo);
+            m_arrayLayers = layers;
             if (!m_textureData) {
-                SR_ERROR("Texture::Load() : failed to load texture!");
+                SR_ERROR("Texture::Load() : failed to load texture \"{}\"!", GetResourcePath());
                 hasErrors |= true;
             }
         }
@@ -318,10 +316,11 @@ namespace SR_GTYPES_NS {
         m_imageMetaInfo = m_activeImageMetaInfo = meta;
     }
 
-    void Texture::OnAsyncLoaded(SR_HTYPES_NS::Ref<TextureData>&& pTextureData) {
+    void Texture::OnAsyncLoaded(SR_HTYPES_NS::Ref<TextureData>&& pTextureData, uint32_t arrayLayers) {
         SR_TRACY_ZONE;
 
         m_textureData = std::move(pTextureData);
+        m_arrayLayers = arrayLayers;
         if (!m_textureData) {
             SR_ERROR("Texture::OnAsyncLoaded() : failed to load texture asynchronously!");
             m_hasErrors = true;
@@ -401,7 +400,7 @@ namespace SR_GTYPES_NS {
             return;
         }
 
-        std::array<std::array<uint8_t, 256>, 3> table = { };
+        uint8_t table[3][256] = { };
         for (uint32_t channel = 0; channel < 3; ++channel) {
             for (uint32_t value = 0; value < 256; ++value) {
                 float_t linear = static_cast<float_t>(value) / 255.f;
@@ -466,7 +465,12 @@ namespace SR_GTYPES_NS {
         }
 
         const uint64_t layerSize = layersData[0]->GetNumberOfBytes();
-        auto&& pData = new uint8_t[layerSize * layersData.size()];
+        auto&& pData = TextureLoader::AllocatePixels(layerSize * layersData.size());
+        if (!pData) {
+            SR_ERROR("Texture::LoadArrayLayers() : failed to allocate memory for \"{}\"!", path);
+            return nullptr;
+        }
+
         for (uint64_t i = 0; i < layersData.size(); ++i) {
             std::memcpy(pData + layerSize * i, layersData[i]->GetData(), layerSize);
             TintArrayLayer(pData + layerSize * i, layerSize, info, description.layers[i].color);
@@ -475,7 +479,7 @@ namespace SR_GTYPES_NS {
         layers = static_cast<uint32_t>(layersData.size());
 
         return TextureData::Create(layersData[0]->GetWidth(), layersData[0]->GetHeight() * layers, pData, [](uint8_t* pBytes) {
-            delete[] pBytes;
+            TextureLoader::FreePixels(pBytes);
         }, layersData[0]->GetInfo());
     }
 

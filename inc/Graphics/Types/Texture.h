@@ -89,7 +89,7 @@ namespace SR_GTYPES_NS {
         bool Calculate();
         void FreeTextureData();
         void SetImageMetaInfoInternal(const ImageMetaInfo& meta);
-        void OnAsyncLoaded(SR_HTYPES_NS::Ref<TextureData>&& pTextureData);
+        void OnAsyncLoaded(SR_HTYPES_NS::Ref<TextureData>&& pTextureData, uint32_t arrayLayers);
 
     public:
         /// Слои .srtexarray друг под другом в одних данных (высота - слой × число слоёв). nullptr - ошибка

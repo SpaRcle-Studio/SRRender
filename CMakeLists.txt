@@ -157,11 +157,14 @@ endif()
 if (SR_RENDER_USE_MSDFGEN)
     target_compile_definitions(Graphics PUBLIC SR_RENDER_USE_MSDFGEN)
 
-    include(cmake/msdfgen.cmake)
+    SR_ADD_OPTIMIZED_SUBDIRECTORY(${CMAKE_CURRENT_SOURCE_DIR}/cmake/msdfgen ${CMAKE_CURRENT_BINARY_DIR}/msdfgen)
 
     target_link_libraries(Graphics PUBLIC msdfgen-core msdfgen-ext)
     target_include_directories(Graphics PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/libs)
 endif()
+
+SR_ADD_OPTIMIZED_SUBDIRECTORY(${CMAKE_CURRENT_SOURCE_DIR}/cmake/stb ${CMAKE_CURRENT_BINARY_DIR}/stb)
+target_link_libraries(Graphics PRIVATE SRStb)
 
 if (SR_EMSCRIPTEN)
     add_definitions(-DSR_RENDER_USE_WEBGPU)
@@ -200,7 +203,7 @@ if (SR_RENDER_USE_GLSL_LANG_LIB)
     set(ENABLE_GLSLANG_JS OFF CACHE BOOL "" FORCE)
     set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
 
-    add_subdirectory(libs/glslang)
+    SR_ADD_OPTIMIZED_SUBDIRECTORY(${CMAKE_CURRENT_SOURCE_DIR}/libs/glslang ${CMAKE_CURRENT_BINARY_DIR}/libs/glslang)
     target_link_libraries(Graphics PUBLIC glslang SPIRV)
     target_include_directories(Graphics PUBLIC libs/glslang/glslang/Public)
     target_include_directories(Graphics PUBLIC libs/glslang/SPIRV)

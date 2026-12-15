@@ -2821,14 +2821,21 @@ namespace SR_GRAPH_NS {
             static_cast<SR_GRAPH_NS::VulkanKernel*>(m_kernel)->TerminateIfDeviceLost();
         }
 
-        if (!m_asyncTextureCreateInfos.empty()) {
+        constexpr auto asyncTexturesBudget = std::chrono::milliseconds(4);
+        const auto asyncTexturesStart = std::chrono::steady_clock::now();
+        bool isDeviceIdle = false;
+
+        while (!m_asyncTextureCreateInfos.empty() && std::chrono::steady_clock::now() - asyncTexturesStart < asyncTexturesBudget) {
             SRTextureCreateInfo createInfo = m_asyncTextureCreateInfos.back();
             m_asyncTextureCreateInfos.pop_back();
 
             if (createInfo.pTexture && !createInfo.pTexture->IsDestroyed()) {
-                m_kernel->WaitAllFences();
-                m_kernel->WaitIdle();
-                m_kernel->WaitDeviceIdle();
+                if (!isDeviceIdle) {
+                    m_kernel->WaitAllFences();
+                    m_kernel->WaitIdle();
+                    m_kernel->WaitDeviceIdle();
+                    isDeviceIdle = true;
+                }
 
                 SR_LOG("VulkanPipeline::PrepareFrame() : processing async texture \"{}\" creation...", createInfo.pTexture->GetResourceId());
                 createInfo.async = false;
