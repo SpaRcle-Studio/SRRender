@@ -16,11 +16,11 @@ namespace SR_GTYPES_NS {
     }
 
     bool IndexedMesh::Calculate() {
-        SR_TRACY_ZONE;
-
         if (IsCalculated()) {
             return true;
         }
+
+        SR_TRACY_ZONE;
 
         FreeVideoMemory();
 

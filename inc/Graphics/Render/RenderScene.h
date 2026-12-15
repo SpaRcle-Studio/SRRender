@@ -149,6 +149,8 @@ namespace SR_GRAPH_NS {
 
         void SortCameras();
 
+        void UpdateWorldParams();
+
         void PrepareFrame();
         void Overlay();
         void PrepareRender();
@@ -188,6 +190,14 @@ namespace SR_GRAPH_NS {
         bool m_dirtyCameras = true;
         bool m_hasDrawData  = false;
         bool m_bOverlay     = false;
+
+        /// Параметры мира для uniform'ов действуют только внутри Render: между кадрами сцена меняется
+        bool m_isWorldParamsCached = false;
+        mutable bool m_hasWorldShapeParams = false;
+        mutable SR_MATH_NS::FVector3 m_worldShapeViewPosition;
+        mutable SR_MATH_NS::FVector4 m_worldShapeParams;
+        SR_MATH_NS::FVector3 m_worldOrigin;
+        SR_MATH_NS::FVector4 m_skyRotation;
 
         uint64_t m_frameClock = 0;
 

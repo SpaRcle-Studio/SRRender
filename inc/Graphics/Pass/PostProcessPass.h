@@ -61,6 +61,7 @@ namespace SR_GRAPH_NS {
         bool m_dirtyShader = true;
         bool m_isRendered = false;
         SR_SRSL_NS::ShaderParams m_shaderParams;
+        uint64_t m_shaderMacrosRevision = 0;
 
         /// @property
         uint32_t m_vertices = 3;

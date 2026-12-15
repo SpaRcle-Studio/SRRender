@@ -519,6 +519,8 @@ namespace SR_GRAPH_NS {
             block.m_data = new Memory::ShaderUBOBlock::SubBlock[block.m_dataCount];
             marshal.ReadBlock(block.m_data);
         }
+
+        block.BuildLookup();
     }
 
     uint64_t ShaderCache::GetVersion() {

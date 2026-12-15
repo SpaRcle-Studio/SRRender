@@ -100,6 +100,10 @@ namespace SR_GTYPES_NS {
         virtual bool Bind() { return true; }
         virtual void UseSSBO() { }
 
+    protected:
+        /// false - активный объект не попадает в очереди рендера. При смене значения регистрацию меняет сам объект
+        SR_NODISCARD virtual bool IsRegistrationAllowed() const noexcept { return true; }
+
     private:
         IRenderComponentInternalData& GetInternalData() const;
         void MarkCullingDirty();

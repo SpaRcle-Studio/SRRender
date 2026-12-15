@@ -131,7 +131,6 @@ namespace SR_GTYPES_NS {
     }
 
     bool TextMesh::Calculate() {
-        SR_TRACY_ZONE;
         SR_MATH_NS::FVector2 layoutSize;
         if (auto&& pRect = GetTransformAs<SR_UTILS_NS::TransformRect>()) {
             layoutSize = pRect->GetLayoutRect().Size();
@@ -142,6 +141,9 @@ namespace SR_GTYPES_NS {
         if (m_isCalculated) {
             return true;
         }
+
+        SR_TRACY_ZONE;
+
         if (!m_onFontReloadedSubscription.IsValid()) {
             m_onFontReloadedSubscription = SR_UTILS_NS::Broadcaster::Instance().Subscribe(SR_UTILS_NS::Events::EVENT_ON_FONT_RELOADED_ID, [this](auto&&) {
                 OnTextDirty();

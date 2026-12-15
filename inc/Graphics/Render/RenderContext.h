@@ -118,6 +118,8 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD const RenderScenes& GetScenes() const noexcept { return m_scenes; }
         SR_NODISCARD const RenderSettingsPreset& GetSettingsPreset() const noexcept;
         SR_NODISCARD const Definitions& GetShaderMacros() const;
+        /// Меняется вместе с GetShaderMacros, никогда не 0
+        SR_NODISCARD uint64_t GetShaderMacrosRevision() const noexcept { return m_shaderMacrosRevision; }
         SR_NODISCARD const RenderSettings& GetSettings() const noexcept;
         SR_NODISCARD const ActiveGraphicsSettings& GetActiveGraphicsSettings() const noexcept { return m_activeGraphicsSettings; }
         SR_NODISCARD ActiveGraphicsSettings& GetActiveGraphicsSettings() noexcept { return m_activeGraphicsSettings; }
@@ -158,6 +160,7 @@ namespace SR_GRAPH_NS {
         std::vector<TexturePtr> m_textures;
         std::vector<SkyboxPtr> m_skyboxes;
         Definitions m_definitions;
+        uint64_t m_shaderMacrosRevision = 1;
 
         std::vector<SR_GTYPES_NS::RenderTarget*> m_renderTargets;
 

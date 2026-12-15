@@ -174,7 +174,7 @@ namespace SR_GTYPES_NS {
             info.pObject = this;
             pRenderScene->ReRegister(info);
         }
-        else if (pRenderScene) {
+        else if (pRenderScene && IsRegistrationAllowed()) {
             pRenderScene->Register(this);
         }
     }

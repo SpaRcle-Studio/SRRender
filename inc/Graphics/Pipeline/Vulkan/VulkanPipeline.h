@@ -226,6 +226,9 @@ namespace SR_GRAPH_NS {
         EvoVulkan::Complexes::FrameBuffer* m_currentVkFrameBuffer = nullptr;
         EvoVulkan::Complexes::Shader* m_currentVkShader = nullptr;
         EvoVulkan::Complexes::Shader* m_lastVkShader = nullptr;
+        /// Хендл зависит и от кадрового буфера, поэтому кеш действует только внутри render pass
+        mutable const SR_GTYPES_NS::Shader* m_pCachedHandleShader = nullptr;
+        mutable void* m_cachedShaderHandle = nullptr;
         EvoVulkan::Core::VulkanKernel* m_kernel = nullptr;
 
         VulkanTools::MemoryManager* m_memory = nullptr;

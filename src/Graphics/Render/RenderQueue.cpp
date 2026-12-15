@@ -592,7 +592,7 @@ namespace SR_GRAPH_NS {
             return false;
         }
 
-        auto&& cullingData = m_renderStrategy->GetCullingData();
+        auto&& pCullingData = m_renderStrategy->GetCullingData().data();
 
         bool changed = false;
 
@@ -604,7 +604,7 @@ namespace SR_GRAPH_NS {
                 continue;
             }
 
-            auto&& data = cullingData[pState->poolId];
+            auto&& data = pCullingData[pState->poolId];
 
             bool isVisible = true;
 

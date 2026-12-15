@@ -91,7 +91,52 @@ namespace SR_GRAPH_NS::Memory {
         if (m_size > 0) SR_LIKELY_ATTRIBUTE {
             m_memory = AllocMemory(m_size);
         }
+        BuildLookup();
         m_initialized = true;
+    }
+
+    void ShaderUBOBlock::BuildLookup() {
+        m_lookup.clear();
+
+        if (m_dataCount == 0) {
+            return;
+        }
+
+        uint32_t capacity = 8;
+        while (capacity < m_dataCount * 2) {
+            capacity *= 2;
+        }
+
+        m_lookup.resize(capacity, SR_UINT32_MAX);
+
+        for (uint32_t i = 0; i < m_dataCount; ++i) {
+            const uint64_t hashId = m_data[i].hashId;
+            uint32_t slot = static_cast<uint32_t>(hashId ^ (hashId >> 32u)) & (capacity - 1);
+            while (m_lookup[slot] != SR_UINT32_MAX) {
+                slot = (slot + 1) & (capacity - 1);
+            }
+            m_lookup[slot] = i;
+        }
+    }
+
+    const ShaderUBOBlock::SubBlock* ShaderUBOBlock::FindField(uint64_t hashId) const noexcept {
+        if (m_lookup.empty()) SR_UNLIKELY_ATTRIBUTE {
+            return nullptr;
+        }
+
+        const uint32_t* pLookup = m_lookup.data();
+        const uint32_t mask = static_cast<uint32_t>(m_lookup.size()) - 1;
+        uint32_t slot = static_cast<uint32_t>(hashId ^ (hashId >> 32u)) & mask;
+
+        while (pLookup[slot] != SR_UINT32_MAX) {
+            const SubBlock* pSubBlock = m_data + pLookup[slot];
+            if (pSubBlock->hashId == hashId) {
+                return pSubBlock;
+            }
+            slot = (slot + 1) & mask;
+        }
+
+        return nullptr;
     }
 
     void ShaderUBOBlock::DeInit() {
@@ -108,6 +153,7 @@ namespace SR_GRAPH_NS::Memory {
         m_dataCount = 0;
         m_alignedBlock = 0;
 
+        m_lookup.clear();
         m_defaultValues.clear();
 
         m_initialized = false;
@@ -120,17 +166,17 @@ namespace SR_GRAPH_NS::Memory {
 
         SRAssert(m_initialized);
 
-        for (uint32_t i = 0; i < m_dataCount; ++i) {
-            SubBlock& pSubBlock = m_data[i];
-            if (pSubBlock.hashId == hashId) SR_UNLIKELY_ATTRIBUTE {
-                if (pSubBlock.offset + pSubBlock.size > m_size) SR_UNLIKELY_ATTRIBUTE {
-                    SRHalt("Sub block is out of range!");
-                    return;
-                }
-                memcpy(m_memory + pSubBlock.offset, pData, pSubBlock.size);
-                return;
-            }
+        const SubBlock* pSubBlock = FindField(hashId);
+        if (!pSubBlock) {
+            return;
         }
+
+        if (pSubBlock->offset + pSubBlock->size > m_size) SR_UNLIKELY_ATTRIBUTE {
+            SRHalt("Sub block is out of range!");
+            return;
+        }
+
+        memcpy(m_memory + pSubBlock->offset, pData, pSubBlock->size);
     }
 
     void ShaderUBOBlock::SetField(uint64_t hashId, const ShaderPropertyData& property) noexcept {
@@ -145,12 +191,7 @@ namespace SR_GRAPH_NS::Memory {
     }
 
     bool ShaderUBOBlock::HasField(uint64_t hashId) const noexcept {
-        for (uint32_t i = 0; i < m_dataCount; ++i) {
-            if (m_data[i].hashId == hashId) {
-                return true;
-            }
-        }
-        return false;
+        return FindField(hashId) != nullptr;
     }
 
     void ShaderUBOBlock::FreeMemory(char*& pMemory) {

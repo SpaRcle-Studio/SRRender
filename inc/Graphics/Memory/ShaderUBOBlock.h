@@ -57,6 +57,8 @@ namespace SR_GRAPH_NS::Memory {
         char* AllocMemory(uint64_t size);
         uint32_t OffsetBlock(uint32_t block);
         uint32_t TopAlign(uint32_t block);
+        void BuildLookup();
+        SR_NODISCARD const SubBlock* FindField(uint64_t hashId) const noexcept;
 
     private:
         uint32_t m_alignedBlock = 0;
@@ -66,6 +68,9 @@ namespace SR_GRAPH_NS::Memory {
 
         SubBlock* m_data = nullptr;
         uint32_t m_dataCount = 0;
+
+        /// Хеш-таблица индексов m_data с открытой адресацией, размер - степень двойки
+        SR_UTILS_NS::Vector<uint32_t> m_lookup;
 
         uint32_t m_size = 0;
         char* m_memory = nullptr;

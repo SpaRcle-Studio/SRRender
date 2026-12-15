@@ -98,6 +98,8 @@ namespace SR_GRAPH_NS {
     void RenderScene::Render() {
         SR_TRACY_ZONE_N("Render scene");
 
+        UpdateWorldParams();
+
         PrepareFrame();
 
         PrepareRender();
@@ -138,6 +140,18 @@ namespace SR_GRAPH_NS {
 
         Update();
         PostUpdate();
+
+        m_isWorldParamsCached = false;
+    }
+
+    void RenderScene::UpdateWorldParams() {
+        m_isWorldParamsCached = false;
+        m_hasWorldShapeParams = false;
+
+        m_worldOrigin = GetWorldOrigin();
+        m_skyRotation = GetSkyRotation();
+
+        m_isWorldParamsCached = true;
     }
 
     void RenderScene::SetDirty(const char* pCaller) {
@@ -201,10 +215,24 @@ namespace SR_GRAPH_NS {
     }
 
     SR_MATH_NS::FVector4 RenderScene::GetWorldShapeParams(const SR_MATH_NS::FVector3& viewPosition) const {
-        return SR_UTILS_NS::WorldShape::FindShaderParams(m_scene.Get(), viewPosition);
+        if (!m_isWorldParamsCached) {
+            return SR_UTILS_NS::WorldShape::FindShaderParams(m_scene.Get(), viewPosition);
+        }
+
+        if (!m_hasWorldShapeParams || std::memcmp(&m_worldShapeViewPosition, &viewPosition, sizeof(viewPosition)) != 0) {
+            m_worldShapeParams = SR_UTILS_NS::WorldShape::FindShaderParams(m_scene.Get(), viewPosition);
+            m_worldShapeViewPosition = viewPosition;
+            m_hasWorldShapeParams = true;
+        }
+
+        return m_worldShapeParams;
     }
 
     SR_MATH_NS::FVector3 RenderScene::GetWorldOrigin() const {
+        if (m_isWorldParamsCached) {
+            return m_worldOrigin;
+        }
+
         if (auto&& pFloatingOrigin = SR_UTILS_NS::FloatingOrigin::Find(m_scene.Get())) {
             return pFloatingOrigin->GetOriginApprox();
         }
@@ -212,6 +240,10 @@ namespace SR_GRAPH_NS {
     }
 
     SR_MATH_NS::FVector4 RenderScene::GetSkyRotation() const {
+        if (m_isWorldParamsCached) {
+            return m_skyRotation;
+        }
+
         return SR_UTILS_NS::CelestialSystem::FindSkyRotation(m_scene.Get());
     }
 

@@ -755,6 +755,8 @@ namespace SR_GRAPH_NS {
     }
 
     void RenderContext::SetMacro(SR_UTILS_NS::StringAtom define, std::optional<SR_UTILS_NS::StringView> value) {
+        ++m_shaderMacrosRevision;
+
         for (auto&& macro : m_definitions) {
             if (macro.define == define) {
                 if (value) {
@@ -772,10 +774,13 @@ namespace SR_GRAPH_NS {
     void RenderContext::RemoveMacro(SR_UTILS_NS::StringAtom define) {
         if (auto it = m_definitions.find_if([define](const auto& macro) { return macro.define == define; }); it != m_definitions.end()) {
             m_definitions.erase(it);
+            ++m_shaderMacrosRevision;
         }
     }
 
     void RenderContext::ReloadShaders() {
+        /// Макросы зависят и от пресета RenderSettings
+        ++m_shaderMacrosRevision;
         SR_UTILS_NS::ResourceManager::Instance().ReloadAll(SR_GTYPES_NS::Shader::GetClassStaticName());
         SR_UTILS_NS::Broadcaster::Instance().Broadcast(SR_UTILS_NS::Events::EVENT_ON_RENDER_SETTINGS_CHANGED_ID);
         SetDirty();

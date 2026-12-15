@@ -65,10 +65,14 @@ namespace SR_GRAPH_NS {
             return false;
         }
 
-        m_shaderParams.Clear();
-        auto&& macros = GetRenderContext()->GetShaderMacros();
-        for (auto&& [key, value] : macros) {
-            m_shaderParams.SetParam(key, value);
+        const uint64_t macrosRevision = GetRenderContext()->GetShaderMacrosRevision();
+        if (m_shaderMacrosRevision != macrosRevision) {
+            m_shaderMacrosRevision = macrosRevision;
+            m_shaderParams.Clear();
+            auto&& macros = GetRenderContext()->GetShaderMacros();
+            for (auto&& [key, value] : macros) {
+                m_shaderParams.SetParam(key, value);
+            }
         }
 
         SR_GTYPES_NS::Shader* pShader = m_material->GetShader(m_shaderParams);

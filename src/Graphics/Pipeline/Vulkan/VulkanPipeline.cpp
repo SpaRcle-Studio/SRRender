@@ -677,6 +677,7 @@ namespace SR_GRAPH_NS {
     void VulkanPipeline::UseShader(uint32_t shaderProgram) {
         Pipeline::UseShader(shaderProgram);
 
+        m_pCachedHandleShader = nullptr;
         m_internalData->currentDescriptorSet = VK_NULL_HANDLE;
         m_internalData->boundGraphicsDescriptorSet = VK_NULL_HANDLE;
 
@@ -1040,6 +1041,7 @@ namespace SR_GRAPH_NS {
 
     void VulkanPipeline::UnUseShader() {
         Super::UnUseShader();
+        m_pCachedHandleShader = nullptr;
         m_currentVkShader = nullptr;
         m_internalData->currentLayout = VK_NULL_HANDLE;
     }
@@ -2253,6 +2255,8 @@ namespace SR_GRAPH_NS {
             return false;
         }
 
+        m_pCachedHandleShader = nullptr;
+
         if (!m_internalData->renderPassBI.pClearValues) {
             SRHaltOnce("pClearValues is nullptr! Please, call ClearBuffers before BeginRender");
             return false;
@@ -3414,12 +3418,23 @@ namespace SR_GRAPH_NS {
             return nullptr;
         }
 
+        if (m_isRenderState && m_pCachedHandleShader == m_state.pShader) SR_LIKELY_ATTRIBUTE {
+            return m_cachedShaderHandle;
+        }
+
         auto&& shaderProgram = m_state.pShader->GetId();
         if (shaderProgram == SR_ID_INVALID) SR_UNLIKELY_ATTRIBUTE {
             return nullptr;
         }
 
-        return (void*)m_memory->GetShaderProgram(shaderProgram)->GetHandle();
+        void* pHandle = (void*)m_memory->GetShaderProgram(shaderProgram)->GetHandle();
+
+        if (m_isRenderState) {
+            m_pCachedHandleShader = m_state.pShader;
+            m_cachedShaderHandle = pHandle;
+        }
+
+        return pHandle;
     }
 
     void VulkanPipeline::WriteMemoryBarrier(MemoryBarrierType type) {

@@ -109,69 +109,37 @@ namespace SR_GRAPH_NS {
         return (n2n3 * (-p1.d) + n3n1 * (-p2.d) + n1n2 * (-p3.d)) / denom;
     }
 
-    bool IsOnOrForwardPlane(const SR_MATH_NS::AABB& box, const FrustumPlane& plane) {
-        // Compute the projection interval radius of b onto L(t) = b.c + t * p.n
-        const SR_MATH_NS::FVector3 extents = box.GetExtends();
-
-        const float_t r =
-            extents.x * plane.normalAbs.x +
-            extents.y * plane.normalAbs.y +
-            extents.z * plane.normalAbs.z;
-
-        return -r <= plane.Distance(box.GetCenter());
-    }
-
-    bool IsOnOrForwardPlane(const SR_MATH_NS::FVector3& extents, const SR_MATH_NS::FVector3& center, const FrustumPlane& plane) {
-        const float_t r =
-            extents.x * plane.normalAbs.x +
-            extents.y * plane.normalAbs.y +
-            extents.z * plane.normalAbs.z;
-
-        return -r <= plane.Distance(center);
-    }
-
     bool Frustum::IsAABBVisible(const SR_MATH_NS::AABB& box) const {
-        const SR_MATH_NS::FVector3 extents = box.GetExtends();
-        const SR_MATH_NS::FVector3 center = box.GetCenter();
-
-        for (const auto& plane : planes) {
-            if (!IsOnOrForwardPlane(extents, center, plane)) {
-                return false;
-            }
-        }
-        return true;
-
-        //for (const FrustumPlane& plane : planes) {
-        //    SR_MATH_NS::FVector3 positive = box.min;
-        //    if (plane.normal.x >= 0) positive.x = box.max.x;
-        //    if (plane.normal.y >= 0) positive.y = box.max.y;
-        //    if (plane.normal.z >= 0) positive.z = box.max.z;
-
-        //    if (plane.Distance(positive) < 0) {
-        //        return false;
-        //    }
-        //}
-        //return true;
+        return IsAABBVisible(box, 0.f);
     }
 
     bool Frustum::IsAABBVisible(const SR_MATH_NS::AABB& box, float_t expandFactor) const {
-        const SR_MATH_NS::FVector3 extents = box.GetExtends();
-        const SR_MATH_NS::FVector3 center = box.GetCenter();
+        const float_t centerX = (box.min.x + box.max.x) * 0.5f;
+        const float_t centerY = (box.min.y + box.max.y) * 0.5f;
+        const float_t centerZ = (box.min.z + box.max.z) * 0.5f;
+        const float_t extentX = (box.max.x - box.min.x) * 0.5f;
+        const float_t extentY = (box.max.y - box.min.y) * 0.5f;
+        const float_t extentZ = (box.max.z - box.min.z) * 0.5f;
+
+        const FrustumPlane* pPlanes = planes.data();
+        float_t distances[6];
+        float_t radiuses[6];
+
+        for (uint32_t i = 0; i < 6; ++i) {
+            const FrustumPlane& plane = pPlanes[i];
+            distances[i] = plane.normal.x * centerX + plane.normal.y * centerY + plane.normal.z * centerZ + plane.d;
+            radiuses[i] = plane.normalAbs.x * extentX + plane.normalAbs.y * extentY + plane.normalAbs.z * extentZ;
+        }
 
         /// Сумма расстояний до противоположных плоскостей линейна по точке и зависит только от глубины;
         /// за камерой отрицательна — там запаса нет
-        const float_t width = Left().Distance(center) + Right().Distance(center);
-        const float_t height = Top().Distance(center) + Bottom().Distance(center);
+        const float_t width = distances[FRUSTUM_SIDE_LEFT] + distances[FRUSTUM_SIDE_RIGHT];
+        const float_t height = distances[FRUSTUM_SIDE_TOP] + distances[FRUSTUM_SIDE_BOTTOM];
         const float_t section = width < height ? width : height;
         const float_t margin = section > 0.f ? section * expandFactor : 0.f;
 
-        for (auto&& plane : planes) {
-            const float_t r =
-                extents.x * plane.normalAbs.x +
-                extents.y * plane.normalAbs.y +
-                extents.z * plane.normalAbs.z;
-
-            if (plane.Distance(center) < -r - margin) {
+        for (uint32_t i = 0; i < 6; ++i) {
+            if (distances[i] < -radiuses[i] - margin) {
                 return false;
             }
         }
