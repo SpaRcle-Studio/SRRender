@@ -1461,6 +1461,16 @@ namespace SR_GRAPH_NS {
             gravity = TransformDirection(context.emitterInverseMatrix, gravity);
         }
 
+        /// Ветер увлекает частицу только поперёк вертикали: падение и подъём остаются за эффектом
+        const float_t windShare = effect.externalForces.enabled ? 1.f - std::exp(-SR_MAX(effect.externalForces.windInfluence, 0.f) * deltaTime) : 0.f;
+        SR_MATH_NS::FVector3 wind = context.wind;
+        SR_MATH_NS::FVector3 up = context.gravity * -1.f;
+        if (!isWorldSpace) {
+            wind = TransformDirection(context.emitterInverseMatrix, wind);
+            up = TransformDirection(context.emitterInverseMatrix, up);
+        }
+        up = up.Normalized();
+
         auto&& force = effect.forceOverLifetime;
         auto&& velocityOverLifetime = effect.velocityOverLifetime;
         auto&& limitVelocity = effect.limitVelocityOverLifetime;
@@ -1499,6 +1509,10 @@ namespace SR_GRAPH_NS {
 
             if (fieldDrag > 0.f) {
                 velocity = velocity * SR_MAX(1.f - fieldDrag * deltaTime, 0.f);
+            }
+
+            if (windShare > 0.f) {
+                velocity += (wind - velocity + up * up.Dot(velocity)) * windShare;
             }
 
             if (limitVelocity.enabled) {

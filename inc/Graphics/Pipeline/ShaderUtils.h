@@ -112,6 +112,10 @@ namespace SR_GRAPH_NS {
     SR_INLINE SR_UTILS_NS::StringAtom SHADER_WORLD_SHAPE = "WORLD_SHAPE";
     /// Абсолютное начало координат (SR_UTILS_NS::FloatingOrigin), для процедурики в абсолютных координатах
     SR_INLINE SR_UTILS_NS::StringAtom SHADER_WORLD_ORIGIN = "WORLD_ORIGIN";
+    /// Ветер (SR_UTILS_NS::WorldWind, Common/wind.srsl)
+    SR_INLINE SR_UTILS_NS::StringAtom SHADER_WIND_VELOCITY = "windVelocity";
+    SR_INLINE SR_UTILS_NS::StringAtom SHADER_WIND_GUSTS = "windGusts";
+    SR_INLINE SR_UTILS_NS::StringAtom SHADER_WIND_MOTION = "windMotion";
     /// Поворот осей сцены в инерциальные (SR_UTILS_NS::CelestialSystem), кватернион xyzw: звезды неподвижны в инерциальной системе
     SR_INLINE SR_UTILS_NS::StringAtom SHADER_SKY_ROTATION = "SKY_ROTATION";
     /// Дальние небесные тела на небе (SkyBodies), массивы по SkyBodies::SKY_BODIES_MAX:

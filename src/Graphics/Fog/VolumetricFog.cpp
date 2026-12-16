@@ -78,8 +78,10 @@ namespace SR_GRAPH_NS {
         static const SR_UTILS_NS::StringAtom lightParams = "fogLightParams";
         static const SR_UTILS_NS::StringAtom noiseParams = "fogNoiseParams";
 
-        const float_t windLength = m_windDirection.Length();
-        const SR_MATH_NS::FVector2 wind = windLength > 0.0001f ? m_windDirection / windLength : SR_MATH_NS::FVector2(1.f, 0.f);
+        SR_MATH_NS::FVector3 wind;
+        if (auto&& pRenderScene = TryGetRenderScene()) {
+            wind = pRenderScene->GetWind().travel * m_windScale;
+        }
 
         /// Свойства - множители к базовым значениям (1 - прежний вид по умолчанию), иначе реальные значения для
         /// больших миров (1e-4 на метр) редактор показывает нулями
@@ -99,14 +101,14 @@ namespace SR_GRAPH_NS {
             m_shadows ? 1.f : 0.f,
             m_skyColorInfluence
         ));
-        shader.SetVec4(noiseParams, SR_MATH_NS::FVector4(m_noiseStrength, m_noiseScale, m_windSpeed, SR_MATH_NS::Max(m_startDistance, 0.f)));
+        shader.SetVec4(noiseParams, SR_MATH_NS::FVector4(m_noiseStrength, m_noiseScale, 0.f, SR_MATH_NS::Max(m_startDistance, 0.f)));
 
         static const SR_UTILS_NS::StringAtom windParams = "fogWindParams";
         shader.SetVec4(windParams, SR_MATH_NS::FVector4(
             wind.x,
             wind.y,
-            static_cast<float_t>(SR_MATH_NS::Clamp<uint32_t>(m_steps, 8, 64)),
-            0.f
+            wind.z,
+            static_cast<float_t>(SR_MATH_NS::Clamp<uint32_t>(m_steps, 8, 64))
         ));
 
         static const SR_UTILS_NS::StringAtom aerialParams = "fogAerialParams";

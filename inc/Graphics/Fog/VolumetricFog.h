@@ -73,10 +73,8 @@ namespace SR_GRAPH_NS {
         float_t m_noiseStrength = 0.5f;
         /// @property @group(Noise)
         float_t m_noiseScale = 0.05f;
-        /// @property @group(Noise)
-        SR_MATH_NS::FVector2 m_windDirection = SR_MATH_NS::FVector2(1.f, 0.2f);
-        /// @property @group(Noise)
-        float_t m_windSpeed = 1.5f;
+        /// @property @group(Noise) @drag(0.01f) @tooltip(Fog speed as a share of the wind speed. See WorldWind)
+        float_t m_windScale = 0.3f;
 
         /// @property @group(Quality)
         uint32_t m_steps = 24;

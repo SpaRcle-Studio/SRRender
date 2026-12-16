@@ -184,6 +184,7 @@ namespace SR_GRAPH_NS {
             }
         }
 
+        GetRenderScene()->UseWindUniforms(shader);
         ShaderGlobals::Instance().UseUniforms(shader);
 
         for (auto&& pAnotherPass : m_useSharedFromPass) {

@@ -325,7 +325,7 @@ namespace SR_GRAPH_NS {
         ParticleMinMaxCurve multiplier;
     };
 
-    /// Силы от компонентов ParticleForceField на сцене.
+    /// Силы от компонентов ParticleForceField на сцене и от ветра мира (WorldWind).
     /// @dontScript
     struct SR_GRAPHICS_DLL_API ParticleExternalForcesModule : public SR_UTILS_NS::Serializable {
         SR_STRUCT()
@@ -336,6 +336,8 @@ namespace SR_GRAPH_NS {
         float_t multiplier = 1.f;
         /// @property @tooltip(Поля, объекты которых имеют подходящий тег)
         SR_UTILS_NS::LayerMask influenceMask;
+        /// @property @drag(0.01f) @range(0.f, 100.f) @tooltip(Как быстро ветер мира увлекает частицу: 1/с. 0 - ветер не действует)
+        float_t windInfluence = 0.f;
     };
 
     /// @dontScript

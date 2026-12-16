@@ -83,10 +83,8 @@ namespace SR_GRAPH_NS {
         /// @property @group(Layer)
         float_t m_maxDistance = 50000.f;
 
-        /// @property @group(Wind)
-        SR_MATH_NS::FVector2 m_windDirection = SR_MATH_NS::FVector2(1.f, 0.3f);
-        /// @property @group(Wind)
-        float_t m_windSpeed = 12.f;
+        /// @property @group(Wind) @drag(0.01f) @tooltip(Cloud speed as a share of the wind speed at the ground. See WorldWind)
+        float_t m_windScale = 2.4f;
 
         /// @property @group(Lighting)
         float_t m_lightAbsorption = 1.f;

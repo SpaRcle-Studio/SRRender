@@ -15,6 +15,7 @@
 #include <Utils/Common/NonCopyable.h>
 #include <Utils/Common/Subscription.h>
 #include <Utils/World/ISceneModule.h>
+#include <Utils/World/WorldWind.h>
 
 namespace SR_WORLD_NS {
     class Scene;
@@ -27,6 +28,7 @@ namespace SR_ANIMATIONS_NS {
 namespace SR_GTYPES_NS {
     class Camera;
     class IRenderComponent;
+    class Shader;
 }
 
 namespace SR_GRAPH_NS {
@@ -126,6 +128,9 @@ namespace SR_GRAPH_NS {
         /// Time::Clock() на начало Update: TIME одинаков во всех проходах кадра, иначе сравнение глубины на равенство
         /// после предварительного прохода расходится у анимированных в вершинном шейдере объектов
         SR_NODISCARD uint64_t GetFrameClock() const noexcept { return m_frameClock; }
+        /// Ветер кадра (WorldWind), берётся на начало Update
+        SR_NODISCARD const SR_UTILS_NS::WindState& GetWind() const noexcept { return m_wind; }
+        void UseWindUniforms(SR_GTYPES_NS::Shader& shader) const;
         SR_NODISCARD SR_ANIMATIONS_NS::Skeleton* GetCurrentSkeleton() const { return m_currentSkeleton; }
         SR_NODISCARD const RenderScene::PipelinePtr& GetPipelineRef() const;
         SR_NODISCARD const RenderScene::PipelinePtr& GetPipeline() const;
@@ -200,6 +205,7 @@ namespace SR_GRAPH_NS {
         SR_MATH_NS::FVector4 m_skyRotation;
 
         uint64_t m_frameClock = 0;
+        SR_UTILS_NS::WindState m_wind;
 
         ParticleUpdater m_particleUpdater;
 

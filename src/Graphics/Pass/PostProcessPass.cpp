@@ -185,6 +185,7 @@ namespace SR_GRAPH_NS {
             pShader->SetVec3(SHADER_GROUND_COLOR, dirLightParams.groundColor.RGB());
             pShader->SetFloat(SHADER_SUN_INTENSITY, dirLightParams.intensity);
             pLightSystem->UseSkyUniforms(*pShader);
+            GetRenderScene()->UseWindUniforms(*pShader);
             ShaderGlobals::Instance().UseUniforms(*pShader);
 
             UseSharedUniforms(*pShader);

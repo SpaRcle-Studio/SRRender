@@ -148,6 +148,7 @@ namespace SR_GRAPH_NS {
             pShader->SetFloat(SHADER_SHADOW_STRENGTH, dirLightParams.shadowStrength);
             pShader->SetFloat(SHADER_AMBIENT_INTENSITY, dirLightParams.ambientIntensity);
             GetRenderScene()->GetLightSystem()->UseSkyUniforms(*pShader);
+            GetRenderScene()->UseWindUniforms(*pShader);
             ShaderGlobals::Instance().UseUniforms(*pShader);
 
             pShader->EndSharedUBO();

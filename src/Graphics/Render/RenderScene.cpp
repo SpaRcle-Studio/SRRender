@@ -7,6 +7,8 @@
 #include <Graphics/Render/RenderStrategy.h>
 #include <Graphics/Memory/CameraManager.h>
 #include <Graphics/Types/Camera.h>
+#include <Graphics/Types/Shader.h>
+#include <Graphics/Pipeline/ShaderUtils.h>
 #include <Graphics/Font/Text.h>
 #include <Graphics/Font/TextMesh.h>
 #include <Graphics/Render/RenderTechnique.h>
@@ -195,6 +197,7 @@ namespace SR_GRAPH_NS {
         SR_TRACY_ZONE_N("Update render");
 
         m_frameClock = SR_HTYPES_NS::Time::Instance().Clock();
+        m_wind = SR_UTILS_NS::WorldWind::FindState(m_scene.Get());
 
         const bool isPaused = m_scene && m_scene->IsPausedMode();
         m_particleUpdater.Update(isPaused ? 0.f : SR_HTYPES_NS::Time::Instance().DeltaTime() * (m_scene ? SR_MAX(m_scene->GetSpeed(), 0.f) : 1.f));
@@ -212,6 +215,12 @@ namespace SR_GRAPH_NS {
         m_skyBodies.Update(m_scene.Get(), pMainCamera ? pMainCamera->GetFar() : 0.f);
 
         SR_RENDER_TECHNIQUES_CALL(Update)
+    }
+
+    void RenderScene::UseWindUniforms(SR_GTYPES_NS::Shader& shader) const {
+        shader.SetVec4(SHADER_WIND_VELOCITY, SR_MATH_NS::FVector4(m_wind.direction.x, m_wind.direction.y, m_wind.direction.z, m_wind.speed));
+        shader.SetVec4(SHADER_WIND_GUSTS, SR_MATH_NS::FVector4(m_wind.gustOffset.x, m_wind.gustOffset.y, m_wind.gustOffset.z, 1.f / m_wind.gustSize));
+        shader.SetVec4(SHADER_WIND_MOTION, SR_MATH_NS::FVector4(m_wind.gustStrength, m_wind.clock, m_wind.GetForce(), 0.f));
     }
 
     SR_MATH_NS::FVector4 RenderScene::GetWorldShapeParams(const SR_MATH_NS::FVector3& viewPosition) const {

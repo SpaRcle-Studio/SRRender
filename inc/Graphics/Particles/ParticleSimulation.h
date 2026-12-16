@@ -176,6 +176,8 @@ namespace SR_GRAPH_NS {
         SR_MATH_NS::FVector3 emitterVelocity;
         /// Ускорение свободного падения в мировых осях, без множителя эффекта.
         SR_MATH_NS::FVector3 gravity;
+        /// Скорость ветра у эмиттера в мировых осях, м/с. Одна на все частицы: порывы крупнее эффекта.
+        SR_MATH_NS::FVector3 wind;
         float_t deltaTime = 0.f;
         /// Множитель rateOverTime и rateOverDistance.
         float_t emissionScale = 1.f;

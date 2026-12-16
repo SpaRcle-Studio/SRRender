@@ -14,6 +14,7 @@
 #include <Graphics/Types/Camera.h>
 
 #include <Utils/World/WorldShape.h>
+#include <Utils/World/WorldWind.h>
 #include <Utils/Types/RawMesh.h>
 #include <Utils/Types/Time.h>
 #include <Utils/Common/Hashes.h>
@@ -467,6 +468,12 @@ namespace SR_GRAPH_NS {
         UpdateEmitterVelocity(deltaTime);
         m_context.emitterVelocity = m_emitterVelocity;
         m_context.pForceFields = pForceFields;
+
+        if (pEffect->externalForces.enabled && pEffect->externalForces.windInfluence > 0.f) {
+            if (auto&& pRenderScene = TryGetRenderScene()) {
+                m_context.wind = SR_UTILS_NS::WorldWind::FindVelocity(TryGetScene(), pRenderScene->GetWind(), m_context.emitterPosition);
+            }
+        }
 
         /// Вершины меша читаются здесь: рабочим потокам кеш RawMesh недоступен
         UpdateMeshShape(*pEffect);

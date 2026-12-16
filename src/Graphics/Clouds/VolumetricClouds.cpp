@@ -80,12 +80,14 @@ namespace SR_GRAPH_NS {
         static const SR_UTILS_NS::StringAtom lightParams = "cloudsLightParams";
         static const SR_UTILS_NS::StringAtom detailParams = "cloudsDetailParams";
 
-        const float_t windLength = m_windDirection.Length();
-        const SR_MATH_NS::FVector2 wind = windLength > 0.0001f ? m_windDirection / windLength : SR_MATH_NS::FVector2(1.f, 0.f);
+        SR_MATH_NS::FVector3 wind;
+        if (auto&& pRenderScene = TryGetRenderScene()) {
+            wind = pRenderScene->GetWind().travel * m_windScale;
+        }
 
         shader.SetVec4(shapeParams, SR_MATH_NS::FVector4(m_coverage, m_density, m_cloudType, m_shapeScale));
         shader.SetVec4(layerParams, SR_MATH_NS::FVector4(m_bottomHeight, SR_MATH_NS::Max(m_thickness, 1.f), m_maxDistance, 0.f));
-        shader.SetVec4(windParams, SR_MATH_NS::FVector4(wind.x, wind.y, m_windSpeed, 0.f));
+        shader.SetVec4(windParams, SR_MATH_NS::FVector4(wind.x, wind.y, wind.z, 0.f));
         shader.SetVec4(lightParams, SR_MATH_NS::FVector4(m_lightAbsorption, m_ambientStrength, m_silverLining, m_powderStrength));
         shader.SetVec4(detailParams, SR_MATH_NS::FVector4(
             m_detailScale,
