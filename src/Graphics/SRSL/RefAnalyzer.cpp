@@ -32,28 +32,30 @@ namespace SR_SRSL_NS {
         }
     }
 
-    std::string SRSLUseStack::ToString(int32_t deep) const {
-        std::string str;
+    SR_UTILS_NS::String SRSLUseStack::ToString(int32_t deep) const {
+        SR_UTILS_NS::String str;
+
+        const SR_UTILS_NS::String indent(static_cast<SR_UTILS_NS::SizeType>(SR_MAX(0, deep * 4)), ' ');
 
         for (auto&& name : variables) {
-            str += std::string(SR_MAX(0, deep * 4), ' ') + "var is \"{}\"\n"_format(name);
+            str += indent + "var is \"{}\"\n"_format(name);
         }
 
         for (auto&& name : forceUsedVariables) {
-            str += std::string(SR_MAX(0, deep * 4), ' ') + "force use var is \"{}\"\n"_format(name);
+            str += indent + "force use var is \"{}\"\n"_format(name);
         }
 
         for (auto&& [name, function] : functions) {
             if (function) {
-                str += std::string(SR_MAX(0, deep * 4), ' ') + "call \"" + name + "\" function:\n" + function->ToString(deep + 1);
+                str += indent + "call \"" + name + "\" function:\n" + function->ToString(deep + 1);
             }
             else {
-                str += std::string(SR_MAX(0, deep * 4), ' ') + "call \"" + name + "\" function\n";
+                str += indent + "call \"" + name + "\" function\n";
             }
         }
 
         for (auto&& name : forceUsedFunctions) {
-            str += std::string(SR_MAX(0, deep * 4), ' ') + "force use function is \"{}\"\n"_format(name);
+            str += indent + "force use function is \"{}\"\n"_format(name);
         }
 
         return str;
@@ -138,7 +140,7 @@ namespace SR_SRSL_NS {
         return true;
     }
 
-    SRSLUseStack::Ptr SRSLUseStack::FindFunction(const std::string_view &name) const {
+    SRSLUseStack::Ptr SRSLUseStack::FindFunction(SR_UTILS_NS::StringView name) const {
         for (auto&& function : functions) {
             if (function.first == name) {
                 return function.second;
@@ -390,11 +392,11 @@ namespace SR_SRSL_NS {
         }
     }
 
-    SRSLFunction *SRSLRefAnalyzer::FindFunction(const std::string &name) const {
+    SRSLFunction *SRSLRefAnalyzer::FindFunction(SR_UTILS_NS::StringView name) const {
         return FindFunction(m_analyzedTree->pLexicalTree, name);
     }
 
-    SRSLFunction *SRSLRefAnalyzer::FindFunction(SRSLLexicalTree* pTree, const std::string &name) const {
+    SRSLFunction *SRSLRefAnalyzer::FindFunction(SRSLLexicalTree* pTree, SR_UTILS_NS::StringView name) const {
         if (!pTree) {
             SRHalt("SRSLRefAnalyzer::FindFunction() : pTree is nullptr!");
             return nullptr;

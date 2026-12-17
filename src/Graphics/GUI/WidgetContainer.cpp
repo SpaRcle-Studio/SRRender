@@ -55,7 +55,7 @@ namespace SR_GRAPH_GUI_NS {
         SR_IMMEDIATE_GUI_NS::PopStyleVar(4);
     }
 
-    WidgetContainerElement& WidgetContainer::AddElement(std::string text) {
+    WidgetContainerElement& WidgetContainer::AddElement(SR_UTILS_NS::String text) {
         return AddElement().SetText(std::move(text));
     }
 }

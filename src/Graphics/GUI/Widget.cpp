@@ -118,7 +118,7 @@ namespace SR_GRAPH_GUI_NS {
         return SR_IMMEDIATE_GUI_NS::IsWindowFocused();
     }
 
-    void Widget::TextCenter(const std::string &text) const {
+    void Widget::TextCenter(const SR_UTILS_NS::String& text) const {
         float font_size = SR_IMMEDIATE_GUI_NS::GetFontSize() * text.size() / 2;
         SR_IMMEDIATE_GUI_NS::SameLine(SR_IMMEDIATE_GUI_NS::GetWindowSize().x / 2 - font_size + (font_size / 2));
         SR_IMMEDIATE_GUI_NS::Text("%s", text.c_str());

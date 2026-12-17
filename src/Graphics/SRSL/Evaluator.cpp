@@ -10,7 +10,7 @@
 #include <Utils/Lexer/Lexer.h>
 
 namespace SR_SRSL_NS {
-    double_t SRSLEvaluator::Evaluate(SR_UTILS_NS::IAllocator* pAllocator, const std::string& code) {
+    double_t SRSLEvaluator::Evaluate(SR_UTILS_NS::IAllocator* pAllocator, SR_UTILS_NS::StringView code) {
         SR_TRACY_ZONE;
         SR_GLOBAL_LOCK;
 
@@ -88,7 +88,7 @@ namespace SR_SRSL_NS {
         return 0.0;
     }
 
-    double_t SRSLEvaluator::ApplyOperator(const std::string& op, double_t left, double_t right) const {
+    double_t SRSLEvaluator::ApplyOperator(SR_UTILS_NS::StringView op, double_t left, double_t right) const {
         if (op == "+") {
             return left + right;
         }

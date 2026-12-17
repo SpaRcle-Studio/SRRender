@@ -18,7 +18,7 @@ namespace SR_GRAPH_GUI_NS {
     public:
         WidgetContainerElement& SetOnClick(Callback&& onClick) { m_onClick = std::move(onClick); return *this; }
         WidgetContainerElement& SetIsActive(IsActiveFn&& isActive) { m_isActive = std::move(isActive); return *this; }
-        WidgetContainerElement& SetText(std::string text) { m_text = std::move(text); return *this; }
+        WidgetContainerElement& SetText(SR_UTILS_NS::String text) { m_text = std::move(text); return *this; }
         WidgetContainerElement& SetCustomDraw(CustomDrawCallback&& customDraw) { m_customDraw = std::move(customDraw); return *this; }
         WidgetContainerElement& SetWidth(float_t width) { m_width = width; return *this; }
         WidgetContainerElement& SetItemSpacing(const SR_MATH_NS::FVector2& spacing) { m_itemSpacing = spacing; return *this; }
@@ -33,7 +33,7 @@ namespace SR_GRAPH_GUI_NS {
         Callback m_onClick;
         CustomDrawCallback m_customDraw;
         IsActiveFn m_isActive;
-        std::string m_text;
+        SR_UTILS_NS::String m_text;
 
     };
 
@@ -43,7 +43,7 @@ namespace SR_GRAPH_GUI_NS {
     public:
         WidgetContainer() = default;
 
-        explicit WidgetContainer(std::string name)
+        explicit WidgetContainer(SR_UTILS_NS::String name)
             : Super(std::move(name))
         {
             m_elements.reserve(16);
@@ -56,7 +56,7 @@ namespace SR_GRAPH_GUI_NS {
 
         WidgetContainerElement& AddElement(WidgetContainerElement::Ptr pElement) { return *m_elements.emplace_back(std::move(pElement)); }
         WidgetContainerElement& AddElement() { return *m_elements.emplace_back(WidgetContainerElement::MakeShared()); }
-        WidgetContainerElement& AddElement(std::string text);
+        WidgetContainerElement& AddElement(SR_UTILS_NS::String text);
 
     protected:
         SR_UTILS_NS::Vector<WidgetContainerElement::Ptr> m_elements;

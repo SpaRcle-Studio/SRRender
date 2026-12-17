@@ -183,7 +183,7 @@ namespace SR_GRAPH_NS {
                 return false;
             }
 
-            m_emptyData.resize(m_bufferSize, 0);
+            m_emptyData.resize(static_cast<SR_UTILS_NS::SizeType>(m_bufferSize), 0);
             GetPipeline()->UpdateSSBO(m_reductionSSBOA[i], m_emptyData.data(), static_cast<uint32_t>(m_bufferSize));
             GetPipeline()->UpdateSSBO(m_reductionSSBOB[i], m_emptyData.data(), static_cast<uint32_t>(m_bufferSize));
         }

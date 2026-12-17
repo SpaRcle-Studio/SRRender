@@ -37,7 +37,7 @@ namespace SR_SRSL_NS {
         return SR_UTILS_NS::ToString(GetHash());
     }
 
-    void ShaderParams::SetParam(SR_UTILS_NS::StringAtom key, std::string_view value) {
+    void ShaderParams::SetParam(SR_UTILS_NS::StringAtom key, SR_UTILS_NS::StringView value) {
         SR_TRACY_ZONE;
         Entry entry { key, static_cast<uint32_t>(m_buffer.size()), static_cast<uint32_t>(value.size()) };
 
@@ -97,7 +97,7 @@ namespace SR_SRSL_NS {
         m_initialized = false;
     }
 
-    bool ShaderParams::IsDefined(std::string_view key) const {
+    bool ShaderParams::IsDefined(SR_UTILS_NS::StringView key) const {
         for (const auto& entry : m_params) {
             if (entry.key == key) {
                 return true;
@@ -133,12 +133,12 @@ namespace SR_SRSL_NS {
         m_initialized = other.m_initialized;
     }
 
-    std::string_view ShaderParams::GetParam(std::string_view key) const {
+    SR_UTILS_NS::StringView ShaderParams::GetParam(SR_UTILS_NS::StringView key) const {
         for (const auto& entry : m_params) {
             if (entry.key == key) {
                 return entry.GetValue(m_buffer);
             }
         }
-        return std::string_view();
+        return SR_UTILS_NS::StringView();
     }
 }

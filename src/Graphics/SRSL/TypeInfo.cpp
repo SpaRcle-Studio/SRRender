@@ -75,14 +75,14 @@ namespace SR_SRSL_NS {
             }
         }
 
-        std::string type = GetTypeName(pExpr);
+        const SR_UTILS_NS::String type = GetTypeName(pExpr);
         uint64_t typeSize = 1;
 
-        if (SR_SRSL_TYPE_SIZE_TABLE.count(type) == 1) {
-            typeSize = SR_SRSL_TYPE_SIZE_TABLE.at(type);
+        if (SR_SRSL_TYPE_SIZE_TABLE.count(type.ToStringView()) == 1) {
+            typeSize = SR_SRSL_TYPE_SIZE_TABLE.at(type.ToStringView());
         }
         else {
-            typeSize = GetStructSize(type, pAnalyzedTree);
+            typeSize = GetStructSize(type.ToStringView(), pAnalyzedTree);
         }
 
         if (multiplier > 1024 * 1024 * 16) {
@@ -110,14 +110,14 @@ namespace SR_SRSL_NS {
             }
         }
 
-        std::string type = GetTypeName(pExpr);
+        const SR_UTILS_NS::String type = GetTypeName(pExpr);
         uint64_t typeSize = 1;
 
-        if (SR_SRSL_TYPE_SIZE_TABLE.count(type) == 1) {
-            typeSize = SR_SRSL_TYPE_SIZE_TABLE.at(type);
+        if (SR_SRSL_TYPE_SIZE_TABLE.count(type.ToStringView()) == 1) {
+            typeSize = SR_SRSL_TYPE_SIZE_TABLE.at(type.ToStringView());
         }
         else {
-            typeSize = GetStructSize(type, pAnalyzedTree);
+            typeSize = GetStructSize(type.ToStringView(), pAnalyzedTree);
         }
 
         if (multiplier > 1024 * 1024 * 16 || typeSize == 0) {
@@ -183,7 +183,7 @@ namespace SR_SRSL_NS {
         return pTree;
     }
 
-    std::string SRSLTypeInfo::GetTypeName(SR_UTILS_NS::IAllocator* pAllocator, SR_UTILS_NS::StringView code) {
+    SR_UTILS_NS::String SRSLTypeInfo::GetTypeName(SR_UTILS_NS::IAllocator* pAllocator, SR_UTILS_NS::StringView code) {
         SR_TRACY_ZONE;
         auto&& pTree = Analyze(pAllocator, code);
         if (!pTree) {
@@ -193,14 +193,14 @@ namespace SR_SRSL_NS {
         return GetTypeName(pTree->pLexicalTree->AsExpression());
     }
 
-    std::string SRSLTypeInfo::GetTypeName(const SRSLExpr *pExpr) {
+    SR_UTILS_NS::String SRSLTypeInfo::GetTypeName(const SRSLExpr *pExpr) {
         if (pExpr->isArray) {
             return GetTypeName(pExpr->args[0]);
         }
 
         SRAssert(!pExpr->isCall);
 
-        return pExpr->token;
+        return pExpr->token.DetachAllocator();
     }
 
     ShaderVarType SRSLTypeInfo::StringToType(SR_UTILS_NS::StringView str) {

@@ -96,7 +96,7 @@ namespace SR_GRAPH_NS {
         bool m_dirtyShader = true;
 
         uint64_t m_bufferSize = 0;
-        std::string m_emptyData;
+        SR_UTILS_NS::Vector<uint8_t> m_emptyData;
 
         float_t m_prevExposure = 0.f;
         float_t m_currentExposure = 0.f;

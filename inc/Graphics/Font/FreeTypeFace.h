@@ -51,7 +51,7 @@ namespace SR_GRAPH_NS {
             }
 
             if (pContext->m_height > 32768) {
-                SRHalt("FreeTypeFace::CalculateBox() : very big height!\n\tHeight: " + std::to_string(pContext->m_height));
+                SRHalt("FreeTypeFace::CalculateBox() : very big height!\n\tHeight: {}", pContext->m_height);
                 return false;
             }
 

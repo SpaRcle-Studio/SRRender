@@ -77,7 +77,7 @@ namespace SR_SRSL_NS {
         static void ClearShadersCache();
 
     public:
-        SR_NODISCARD std::string ToString(ShaderLanguage shaderLanguage) const;
+        SR_NODISCARD SR_UTILS_NS::String ToString(ShaderLanguage shaderLanguage) const;
         SR_NODISCARD bool Export(ShaderLanguage shaderLanguage) const;
 
         SR_NODISCARD bool IsCacheActual() const;

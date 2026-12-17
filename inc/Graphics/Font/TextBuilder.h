@@ -10,6 +10,7 @@
 
 #include <Utils/Common/NonCopyable.h>
 #include <Utils/Common/Enumerations.h>
+#include <Utils/Types/UnicodeString.h>
 
 namespace SR_GTYPES_NS {
     class Font;
@@ -28,7 +29,7 @@ namespace SR_GRAPH_NS {
     class TextBuilder : SR_UTILS_NS::NonCopyable {
         using Super = SR_UTILS_NS::NonCopyable;
         using FontPtr = SR_GTYPES_NS::Font*;
-        using StringType = std::u32string;
+        using StringType = SR_UTILS_NS::UnicodeString;
     public:
         explicit TextBuilder(FontPtr pFont);
         ~TextBuilder() override;

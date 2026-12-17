@@ -269,9 +269,9 @@ namespace SR_SRSL_NS {
 
     bool IsSampler(SR_UTILS_NS::StringView type) {
         return
-            type.find("ampler") != std::string::npos ||
-            type.find("mage2DMS") != std::string::npos ||
-            type.find("ubpassInput") != std::string::npos;
+            type.find("ampler") != SR_UTILS_NS::StringView::npos ||
+            type.find("mage2DMS") != SR_UTILS_NS::StringView::npos ||
+            type.find("ubpassInput") != SR_UTILS_NS::StringView::npos;
     }
 
     uint64_t GetTypeSize(SR_UTILS_NS::StringView type) {

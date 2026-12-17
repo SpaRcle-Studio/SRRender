@@ -17,8 +17,8 @@ namespace SR_SRSL_NS {
         SR_NODISCARD SR_UTILS_NS::Vector<uint64_t> GetDimension(const SRSLExpr* pExpr, const SRSLAnalyzedTree* pAnalyzedTree);
 
         SR_NODISCARD ShaderVarType StringToType(SR_UTILS_NS::StringView str);
-        SR_NODISCARD std::string GetTypeName(SR_UTILS_NS::IAllocator* pAllocator, SR_UTILS_NS::StringView code);
-        SR_NODISCARD std::string GetTypeName(const SRSLExpr* pExpr);
+        SR_NODISCARD SR_UTILS_NS::String GetTypeName(SR_UTILS_NS::IAllocator* pAllocator, SR_UTILS_NS::StringView code);
+        SR_NODISCARD SR_UTILS_NS::String GetTypeName(const SRSLExpr* pExpr);
 
         SR_NODISCARD uint64_t GetTypeSize(SR_UTILS_NS::IAllocator* pAllocator, SR_UTILS_NS::StringView code, const SRSLAnalyzedTree* pAnalyzedTree);
         SR_NODISCARD uint64_t GetTypeSize(const SRSLExpr* pExpr, const SRSLAnalyzedTree* pAnalyzedTree);

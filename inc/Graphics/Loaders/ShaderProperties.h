@@ -267,14 +267,6 @@ namespace SR_GRAPH_NS {
     }
 
     SR_MAYBE_UNUSED SR_GRAPHICS_DLL_API ShaderPropertyData GetVariantFromShaderVarType(ShaderVarType type);
-
-    SR_MAYBE_UNUSED static ShaderVarType GetShaderVarTypeFromString(std::string str) {
-        if (!str.empty()) {
-            str[0] = toupper(str[0]);
-        }
-
-        return SR_UTILS_NS::EnumReflector::FromString<ShaderVarType>(str);
-    }
 }
 
 template<> struct SR_UTILS_NS::SRHash<SR_GRAPH_NS::ShaderSamplers> {

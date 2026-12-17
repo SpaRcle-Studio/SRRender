@@ -317,7 +317,7 @@ namespace SR_GRAPH_NS {
         while (!IsEmpty()) {
             SR_TRACY_ZONE_N("Sync free resources iteration");
 
-            SR_SYSTEM_LOG("RenderContext::Close() : synchronizing resources (step " + std::to_string(++syncStep) + ")");
+            SR_SYSTEM_LOG("RenderContext::Close() : synchronizing resources (step {})", ++syncStep);
 
             while (Update()) {
                 SR_NOOP;

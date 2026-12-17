@@ -18,7 +18,7 @@ namespace SR_GRAPH_GUI_NS {
         using Super = SR_GRAPH_GUI_NS::Widget;
     public:
         NodeWidget();
-        explicit NodeWidget(std::string name, SR_MATH_NS::IVector2 size = SR_MATH_NS::IVector2MAX);
+        explicit NodeWidget(SR_UTILS_NS::String name, SR_MATH_NS::IVector2 size = SR_MATH_NS::IVector2MAX);
         ~NodeWidget() override;
 
     public:
@@ -56,7 +56,7 @@ namespace SR_GRAPH_GUI_NS {
         SR_UTILS_NS::Path m_currentFile;
 
         SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> m_availableNodeTypes;
-        std::string m_createNodeSearch;
+        SR_UTILS_NS::String m_createNodeSearch;
         SR_UTILS_NS::Map<SR_UTILS_NS::String, SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom>> m_categories;
 
         float_t m_leftPaneWidth = 400.0f;

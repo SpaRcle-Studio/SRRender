@@ -22,9 +22,9 @@ namespace SR_SRSL_NS {
         SR_NODISCARD bool IsFunctionUsed(const std::string_view& name, uint8_t depth = 0) const;
         SR_NODISCARD bool IsStructUsed(const std::string_view &name) const;
 
-        SR_NODISCARD SRSLUseStack::Ptr FindFunction(const std::string_view& name) const;
+        SR_NODISCARD SRSLUseStack::Ptr FindFunction(SR_UTILS_NS::StringView name) const;
 
-        SR_NODISCARD std::string ToString(int32_t deep) const;
+        SR_NODISCARD SR_UTILS_NS::String ToString(int32_t deep) const;
 
         void Concat(const SRSLUseStack::Ptr& pOther);
         void SetRoot(SRSLUseStack* pRootStack);
@@ -45,8 +45,8 @@ namespace SR_SRSL_NS {
         SR_NODISCARD SRSLUseStack::Ptr Analyze(const SRSLAnalyzedTree* pAnalyzedTree, const SR_SRSL_NS::ShaderParams& params);
 
     private:
-        SR_NODISCARD SRSLFunction* FindFunction(const std::string& name) const;
-        SR_NODISCARD SRSLFunction* FindFunction(SRSLLexicalTree* pTree, const std::string& name) const;
+        SR_NODISCARD SRSLFunction* FindFunction(SR_UTILS_NS::StringView name) const;
+        SR_NODISCARD SRSLFunction* FindFunction(SRSLLexicalTree* pTree, SR_UTILS_NS::StringView name) const;
         SR_NODISCARD SRSLUseStack::Ptr AnalyzeTree(Stack& stack, SRSLLexicalTree* pTree);
 
         void PreprocessUseStack(SRSLUseStack::Ptr& pUseStack, const SR_SRSL_NS::ShaderParams& params);

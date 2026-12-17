@@ -27,11 +27,11 @@ namespace SR_SRSL_NS {
                 return key == other.key;
             }
 
-            SR_NODISCARD std::string_view GetValue(const std::string& buffer) const {
+            SR_NODISCARD SR_UTILS_NS::StringView GetValue(const SR_UTILS_NS::String& buffer) const {
                 if (position + size > buffer.size() || size == 0) {
                     return {};
                 }
-                return std::string_view(buffer.data() + position, size);
+                return SR_UTILS_NS::StringView(buffer.data() + position, size);
             }
         };
     public:
@@ -43,7 +43,7 @@ namespace SR_SRSL_NS {
 
         SR_NODISCARD SR_UTILS_NS::SRHashType GetHash() const override;
         SR_NODISCARD SR_UTILS_NS::String GetHashStr() const;
-        SR_NODISCARD const std::string& GetBuffer() const { return m_buffer; }
+        SR_NODISCARD const SR_UTILS_NS::String& GetBuffer() const { return m_buffer; }
         SR_NODISCARD bool empty() const { return m_params.empty(); }
         SR_NODISCARD const SR_UTILS_NS::SortedVector<Entry>& GetParams() const { return m_params; }
         SR_NODISCARD const SR_UTILS_NS::VertexLayoutDescriptions& GetVertexLayoutDescriptions() const { return m_vertexLayoutDescriptions; }
@@ -52,10 +52,10 @@ namespace SR_SRSL_NS {
 
         void Clear();
 
-        SR_NODISCARD bool IsDefined(std::string_view key) const;
-        SR_NODISCARD std::string_view GetParam(std::string_view key) const;
+        SR_NODISCARD bool IsDefined(SR_UTILS_NS::StringView key) const;
+        SR_NODISCARD SR_UTILS_NS::StringView GetParam(SR_UTILS_NS::StringView key) const;
 
-        void SetParam(SR_UTILS_NS::StringAtom key, std::string_view value);
+        void SetParam(SR_UTILS_NS::StringAtom key, SR_UTILS_NS::StringView value);
         void AddDefine(SR_UTILS_NS::StringAtom define);
         void RemoveDefine(SR_UTILS_NS::StringAtom define);
 
@@ -64,8 +64,8 @@ namespace SR_SRSL_NS {
             m_initialized = false;
         }
 
-        SR_NODISCARD std::string ToString() const {
-            std::string result;
+        SR_NODISCARD SR_UTILS_NS::String ToString() const {
+            SR_UTILS_NS::String result;
             result.reserve(m_buffer.size() + m_params.size() * 16);
             for (const auto& entry : m_params) {
                 result += "{}={};"_format(entry.key, entry.GetValue(m_buffer));
@@ -75,7 +75,7 @@ namespace SR_SRSL_NS {
 
     private:
         SR_UTILS_NS::SortedVector<Entry> m_params;
-        std::string m_buffer;
+        SR_UTILS_NS::String m_buffer;
 
         SR_UTILS_NS::SRHashType m_hash = 0;
         bool m_initialized = false;

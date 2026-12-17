@@ -160,7 +160,7 @@ namespace SR_GTYPES_NS {
     }
 
     void Text::SetText(SR_UTILS_NS::StringView text) {
-        std::u32string newText;
+        SR_UTILS_NS::UnicodeString newText;
         SR_UTILS_NS::Localization::UtfToUtf<char32_t, char>(newText, text);
         if (m_text == newText) {
             return;
@@ -169,27 +169,7 @@ namespace SR_GTYPES_NS {
         OnTextDirty();
     }
 
-    void Text::SetText(const std::string& text) {
-        std::u32string newText;
-        SR_UTILS_NS::Localization::UtfToUtf<char32_t, char>(newText, text);
-        if (m_text == newText) {
-            return;
-        }
-        m_text = std::move(newText);
-        OnTextDirty();
-    }
-
-    void Text::SetText(const std::u16string& text) {
-        std::u32string newText;
-        SR_UTILS_NS::Localization::UtfToUtf<char32_t, char16_t>(newText, text);
-        if (m_text == newText) {
-            return;
-        }
-        m_text = std::move(newText);
-        OnTextDirty();
-    }
-
-    void Text::SetText(const std::u32string& text) {
+    void Text::SetText(const SR_UTILS_NS::UnicodeString& text) {
         if (m_text == text) {
             return;
         }

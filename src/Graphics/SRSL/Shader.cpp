@@ -29,7 +29,7 @@ namespace SR_SRSL_NS {
         for (auto&& field : fields) {
             /// раскладка на CPU (Memory::ShaderUBOBlock) совпадает с std140/std430 только для скаляров,
             /// векторов, mat4 и массивов vec3/vec4/mat4
-            const SR_UTILS_NS::String baseType = SR_UTILS_NS::String(typeInfo.GetTypeName(pAllocator, field.type));
+            const SR_UTILS_NS::String baseType = typeInfo.GetTypeName(pAllocator, field.type);
             const auto dimensions = typeInfo.GetDimension(pAllocator, field.type, pAnalyzedTree);
             const bool isWideElement = baseType == "vec3" || baseType == "vec4" || baseType == "ivec3" || baseType == "ivec4"
                 || baseType == "uvec3" || baseType == "uvec4" || baseType == "mat4";
@@ -189,14 +189,14 @@ namespace SR_SRSL_NS {
         return true;
     }
 
-    std::string SRSLShader::ToString(ShaderLanguage shaderLanguage) const {
+    SR_UTILS_NS::String SRSLShader::ToString(ShaderLanguage shaderLanguage) const {
         auto&& [result, stages] = GenerateStages(shaderLanguage);
 
         if (result.HasErrors()) {
             return "SRSLShader::ToStringAtom() : " + result.ToString(m_includes);
         }
 
-        std::string code;
+        SR_UTILS_NS::String code;
 
         for (auto&& [stage, stageCode] : stages) {
             code += "Stage[" + SR_UTILS_NS::String(SR_UTILS_NS::EnumReflector::ToStringAtom(stage)) + "] {\n" + stageCode + "\n}";
@@ -592,7 +592,7 @@ namespace SR_SRSL_NS {
                 field.isPublic = bool(pVariable->pDecorators->Find("public"));
                 field.defaultValue = EvalExpressionValue(pVariable->pExpr, pVariable->pType);
 
-                std::string blockName;
+                SR_UTILS_NS::String blockName;
 
                 if (pDecorator->args.empty()) {
                     if (SR_SRSL_DEFAULT_SHARED_UNIFORMS.count(field.name) == 1) {
@@ -1004,7 +1004,7 @@ namespace SR_SRSL_NS {
         }
 
         if (!pExpression->args.empty()) {
-            SR_ERROR("SRSLShader::EvalExpressionFloat() : invalid expression args count! Count: " + std::to_string(pExpression->args.size()));
+            SR_ERROR("SRSLShader::EvalExpressionFloat() : invalid expression args count! Count: {}", pExpression->args.size());
             return 0.0f;
         }
         return SR_UTILS_NS::LexicalCast<float_t>(pExpression->token);
@@ -1016,7 +1016,7 @@ namespace SR_SRSL_NS {
         }
 
         if (!pExpression->args.empty()) {
-            SR_ERROR("SRSLShader::EvalExpressionInt() : invalid expression args count! Count: " + std::to_string(pExpression->args.size()));
+            SR_ERROR("SRSLShader::EvalExpressionInt() : invalid expression args count! Count: {}", pExpression->args.size());
             return 0;
         }
         return SR_UTILS_NS::LexicalCast<int32_t>(pExpression->token);
@@ -1034,7 +1034,7 @@ namespace SR_SRSL_NS {
             return SR_MATH_NS::FVector2(x, x);
         }
 
-        SR_ERROR("SRSLShader::EvalExpressionVec2() : invalid expression args count! Count: " + std::to_string(pExpression->args.size()));
+        SR_ERROR("SRSLShader::EvalExpressionVec2() : invalid expression args count! Count: {}", pExpression->args.size());
         return SR_MATH_NS::FVector2::Zero();
     }
 
@@ -1051,7 +1051,7 @@ namespace SR_SRSL_NS {
             return SR_MATH_NS::FVector3(x, x, x);
         }
 
-        SR_ERROR("SRSLShader::EvalExpressionVec3() : invalid expression args count! Count: " + std::to_string(pExpression->args.size()));
+        SR_ERROR("SRSLShader::EvalExpressionVec3() : invalid expression args count! Count: {}", pExpression->args.size());
         return SR_MATH_NS::FVector3::Zero();
     }
 
@@ -1068,7 +1068,7 @@ namespace SR_SRSL_NS {
             return SR_MATH_NS::IVector3(x, x, x);
         }
 
-        SR_ERROR("SRSLShader::EvalExpressionIVec3() : invalid expression args count! Count: " + std::to_string(pExpression->args.size()));
+        SR_ERROR("SRSLShader::EvalExpressionIVec3() : invalid expression args count! Count: {}", pExpression->args.size());
         return SR_MATH_NS::IVector3::Zero();
     }
 
@@ -1086,7 +1086,7 @@ namespace SR_SRSL_NS {
             return SR_MATH_NS::FVector4(x, x, x, x);
         }
 
-        SR_ERROR("SRSLShader::EvalExpressionVec4() : invalid expression args count! Count: " + std::to_string(pExpression->args.size()));
+        SR_ERROR("SRSLShader::EvalExpressionVec4() : invalid expression args count! Count: {}", pExpression->args.size());
         return SR_MATH_NS::FVector4();
     }
 

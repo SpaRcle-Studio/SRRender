@@ -50,7 +50,7 @@ namespace SR_GRAPH_GUI_NS {
     public:
         Widget() { }
 
-        explicit Widget(std::string name, SR_MATH_NS::IVector2 size = SR_MATH_NS::IVector2MAX)
+        explicit Widget(SR_UTILS_NS::String name, SR_MATH_NS::IVector2 size = SR_MATH_NS::IVector2MAX)
             : m_name(std::move(name))
             , m_size(size)
         { }
@@ -62,7 +62,7 @@ namespace SR_GRAPH_GUI_NS {
         SR_NODISCARD bool IsFocused() const { return m_internalFlags & WIDGET_FLAG_FOCUSED; }
         SR_NODISCARD bool IsHovered() const { return m_internalFlags & WIDGET_FLAG_HOVERED; }
         SR_NODISCARD WidgetManager* GetManager() const { return m_manager; }
-        SR_NODISCARD const std::string& GetName() const { return m_name; }
+        SR_NODISCARD const SR_UTILS_NS::String& GetName() const { return m_name; }
         SR_NODISCARD RenderScenePtr GetRenderScene() const;
         SR_NODISCARD ContextPtr GetContext() const;
 
@@ -109,7 +109,7 @@ namespace SR_GRAPH_GUI_NS {
         virtual void OnOpen() { }
 
         void SetCenter(bool value) { m_center = value; }
-        void SetName(const std::string& name) { m_name = name; }
+        void SetName(const SR_UTILS_NS::String& name) { m_name = name; }
         void SetFlags(WindowFlags flags) { m_windowFlags = flags; }
         void AddFlags(WindowFlags flags) { m_windowFlags |= flags; }
 
@@ -117,7 +117,7 @@ namespace SR_GRAPH_GUI_NS {
         SR_NODISCARD virtual bool IsFocusedImpl() const;
         SR_NODISCARD virtual ChildWindowFlags GetSubWindowFlags() const { return ChildWindowFlags::None; }
 
-        void TextCenter(const std::string& text) const;
+        void TextCenter(const SR_UTILS_NS::String& text) const;
 
         void CheckFocused();
         void CheckHovered();
@@ -131,7 +131,7 @@ namespace SR_GRAPH_GUI_NS {
         SR_UTILS_NS::Vector<Widget::Ptr> m_subWidgets;
 
     private:
-        std::string m_name;
+        SR_UTILS_NS::String m_name;
         std::atomic<bool> m_open = false;
         std::atomic<bool> m_center = false;
         std::atomic<WidgetFlagBits> m_internalFlags = WIDGET_FLAG_NONE;

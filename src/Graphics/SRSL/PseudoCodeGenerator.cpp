@@ -26,8 +26,8 @@ namespace SR_SRSL_NS {
         return codeGenRes;
     }
 
-    std::string SRSLPseudoCodeGenerator::GenerateVariable(SRSLVariable* pVariable, int32_t deep) const {
-        std::string code = GenerateTab(deep);
+    SR_UTILS_NS::String SRSLPseudoCodeGenerator::GenerateVariable(SRSLVariable* pVariable, int32_t deep) const {
+        SR_UTILS_NS::String code = GenerateTab(deep);
 
         if (pVariable->pDecorators) {
             code += GenerateDecorators(pVariable->pDecorators, 0) + " ";
@@ -48,8 +48,8 @@ namespace SR_SRSL_NS {
         return code;
     }
 
-    std::string SRSLPseudoCodeGenerator::GenerateFunction(SRSLFunction* pFunction, int32_t deep) const {
-        std::string code = GenerateTab(deep);
+    SR_UTILS_NS::String SRSLPseudoCodeGenerator::GenerateFunction(SRSLFunction* pFunction, int32_t deep) const {
+        SR_UTILS_NS::String code = GenerateTab(deep);
 
         if (pFunction->pDecorators) {
             code += GenerateDecorators(pFunction->pDecorators, 0) + " ";
@@ -82,8 +82,8 @@ namespace SR_SRSL_NS {
         return code;
     }
 
-    std::string SRSLPseudoCodeGenerator::GenerateDecorators(SRSLDecorators* pDecorators, int32_t deep) const {
-        std::string code = "[";
+    SR_UTILS_NS::String SRSLPseudoCodeGenerator::GenerateDecorators(SRSLDecorators* pDecorators, int32_t deep) const {
+        SR_UTILS_NS::String code = "[";
 
         for (uint32_t i = 0; i < pDecorators->decorators.size(); ++i) {
             code += "[" + pDecorators->decorators[i].name;
@@ -111,21 +111,21 @@ namespace SR_SRSL_NS {
         return code + "]";
     }
 
-    std::string SRSLPseudoCodeGenerator::GenerateType(SRSLExpr* pExpr, int32_t deep) const {
+    SR_UTILS_NS::String SRSLPseudoCodeGenerator::GenerateType(SRSLExpr* pExpr, int32_t deep) const {
         return GenerateExpression(pExpr, deep);
     }
 
-    std::string SRSLPseudoCodeGenerator::GenerateName(SRSLExpr* pExpr, int32_t deep) const {
+    SR_UTILS_NS::String SRSLPseudoCodeGenerator::GenerateName(SRSLExpr* pExpr, int32_t deep) const {
         return GenerateExpression(pExpr, deep);
     }
 
-    std::string SRSLPseudoCodeGenerator::GenerateExpression(SRSLExpr* pExpr, int32_t deep) const {
+    SR_UTILS_NS::String SRSLPseudoCodeGenerator::GenerateExpression(SRSLExpr* pExpr, int32_t deep) const {
         if ((pExpr->token == "++" || pExpr->token == "--") && !pExpr->args.empty()) {
             SRHalt0();
-            return std::string();
+            return SR_UTILS_NS::String();
         }
 
-        std::string code = GenerateTab(deep);
+        SR_UTILS_NS::String code = GenerateTab(deep);
 
         if (pExpr->isCall) {
             code += pExpr->token + "(";
@@ -163,8 +163,8 @@ namespace SR_SRSL_NS {
         return code;
     }
 
-    std::string SRSLPseudoCodeGenerator::GenerateLexicalTree(SRSLLexicalTree* pLexicalTree, int32_t deep) const {
-        std::string code;
+    SR_UTILS_NS::String SRSLPseudoCodeGenerator::GenerateLexicalTree(SRSLLexicalTree* pLexicalTree, int32_t deep) const {
+        SR_UTILS_NS::String code;
 
         if (deep > 0) {
             code += "{\n";
@@ -199,10 +199,10 @@ namespace SR_SRSL_NS {
         return code;
     }
 
-    std::string SRSLPseudoCodeGenerator::GenerateTab(int32_t deep) const {
+    SR_UTILS_NS::String SRSLPseudoCodeGenerator::GenerateTab(int32_t deep) const {
         if (deep <= 0) {
-            return std::string();
+            return SR_UTILS_NS::String();
         }
-        return std::string(deep * 3, ' ');
+        return SR_UTILS_NS::String(static_cast<SR_UTILS_NS::SizeType>(deep * 3), ' ');
     }
 }

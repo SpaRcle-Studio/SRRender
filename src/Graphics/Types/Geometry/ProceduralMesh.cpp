@@ -198,7 +198,7 @@ namespace SR_GTYPES_NS {
             return false;
         }
 
-        std::string content;
+        SR_UTILS_NS::String content;
         content += "# Exported IndexedMesh\n";
         //content += "o " + GetMeshIdentifier() + "\n";
 

@@ -17,7 +17,7 @@ namespace SR_GRAPH_GUI_NS {
         , m_nodeGraphEditor(SR_IMMEDIATE_GUI_NS::NodeEditorInstance::Create())
     { }
 
-    NodeWidget::NodeWidget(std::string name, SR_MATH_NS::IVector2 size)
+    NodeWidget::NodeWidget(SR_UTILS_NS::String name, SR_MATH_NS::IVector2 size)
         : Super(std::move(name), size)
         , m_nodeGraphEditor(SR_IMMEDIATE_GUI_NS::NodeEditorInstance::Create())
     { }
@@ -252,12 +252,12 @@ namespace SR_GRAPH_GUI_NS {
         // Рисуем подменю
         for (auto&& [nextLevel, nodeTypes] : subCategories) {
             // Извлекаем имя следующего уровня
-            std::string levelName = nextLevel;
+            SR_UTILS_NS::String levelName = nextLevel;
             if (!prefix.empty()) {
                 levelName = nextLevel.substr(prefix.size() + 1);
             }
             auto&& nextSlash = levelName.find('/');
-            if (nextSlash != std::string::npos) {
+            if (nextSlash != SR_UTILS_NS::String::npos) {
                 levelName = levelName.substr(0, nextSlash);
             }
 

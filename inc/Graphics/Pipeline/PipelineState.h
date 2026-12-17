@@ -77,8 +77,8 @@ namespace SR_GRAPH_NS {
 
     struct PipelinePreInitInfo {
         uint32_t samplesCount = 0;
-        std::string appName;
-        std::string engineName;
+        SR_UTILS_NS::String appName;
+        SR_UTILS_NS::String engineName;
         bool vsync = false;
         bool multisampling = false;
         SR_UTILS_NS::Path GLSLCompilerPath;
