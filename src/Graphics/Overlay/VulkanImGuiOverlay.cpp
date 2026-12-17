@@ -289,6 +289,8 @@ namespace SR_GRAPH_NS {
         }
 
         if (binding.descriptorSet != VK_NULL_HANDLE) {
+            /// сет освобождается сразу, а его может читать кадр в полёте
+            m_pipeline->WaitRenderIdle();
             SR_IMMEDIATE_GUI_NS::VulkanRemoveTexture(m_vkRenderer, binding.descriptorSet);
             binding = ImGuiTextureBinding{};
         }
@@ -312,6 +314,8 @@ namespace SR_GRAPH_NS {
         }
 
         if (m_vkRenderer && it->second.descriptorSet != VK_NULL_HANDLE) {
+            /// сет освобождается сразу, а его может читать кадр в полёте
+            m_pipeline->WaitRenderIdle();
             SR_IMMEDIATE_GUI_NS::VulkanRemoveTexture(m_vkRenderer, it->second.descriptorSet);
         }
 

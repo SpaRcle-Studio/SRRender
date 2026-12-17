@@ -154,8 +154,7 @@ namespace SR_GRAPH_NS::VulkanTools {
         EvoVulkan::Core::DescriptorManager* m_descriptorManager = nullptr;
         EvoVulkan::Types::Device* m_device = nullptr;
         EvoVulkan::Memory::Allocator* m_allocator = nullptr;
-        EvoVulkan::Types::CmdPool* m_pool = nullptr;
-        EvoVulkan::Types::VmaBuffer* m_stagingBuffer = nullptr;
+        EvoVulkan::Memory::UploadQueue* m_pUploadQueue = nullptr;
 
         SR_HTYPES_NS::ObjectPool<EvoVulkan::Types::DescriptorSet, int32_t> m_descriptorSetPool;
         SR_HTYPES_NS::ObjectPool<EvoVulkan::Complexes::Shader*, int32_t> m_shaderProgramPool;
@@ -170,6 +169,7 @@ namespace SR_GRAPH_NS::VulkanTools {
         /// Буфер может читать кадр в полёте или закешированный командный буфер другого изображения свапчейна.
         /// Вместо ожидания GPU (WaitAllFences) он удаляется через несколько кадров
         void RetireBuffer(EvoVulkan::Types::VmaBuffer* pBuffer, bool isReusable = false);
+        void RetireTexture(EvoVulkan::Types::Texture* pTexture);
         SR_NODISCARD EvoVulkan::Types::VmaBuffer* ReplaceBuffer(EvoVulkan::Types::VmaBuffer* pBuffer, const void* pData, uint64_t size);
         SR_NODISCARD EvoVulkan::Types::VmaBuffer* TakeReusableBuffer(const EvoVulkan::Types::VmaBuffer* pBuffer);
 
@@ -191,12 +191,18 @@ namespace SR_GRAPH_NS::VulkanTools {
             uint64_t freeFrame = 0;
         };
 
+        struct RetiredTexture {
+            EvoVulkan::Types::Texture* pTexture = nullptr;
+            uint64_t freeFrame = 0;
+        };
+
         SR_UTILS_NS::Vector<RetiredBuffer> m_retiredBuffers;
         /// Освободившиеся после ReplaceBuffer буферы, которые GPU уже не читает: следующая замена буфера той же ёмкости
         /// берёт их вместо создания нового
         SR_UTILS_NS::Vector<ReusableBuffer> m_reusableBuffers;
         /// Как и буферы: сет может быть привязан в кадре в полёте или закешированном командном буфере
         SR_UTILS_NS::Vector<RetiredDescriptorSet> m_retiredDescriptorSets;
+        SR_UTILS_NS::Vector<RetiredTexture> m_retiredTextures;
         uint64_t m_frame = 0;
 
     private:

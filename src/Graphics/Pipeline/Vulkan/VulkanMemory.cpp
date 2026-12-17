@@ -27,7 +27,7 @@ namespace SR_GRAPH_NS::VulkanTools {
         EvoVulkan::Complexes::FrameBufferCreateInfo createInfo;
         createInfo.pDevice = m_device;
         createInfo.pAllocator = m_allocator;
-        createInfo.pCmdPool = m_pool;
+        createInfo.pUploadQueue = m_pUploadQueue;
         createInfo.features = info.features;
         createInfo.colorFormats = info.inputColorAttachments;
         createInfo.width = info.width;
@@ -170,7 +170,7 @@ namespace SR_GRAPH_NS::VulkanTools {
     }
 
     bool MemoryManager::FreeTexture(uint32_t id) {
-        delete m_texturePool.RemoveByIndex(static_cast<int32_t>(id));
+        RetireTexture(m_texturePool.RemoveByIndex(static_cast<int32_t>(id)));
         return true;
     }
 
@@ -257,6 +257,12 @@ namespace SR_GRAPH_NS::VulkanTools {
         m_retiredBuffers.emplace_back(RetiredBuffer { .pBuffer = pBuffer, .freeFrame = GetRetireFrame(), .isReusable = isReusable });
     }
 
+    void MemoryManager::RetireTexture(EvoVulkan::Types::Texture* pTexture) {
+        if (pTexture) {
+            m_retiredTextures.emplace_back(RetiredTexture { .pTexture = pTexture, .freeFrame = GetRetireFrame() });
+        }
+    }
+
     EvoVulkan::Types::VmaBuffer* MemoryManager::TakeReusableBuffer(const EvoVulkan::Types::VmaBuffer* pBuffer) {
         for (uint64_t i = 0; i < m_reusableBuffers.size(); ++i) {
             EvoVulkan::Types::VmaBuffer* pCandidate = m_reusableBuffers[i].pBuffer;
@@ -283,7 +289,7 @@ namespace SR_GRAPH_NS::VulkanTools {
     void MemoryManager::OnFrameEnd() {
         ++m_frame;
 
-        if (m_retiredBuffers.empty() && m_retiredDescriptorSets.empty() && m_reusableBuffers.empty()) {
+        if (m_retiredBuffers.empty() && m_retiredDescriptorSets.empty() && m_retiredTextures.empty() && m_reusableBuffers.empty()) {
             return;
         }
 
@@ -327,6 +333,16 @@ namespace SR_GRAPH_NS::VulkanTools {
             }
             m_retiredDescriptorSets[i] = m_retiredDescriptorSets.back();
             m_retiredDescriptorSets.pop_back();
+        }
+
+        for (uint64_t i = 0; i < m_retiredTextures.size();) {
+            if (m_retiredTextures[i].freeFrame > m_frame) {
+                ++i;
+                continue;
+            }
+            delete m_retiredTextures[i].pTexture;
+            m_retiredTextures[i] = m_retiredTextures.back();
+            m_retiredTextures.pop_back();
         }
     }
 
@@ -464,10 +480,9 @@ namespace SR_GRAPH_NS::VulkanTools {
         info.mipLevels = mipLevels;
         info.cpuUsage = cpuUsage;
         info.filter = filter;
-        info.pPool = m_pool;
         info.pAllocator = m_allocator;
         info.pDevice = m_device;
-        info.pStagingBuffer = m_stagingBuffer;
+        info.pUploadQueue = m_pUploadQueue;
 
         auto&& pTexture = EvoVulkan::Types::Texture::LoadCubeMap(info, pixels);
         if (!pTexture) {
@@ -497,10 +512,9 @@ namespace SR_GRAPH_NS::VulkanTools {
         info.cpuUsage = createInfo.cpuUsage;
         info.filter = filter;
         info.addressMode = addressMode;
-        info.pPool = m_pool;
         info.pAllocator = m_allocator;
         info.pDevice = m_device;
-        info.pStagingBuffer = m_stagingBuffer;
+        info.pUploadQueue = m_pUploadQueue;
 
         auto&& pTexture = EvoVulkan::Types::Texture::Load(info, createInfo.pData);
         if (!pTexture) {
@@ -509,8 +523,7 @@ namespace SR_GRAPH_NS::VulkanTools {
         }
 
         if (createInfo.replaceId != SR_ID_INVALID) {
-            m_kernel->WaitAllFences();
-            delete m_texturePool.At(createInfo.replaceId);
+            RetireTexture(m_texturePool.At(createInfo.replaceId));
             m_texturePool.At(createInfo.replaceId) = pTexture;
             return createInfo.replaceId;
         }
@@ -518,7 +531,7 @@ namespace SR_GRAPH_NS::VulkanTools {
     }
 
     void MemoryManager::Free() {
-        if ((!m_retiredBuffers.empty() || !m_retiredDescriptorSets.empty()) && m_kernel) {
+        if ((!m_retiredBuffers.empty() || !m_retiredDescriptorSets.empty() || !m_retiredTextures.empty()) && m_kernel) {
             m_kernel->WaitDeviceIdle();
         }
 
@@ -539,10 +552,10 @@ namespace SR_GRAPH_NS::VulkanTools {
         }
         m_retiredDescriptorSets.clear();
 
-        if (m_stagingBuffer) {
-            delete m_stagingBuffer;
-            m_stagingBuffer = nullptr;
+        for (auto&& retired : m_retiredTextures) {
+            delete retired.pTexture;
         }
+        m_retiredTextures.clear();
 
         SRAssert2(m_fboPool.IsEmpty(), "FBOs are not empty!");
         SRAssert2(m_uboPool.IsEmpty(), "UBOs are not empty!");
@@ -566,19 +579,10 @@ namespace SR_GRAPH_NS::VulkanTools {
         m_descriptorManager = m_kernel->GetDescriptorManager();
         m_allocator = m_kernel->GetAllocator();
         m_device = m_kernel->GetDevice();
-        m_pool = m_kernel->GetCmdPool();
+        m_pUploadQueue = m_kernel->GetUploadQueue();
 
-        if (!m_stagingBuffer) {
-            const uint64_t mb64 = 64ull * 1024ull * 1024ull;
-            m_stagingBuffer = EvoVulkan::Types::VmaBuffer::Create(m_allocator, mb64);
-            if (!m_stagingBuffer) {
-                SR_ERROR("MemoryManager::Initialize() : failed to create staging buffer!");
-                return false;
-            }
-        }
-
-        if (!m_descriptorManager || !m_device || !m_pool) {
-            SR_ERROR("MemoryManager::Initialize() : failed to get a (descriptor manager/device/cmd pool)!");
+        if (!m_descriptorManager || !m_device || !m_pUploadQueue) {
+            SR_ERROR("MemoryManager::Initialize() : failed to get a (descriptor manager/device/upload queue)!");
             return false;
         }
 

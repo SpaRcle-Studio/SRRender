@@ -963,8 +963,6 @@ namespace SR_GRAPH_NS {
             return m_memory->AllocateTextureClone(m_noneTextureId);
         }
 
-        WaitRenderIdle();
-
         SRTextureCreateInfo textureCreateInfo = createInfo;
 
         ++m_state.allocations;
@@ -1484,7 +1482,7 @@ namespace SR_GRAPH_NS {
         hostBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         hostBarrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
         vkCmdPipelineBarrier(*cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &hostBarrier, 0, nullptr, 0, nullptr);
-        cmd->End(false);
+        cmd->End();
 
         VkSubmitInfo submitInfo = {};
         submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -2298,7 +2296,7 @@ namespace SR_GRAPH_NS {
         ++m_state.operations;
         ++m_state.deletions;
 
-        WaitRenderIdle();
+        /// Без ожидания GPU: текстура удаляется отложенно (MemoryManager::OnFrameEnd)
 
         const uint32_t textureId = static_cast<uint32_t>(*id);
         for (auto&& [type, pOverlay] : m_overlays) {
@@ -2367,8 +2365,6 @@ namespace SR_GRAPH_NS {
             return SR_ID_INVALID;
         }
 
-        WaitRenderIdle();
-
         ++m_state.operations;
         ++m_state.allocations;
 
@@ -2386,7 +2382,7 @@ namespace SR_GRAPH_NS {
         ++m_state.operations;
         ++m_state.deletions;
 
-        WaitRenderIdle();
+        /// Без ожидания GPU: текстура удаляется отложенно (MemoryManager::OnFrameEnd)
 
         for (auto&& [type, pOverlay] : m_overlays) {
             pOverlay->OnTextureFreed(*id);
@@ -2660,20 +2656,12 @@ namespace SR_GRAPH_NS {
 
         constexpr auto asyncTexturesBudget = std::chrono::milliseconds(4);
         const auto asyncTexturesStart = std::chrono::steady_clock::now();
-        bool isDeviceIdle = false;
 
         while (!m_asyncTextureCreateInfos.empty() && std::chrono::steady_clock::now() - asyncTexturesStart < asyncTexturesBudget) {
             SRTextureCreateInfo createInfo = m_asyncTextureCreateInfos.back();
             m_asyncTextureCreateInfos.pop_back();
 
             if (createInfo.pTexture && !createInfo.pTexture->IsDestroyed()) {
-                if (!isDeviceIdle) {
-                    m_kernel->WaitAllFences();
-                    m_kernel->WaitIdle();
-                    m_kernel->WaitDeviceIdle();
-                    isDeviceIdle = true;
-                }
-
                 SR_LOG("VulkanPipeline::PrepareFrame() : processing async texture \"{}\" creation...", createInfo.pTexture->GetResourceId());
                 createInfo.async = false;
                 createInfo.replaceId = createInfo.pTexture->GetId();
@@ -3573,6 +3561,9 @@ namespace SR_GRAPH_NS {
         submitInfo.pCommandBuffers = &asyncCompute.cmd;
 
         vkResetFences(*m_kernel->GetDevice(), 1, &asyncCompute.fence);
+
+        /// Загрузки идут в графической очереди, очередь вычислений их сама не дожидается
+        m_kernel->GetUploadQueue()->WaitIdle();
 
         const VkResult result = vkQueueSubmit(m_kernel->GetDevice()->GetQueues()->GetComputeQueue(), 1, &submitInfo, asyncCompute.fence);
         if (result != VK_SUCCESS) {
