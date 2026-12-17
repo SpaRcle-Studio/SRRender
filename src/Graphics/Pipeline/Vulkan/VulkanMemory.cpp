@@ -211,6 +211,21 @@ namespace SR_GRAPH_NS::VulkanTools {
         return m_descriptorSetPool.Add(pDescriptorSet);
     }
 
+    EvoVulkan::Types::VmaBuffer* MemoryManager::CreateMappedBuffer(VkBufferUsageFlags usage, VmaMemoryUsage memoryUsage, uint64_t size, const void* pData) {
+        /// Map и Unmap отдельного буфера отображают весь блок памяти VMA, когда других отображённых буферов в нём нет:
+        /// это миллисекунды в драйвере
+        return EvoVulkan::Types::VmaBuffer::Create(
+            m_kernel->GetAllocator(),
+            usage,
+            memoryUsage,
+            size,
+            VK_SHARING_MODE_EXCLUSIVE,
+            0,
+            VMA_ALLOCATION_CREATE_MAPPED_BIT,
+            pData
+        );
+    }
+
     int32_t MemoryManager::AllocateVBO(int32_t VBO, uint64_t size, const void* pData) {
         SR_TRACY_ZONE;
 
@@ -227,12 +242,7 @@ namespace SR_GRAPH_NS::VulkanTools {
             bufferUsageFlagBits |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
         }
 
-        auto&& pVBO = EvoVulkan::Types::VmaBuffer::Create(
-            m_kernel->GetAllocator(),
-            bufferUsageFlagBits,
-            VMA_MEMORY_USAGE_CPU_TO_GPU,
-            size, pData
-        );
+        auto&& pVBO = CreateMappedBuffer(bufferUsageFlagBits, VMA_MEMORY_USAGE_CPU_TO_GPU, size, pData);
 
         if (!pVBO) {
             SR_ERROR("MemoryManager::AllocateVBO() : failed to create vertex buffer object!");
@@ -357,13 +367,7 @@ namespace SR_GRAPH_NS::VulkanTools {
         /// ID в пуле не меняется, поэтому меш не перерегистрируется
         auto&& pNewBuffer = TakeReusableBuffer(pBuffer);
         if (!pNewBuffer) {
-            pNewBuffer = EvoVulkan::Types::VmaBuffer::Create(
-                m_kernel->GetAllocator(),
-                pBuffer->GetUsage(),
-                pBuffer->GetMemoryUsage(),
-                pBuffer->GetSize(),
-                nullptr
-            );
+            pNewBuffer = CreateMappedBuffer(pBuffer->GetUsage(), pBuffer->GetMemoryUsage(), pBuffer->GetSize(), nullptr);
         }
 
         if (!pNewBuffer) {
@@ -427,12 +431,7 @@ namespace SR_GRAPH_NS::VulkanTools {
             bufferUsageFlagBits |= VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
         }
 
-        auto&& pIBO = EvoVulkan::Types::VmaBuffer::Create(
-            m_kernel->GetAllocator(),
-            bufferUsageFlagBits,
-            VMA_MEMORY_USAGE_CPU_TO_GPU,
-            buffSize, data
-        );
+        auto&& pIBO = CreateMappedBuffer(bufferUsageFlagBits, VMA_MEMORY_USAGE_CPU_TO_GPU, buffSize, data);
 
         if (!pIBO) {
             SR_ERROR("MemoryManager::AllocateIBO() : failed to create index buffer object!");

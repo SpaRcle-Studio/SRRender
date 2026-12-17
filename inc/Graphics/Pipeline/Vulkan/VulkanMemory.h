@@ -170,6 +170,7 @@ namespace SR_GRAPH_NS::VulkanTools {
         /// Вместо ожидания GPU (WaitAllFences) он удаляется через несколько кадров
         void RetireBuffer(EvoVulkan::Types::VmaBuffer* pBuffer, bool isReusable = false);
         void RetireTexture(EvoVulkan::Types::Texture* pTexture);
+        SR_NODISCARD EvoVulkan::Types::VmaBuffer* CreateMappedBuffer(VkBufferUsageFlags usage, VmaMemoryUsage memoryUsage, uint64_t size, const void* pData);
         SR_NODISCARD EvoVulkan::Types::VmaBuffer* ReplaceBuffer(EvoVulkan::Types::VmaBuffer* pBuffer, const void* pData, uint64_t size);
         SR_NODISCARD EvoVulkan::Types::VmaBuffer* TakeReusableBuffer(const EvoVulkan::Types::VmaBuffer* pBuffer);
 
