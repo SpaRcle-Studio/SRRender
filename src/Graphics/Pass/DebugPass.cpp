@@ -201,7 +201,7 @@ namespace SR_GRAPH_NS {
             }
         }
 
-        static std::vector<SR_UTILS_NS::StringAtom> requiredShaders = { "line", "mesh" };
+        static SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> requiredShaders = { "line", "mesh" };
 
         for (auto&& shader : requiredShaders) {
             if (m_shaders.find(shader) == m_shaders.end()) {
@@ -252,10 +252,10 @@ namespace SR_GRAPH_NS {
         DebugPassShaderInfo& lineShader = m_shaders["line"_atom];
         DebugPassShaderInfo& meshShader = m_shaders["mesh"_atom];
 
-        m_linesCountCache = { static_cast<uint32_t>(lineShader.drawQueues.back().size()), 0 };
+        m_linesCountCache = { static_cast<uint32_t>(lineShader.drawQueues.back().size()), 0u };
         m_meshesCountCache.resize(meshShader.drawQueues.size());
         for (size_t i = 0; i < m_meshesCountCache.size(); ++i) {
-            m_meshesCountCache[i] = { static_cast<uint32_t>(meshShader.drawQueues[i].size()), 0 };
+            m_meshesCountCache[i] = { static_cast<uint32_t>(meshShader.drawQueues[i].size()), 0u };
         }
 
         bool changed = false;
@@ -312,7 +312,7 @@ namespace SR_GRAPH_NS {
         }
     }
 
-    void DebugPass::DrawQueue(Pipeline& pipeline, const std::vector<DebugRenderer::DrawInfo>& queue, DebugPassShaderInfo& shaderInfo, uint32_t indicesCount) {
+    void DebugPass::DrawQueue(Pipeline& pipeline, const SR_UTILS_NS::Vector<DebugRenderer::DrawInfo>& queue, DebugPassShaderInfo& shaderInfo, uint32_t indicesCount) {
         SR_TRACY_ZONE;
 
         for (auto&& drawInfo : queue) {

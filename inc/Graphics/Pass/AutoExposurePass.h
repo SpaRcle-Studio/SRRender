@@ -83,12 +83,12 @@ namespace SR_GRAPH_NS {
         ShaderPtr m_pReductionLinearShader;
         ShaderPtr m_pAdaptationShader;
 
-        std::vector<int32_t> m_exposureSSBO;
-        std::vector<int32_t> m_reductionSSBOA;
-        std::vector<int32_t> m_reductionSSBOB;
+        SR_UTILS_NS::Vector<int32_t> m_exposureSSBO;
+        SR_UTILS_NS::Vector<int32_t> m_reductionSSBOA;
+        SR_UTILS_NS::Vector<int32_t> m_reductionSSBOB;
 
         UBOInfo m_reductionUBOFirst;
-        std::vector<UBOInfo> m_reductionUBOLinear;
+        SR_UTILS_NS::Vector<UBOInfo> m_reductionUBOLinear;
         UBOInfo m_adaptationUBO;
 
         uint32_t m_reductionBufferElementCount = 0u;

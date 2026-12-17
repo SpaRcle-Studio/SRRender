@@ -18,8 +18,8 @@ namespace SR_GRAPH_NS {
         using Ptr = SR_HTYPES_NS::Ref<CascadedShadowMapPass>;
 
     public:
-        SR_NODISCARD const std::vector<SR_MATH_NS::Matrix4x4>& GetCascadeMatrices() const { return m_cascadeMatrices; }
-        SR_NODISCARD const std::vector<float_t>& GetSplitDepths() const { return m_cascadeSplitDepths; }
+        SR_NODISCARD const SR_UTILS_NS::Vector<SR_MATH_NS::Matrix4x4>& GetCascadeMatrices() const { return m_cascadeMatrices; }
+        SR_NODISCARD const SR_UTILS_NS::Vector<float_t>& GetSplitDepths() const { return m_cascadeSplitDepths; }
 
     public:
         bool Init() override;
@@ -89,12 +89,12 @@ namespace SR_GRAPH_NS {
             SR_MATH_NS::FVector3 maxLS;
         };
 
-        std::vector<LastCascadeData> m_lastCascadeData;
+        SR_UTILS_NS::Vector<LastCascadeData> m_lastCascadeData;
         int32_t m_drawCascadeIndex = -1;
-        std::vector<SR_MATH_NS::Matrix4x4> m_cascadeMatrices;
-        std::vector<Frustum> m_lightFrustums;
-        std::vector<float_t> m_cascadeRadii;
-        std::vector<float_t> m_cascadeSplitDepths;
+        SR_UTILS_NS::Vector<SR_MATH_NS::Matrix4x4> m_cascadeMatrices;
+        SR_UTILS_NS::Vector<Frustum> m_lightFrustums;
+        SR_UTILS_NS::Vector<float_t> m_cascadeRadii;
+        SR_UTILS_NS::Vector<float_t> m_cascadeSplitDepths;
 
     };
 }

@@ -51,7 +51,7 @@ namespace SR_GRAPH_NS {
         using ShaderPtr = SR_HTYPES_NS::Ref<SR_GTYPES_NS::Shader>;
         using RenderTechniquePtr = SR_HTYPES_NS::Ref<IRenderTechnique>;
         using WindowPtr = SR_HTYPES_NS::Ref<Window>;
-        using RenderScenes = std::list<std::pair<SR_WORLD_NS::Scene::Ptr, RenderScenePtr>>;
+        using RenderScenes = SR_UTILS_NS::Vector<SR_UTILS_NS::Pair<SR_WORLD_NS::Scene::Ptr, RenderScenePtr>>;
         struct ShaderDefinition {
             SR_UTILS_NS::StringAtom define;
             SR_UTILS_NS::String value;
@@ -110,11 +110,11 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD FramebufferPtr FindFramebuffer(SR_UTILS_NS::StringAtom name) const;
         SR_NODISCARD FramebufferPtr FindFramebuffer(SR_UTILS_NS::StringAtom name, CameraPtr pCamera) const;
         SR_NODISCARD SR_MATH_NS::UVector2 GetWindowSize() const;
-        SR_NODISCARD const std::vector<ShaderPtr>& GetShaders() const noexcept;
-        SR_NODISCARD const std::vector<SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>>& GetFramebuffers() const noexcept;
-        SR_NODISCARD const std::vector<TexturePtr>& GetTextures() const noexcept;
-        SR_NODISCARD const std::vector<RenderTechniquePtr>& GetRenderTechniques() const noexcept;
-        SR_NODISCARD const std::vector<SkyboxPtr>& GetSkyboxes() const noexcept;
+        SR_NODISCARD const SR_UTILS_NS::Vector<ShaderPtr>& GetShaders() const noexcept;
+        SR_NODISCARD const SR_UTILS_NS::Vector<FramebufferPtr>& GetFramebuffers() const noexcept;
+        SR_NODISCARD const SR_UTILS_NS::Vector<TexturePtr>& GetTextures() const noexcept;
+        SR_NODISCARD const SR_UTILS_NS::Vector<RenderTechniquePtr>& GetRenderTechniques() const noexcept;
+        SR_NODISCARD const SR_UTILS_NS::Vector<SkyboxPtr>& GetSkyboxes() const noexcept;
         SR_NODISCARD const RenderScenes& GetScenes() const noexcept { return m_scenes; }
         SR_NODISCARD const RenderSettingsPreset& GetSettingsPreset() const noexcept;
         SR_NODISCARD const Definitions& GetShaderMacros() const;
@@ -154,15 +154,15 @@ namespace SR_GRAPH_NS {
     private:
         SR_UTILS_NS::StringAtom m_activePreset;
 
-        std::vector<SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>> m_framebuffers;
-        std::vector<SR_HTYPES_NS::Ref<IRenderTechnique>> m_techniques;
-        std::vector<ShaderPtr> m_shaders;
-        std::vector<TexturePtr> m_textures;
-        std::vector<SkyboxPtr> m_skyboxes;
+        SR_UTILS_NS::Vector<FramebufferPtr> m_framebuffers;
+        SR_UTILS_NS::Vector<RenderTechniquePtr> m_techniques;
+        SR_UTILS_NS::Vector<ShaderPtr> m_shaders;
+        SR_UTILS_NS::Vector<TexturePtr> m_textures;
+        SR_UTILS_NS::Vector<SkyboxPtr> m_skyboxes;
         Definitions m_definitions;
         uint64_t m_shaderMacrosRevision = 1;
 
-        std::vector<SR_GTYPES_NS::RenderTarget*> m_renderTargets;
+        SR_UTILS_NS::Vector<SR_GTYPES_NS::RenderTarget*> m_renderTargets;
 
         RenderScenes m_scenes;
 

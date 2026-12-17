@@ -96,7 +96,7 @@ namespace SR_GRAPH_NS {
         void FillCullingData(uint32_t poolId, RenderObjectPtr pObject);
 
     private:
-        std::vector<RenderQueuePtr> m_queues;
+        SR_UTILS_NS::Vector<RenderQueuePtr> m_queues;
 
         RenderScene* m_renderScene = nullptr;
 
@@ -107,7 +107,7 @@ namespace SR_GRAPH_NS {
         bool m_enableDebugMode = false;
         bool m_isUniformsDirty = true;
 
-        std::vector<RenderObjectRegistrationInfo> m_reRegisterQueue;
+        SR_UTILS_NS::Vector<RenderObjectRegistrationInfo> m_reRegisterQueue;
         bool m_prepareState = false;
 
         SR_HTYPES_NS::ObjectPool<RenderObjectPtr, uint32_t> m_objectPool;

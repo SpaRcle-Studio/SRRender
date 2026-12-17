@@ -15,7 +15,7 @@ namespace SR_GRAPH_NS {
     class SSAOPass: public PostProcessPass{
         SR_CLASS()
         using Super = PostProcessPass;
-        using SSAOKernel = std::vector<SR_MATH_NS::Vector4<float_t>>;
+        using SSAOKernel = SR_UTILS_NS::Vector<SR_MATH_NS::Vector4<float_t>>;
 
     public:
         using Ptr = SR_HTYPES_NS::Ref<SSAOPass>;

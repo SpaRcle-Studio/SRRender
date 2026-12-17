@@ -59,7 +59,7 @@ namespace SR_GRAPH_GUI_NS {
         WidgetContainerElement& AddElement(std::string text);
 
     protected:
-        std::vector<WidgetContainerElement::Ptr> m_elements;
+        SR_UTILS_NS::Vector<WidgetContainerElement::Ptr> m_elements;
 
     };
 }

@@ -206,7 +206,7 @@ namespace SR_GRAPH_GUI_NS {
     void NodeWidget::DrawNodeMenuRecursive(const SR_UTILS_NS::Map<SR_UTILS_NS::String, SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom>>& categories, SR_UTILS_NS::StringView prefix, SR_MATH_NS::FVector2 popupPos) {
         /// Группируем ноды по следующему уровню категорий
         SR_UTILS_NS::Map<SR_UTILS_NS::String, SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom>> subCategories;
-        std::vector<SR_UTILS_NS::StringAtom> directNodes;
+        SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> directNodes;
 
         for (auto&& [categoryPath, nodeTypes] : categories) {
             if (categoryPath == prefix) {

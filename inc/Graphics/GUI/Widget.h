@@ -128,7 +128,7 @@ namespace SR_GRAPH_GUI_NS {
         void DrawWindow();
 
     protected:
-        std::vector<Widget::Ptr> m_subWidgets;
+        SR_UTILS_NS::Vector<Widget::Ptr> m_subWidgets;
 
     private:
         std::string m_name;

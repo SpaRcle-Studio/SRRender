@@ -29,8 +29,8 @@ namespace SR_GRAPH_NS {
 
         SR_GTYPES_NS::Shader::Ptr pShader;
         uint32_t uboUsed = 0;
-        std::vector<MemInfo> UBOs;
-        std::vector<std::vector<DebugRenderer::DrawInfo>> drawQueues;
+        SR_UTILS_NS::Vector<MemInfo> UBOs;
+        SR_UTILS_NS::Vector<SR_UTILS_NS::Vector<DebugRenderer::DrawInfo>> drawQueues;
 
         void Reset();
 
@@ -54,15 +54,15 @@ namespace SR_GRAPH_NS {
         void OnResize(const SR_MATH_NS::UVector2& size) override;
 
         void BuildQueues();
-        void DrawQueue(Pipeline& pipeline, const std::vector<DebugRenderer::DrawInfo>& queue, DebugPassShaderInfo& shaderInfo, uint32_t indicesCount);
+        void DrawQueue(Pipeline& pipeline, const SR_UTILS_NS::Vector<DebugRenderer::DrawInfo>& queue, DebugPassShaderInfo& shaderInfo, uint32_t indicesCount);
         void UpdateUBO(DebugPassShaderInfo& shaderInfo, DebugRenderer::DrawType type);
 
     private:
         SR_NODISCARD DebugRenderer* GetDebugRenderer() const;
 
     private:
-        std::pair<uint32_t, uint32_t> m_linesCountCache;
-        std::vector<std::pair<uint32_t, uint32_t>> m_meshesCountCache;
+        SR_UTILS_NS::Pair<uint32_t, uint32_t> m_linesCountCache = { 0u, 0u };
+        SR_UTILS_NS::Vector<SR_UTILS_NS::Pair<uint32_t, uint32_t>> m_meshesCountCache;
         bool m_hasRendered = false;
         bool m_isNeedUpdate = false;
         bool m_isValid = false;

@@ -53,7 +53,7 @@ namespace SR_GRAPH_NS {
         uint32_t m_width = 0;
         uint32_t m_height = 0;
 
-        std::vector<uint8_t> m_bitmap;
+        SR_UTILS_NS::Vector<uint8_t> m_bitmap;
 
     };
 }

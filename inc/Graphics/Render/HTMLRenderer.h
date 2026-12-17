@@ -25,7 +25,7 @@ namespace SR_GRAPH_NS {
                 DescriptorManager::VirtualDescriptorSet virtualDescriptor;
             };
 
-            std::vector<MemInfo> UBOs;
+            SR_UTILS_NS::Vector<MemInfo> UBOs;
         };
         struct TextAtlas {
             int32_t id;
@@ -89,10 +89,10 @@ namespace SR_GRAPH_NS {
             TextBuilder* pTextBuilder;
             SR_UTILS_NS::StringAtom fontName;
         };
-        std::vector<TextBuilderInfo> m_textBuilders;
+        SR_UTILS_NS::Vector<TextBuilderInfo> m_textBuilders;
 
-        std::map<SR_UTILS_NS::StringAtom, ShaderInfo> m_shaders;
-        std::vector<TextAtlas> m_textAtlases;
+        SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, ShaderInfo> m_shaders;
+        SR_UTILS_NS::Vector<TextAtlas> m_textAtlases;
     };
 #endif //SR_COMMON_LITEHTML
 }

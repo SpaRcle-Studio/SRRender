@@ -42,7 +42,7 @@ namespace SR_GRAPH_NS {
         using RenderContextPtr = RenderContext*;
         using PipelinePtr = SR_HTYPES_NS::Ref<Pipeline>;
         using RenderScenePtr = SR_HTYPES_NS::Ref<RenderScene>;
-        using FrameBuffers = std::vector<SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>>;
+        using FrameBuffers = SR_UTILS_NS::Vector<SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>>;
     public:
         using Ptr = SR_HTYPES_NS::Ref<BasePass>;
 

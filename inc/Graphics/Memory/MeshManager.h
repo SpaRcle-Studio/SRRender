@@ -143,7 +143,7 @@ namespace SR_GRAPH_NS {
             SR_UTILS_NS::SortedVector<MeshVideoMemoryInfo> buffers;
             SR_UTILS_NS::VertexLayoutDescription layout;
         };
-        std::vector<VertexBufferInfo> m_vertexBuffers;
+        SR_UTILS_NS::Vector<VertexBufferInfo> m_vertexBuffers;
         SR_UTILS_NS::SortedVector<MeshVideoMemoryInfo> m_indexBuffers;
 
         struct Registration {

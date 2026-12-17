@@ -26,9 +26,9 @@ namespace SR_GRAPH_NS {
     struct SRFrameBufferCreateInfo {
         SR_UTILS_NS::StringAtom name;
         SR_MATH_NS::IVector2 size;
-        std::vector<int32_t>* pFBO = nullptr;
+        SR_UTILS_NS::Vector<int32_t>* pFBO = nullptr;
         DepthLayer* pDepth = nullptr;
-        std::vector<ColorLayer>* colors = nullptr;
+        SR_UTILS_NS::Vector<ColorLayer>* colors = nullptr;
         uint8_t sampleCount = 0;
         uint32_t layersCount = 0;
         uint32_t arrayLayersCount = 0;

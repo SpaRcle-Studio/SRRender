@@ -38,7 +38,7 @@ namespace SR_GRAPH_NS {
     }
 
     SSAOPass::SSAOKernel SSAOPass::CreateKernel() const {
-        std::vector<SR_MATH_NS::Vector4<float_t>> kernel;
+        SR_UTILS_NS::Vector<SR_MATH_NS::Vector4<float_t>> kernel;
         kernel.resize(64);
 
         for (uint8_t i = 0; i < kernel.size(); ++i)

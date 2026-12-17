@@ -59,7 +59,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD bool PlaceGlyph(const FontDetails::Glyph& glyph, GlyphEntry& out);
 
     private:
-        std::vector<FontAtlasPage::Ptr> m_pages;
+        SR_UTILS_NS::Vector<FontAtlasPage::Ptr> m_pages;
         SR_HTYPES_NS::FlatHashMap<GlyphKey, GlyphEntry> m_glyphs;
         bool m_useRGBA = false;
         SR_MATH_NS::USVector2 m_pageSize;

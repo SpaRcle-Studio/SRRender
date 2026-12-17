@@ -94,10 +94,10 @@ namespace SR_GRAPH_NS::Memory {
         return pMainCamera;
     }
 
-    std::vector<CameraManager::CameraPtr> CameraManager::GetOffScreenCameras(RenderScene *pRScene) {
+    SR_UTILS_NS::Vector<CameraManager::CameraPtr> CameraManager::GetOffScreenCameras(RenderScene *pRScene) {
         SR_LOCK_GUARD;
 
-        std::vector<CameraManager::CameraPtr> cameras;
+        SR_UTILS_NS::Vector<CameraManager::CameraPtr> cameras;
         cameras.reserve(m_cameras.size());
 
         for (auto&& [pCamera, info] : m_cameras) {
@@ -125,10 +125,10 @@ namespace SR_GRAPH_NS::Memory {
         return cameras;
     }
 
-    std::list<CameraManager::CameraPtr> CameraManager::GetCameras() const {
+    SR_UTILS_NS::Vector<CameraManager::CameraPtr> CameraManager::GetCameras() const {
         SR_LOCK_GUARD;
 
-        std::list<CameraPtr> cameras;
+        SR_UTILS_NS::Vector<CameraPtr> cameras;
 
         for (auto&&[camera, info] : m_cameras) {
             if (info.destroyed) {

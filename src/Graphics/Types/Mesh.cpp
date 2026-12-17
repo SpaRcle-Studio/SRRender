@@ -97,8 +97,8 @@ namespace SR_GTYPES_NS {
         return identity;
     }
 
-    std::vector<Mesh::Ptr> Mesh::Load(const SR_UTILS_NS::Path& path) {
-        std::vector<Mesh::Ptr> meshes;
+    SR_UTILS_NS::Vector<Mesh::Ptr> Mesh::Load(const SR_UTILS_NS::Path& path) {
+        SR_UTILS_NS::Vector<Mesh::Ptr> meshes;
 
         uint32_t id = 0;
         SR_UTILS_NS::ResourceRef<SR_HTYPES_NS::RawMesh> pRawMeshInstance = CoreResLoader::Load<SR_HTYPES_NS::RawMesh>(path);

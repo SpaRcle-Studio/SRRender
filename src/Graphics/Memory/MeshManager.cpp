@@ -38,7 +38,7 @@ namespace SR_GRAPH_NS {
         SR_LOCK_GUARD;
 
         if (info.isVBO) {
-            auto&& pLayoutIt = std::ranges::find_if(m_vertexBuffers, [&layout](const VertexBufferInfo& info) {
+            auto&& pLayoutIt = m_vertexBuffers.find_if([&layout](const VertexBufferInfo& info) {
                 return info.layout.Compare(layout);
             });
             if (pLayoutIt != m_vertexBuffers.end()) {
@@ -201,7 +201,7 @@ namespace SR_GRAPH_NS {
                 return false;
             }
 
-            auto&& pLayoutIt = std::ranges::find_if(m_vertexBuffers, [&layout](const VertexBufferInfo& info) {
+            auto&& pLayoutIt = m_vertexBuffers.find_if([&layout](const VertexBufferInfo& info) {
                 return info.layout.Compare(layout);
             });
 
@@ -259,7 +259,7 @@ namespace SR_GRAPH_NS {
         }
 
         if (isVBO) {
-            auto&& pLayoutIt = std::ranges::find_if(m_vertexBuffers, [&registration](const VertexBufferInfo& info) {
+            auto&& pLayoutIt = m_vertexBuffers.find_if([&registration](const VertexBufferInfo& info) {
                 return info.layout.Compare(registration.vertexLayout);
             });
 

@@ -14,6 +14,7 @@
 
 #include <Utils/Common/NonCopyable.h>
 #include <Utils/Common/Subscription.h>
+#include <Utils/Types/Bitset.h>
 #include <Utils/World/ISceneModule.h>
 #include <Utils/World/WorldWind.h>
 
@@ -47,7 +48,7 @@ namespace SR_GRAPH_NS {
         using Super = SR_HTYPES_NS::RefObject<RenderScene>;
     public:
         using WidgetManagerPtr = GUI::WidgetManager*;
-        using WidgetManagers = std::vector<WidgetManagerPtr>;
+        using WidgetManagers = SR_UTILS_NS::Vector<WidgetManagerPtr>;
         using ScenePtr = SR_HTYPES_NS::Ref<SR_WORLD_NS::Scene>;
         using WindowPtr = SR_HTYPES_NS::Ref<Window>;
         using CameraPtr = SR_HTYPES_NS::Ref<SR_GTYPES_NS::Camera>;
@@ -143,7 +144,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD RenderStrategy* GetRenderStrategy() { return m_renderStrategy.Get(); }
         SR_NODISCARD CameraPtr GetFirstOffScreenCamera() const;
         SR_NODISCARD SR_MATH_NS::UVector2 GetSurfaceSize() const;
-        SR_NODISCARD const std::vector<CameraInfo>& GetCameras() { return m_cameras; }
+        SR_NODISCARD const SR_UTILS_NS::Vector<CameraInfo>& GetCameras() { return m_cameras; }
         SR_NODISCARD CameraPtr GetCameraByIndex(uint32_t index) const;
 
         static void RenderBlackScreen(Pipeline* pPipeline, bool randomColor);
@@ -175,22 +176,22 @@ namespace SR_GRAPH_NS {
         SkyBodies m_skyBodies;
         CameraPtr m_mainCamera;
 
-        std::vector<CameraPtr> m_editorCameras;
-        std::vector<CameraPtr> m_offScreenCameras;
+        SR_UTILS_NS::Vector<CameraPtr> m_editorCameras;
+        SR_UTILS_NS::Vector<CameraPtr> m_offScreenCameras;
 
-        std::vector<CameraInfo> m_cameras;
+        SR_UTILS_NS::Vector<CameraInfo> m_cameras;
 
         WidgetManagers m_widgetManagers;
 
         ScenePtr m_scene;
 
-        std::vector<SR_HTYPES_NS::Ref<IRenderer>> m_renderers;
+        SR_UTILS_NS::Vector<SR_HTYPES_NS::Ref<IRenderer>> m_renderers;
         SR_HTYPES_NS::Ref<IRenderTechnique> m_technique;
         RenderContext* m_context = nullptr;
 
         SR_MATH_NS::UVector2 m_surfaceSize;
 
-        std::bitset<16> m_dirtyFrames;
+        SR_UTILS_NS::Bitset<16> m_dirtyFrames;
 
         bool m_dirtyCameras = true;
         bool m_hasDrawData  = false;

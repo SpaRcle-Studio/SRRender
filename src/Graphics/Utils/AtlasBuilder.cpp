@@ -46,8 +46,6 @@ namespace SR_GRAPH_NS {
 
         m_data.destination = m_data.destination.Concat("Atlas").ConcatExt(m_data.extension);
 
-        std::vector<SR_GRAPH_NS::TextureData::Ptr> spriteList;
-
         SR_UTILS_NS::Vector<SR_UTILS_NS::Path> files;
         resourcePath.Concat(m_data.source).GetFiles(files);
 

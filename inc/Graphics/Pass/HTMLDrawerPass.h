@@ -35,7 +35,7 @@ namespace SR_GRAPH_NS {
 
     private:
         SR_UTILS_NS::Path m_pagePath;
-        std::vector<SR_UTILS_NS::FileWatcher::Ptr> m_fileWatchers;
+        SR_UTILS_NS::Vector<SR_UTILS_NS::FileWatcher::Ptr> m_fileWatchers;
         SR_UTILS_NS::Web::HTMLPage::Ptr m_pPage = nullptr;
         std::atomic<uint16_t> m_needReloadPage = false;
 

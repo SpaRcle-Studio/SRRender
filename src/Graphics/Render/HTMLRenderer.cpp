@@ -14,7 +14,7 @@ namespace SR_GRAPH_NS {
     SR_UTILS_NS::StringAtom SR_SOLID_FILL_SHADER = "solid-fill"_atom;
     SR_UTILS_NS::StringAtom SR_TEXT_SHADER = "text"_atom;
 
-    std::vector<SR_UTILS_NS::StringAtom> SR_HTML_SHADERS = {
+    SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> SR_HTML_SHADERS = {
         SR_SOLID_FILL_SHADER, SR_TEXT_SHADER
     };
 
@@ -51,7 +51,7 @@ namespace SR_GRAPH_NS {
     void HTMLRenderContainer::DeInit() {
         ClearTextAtlases();
 
-        for (auto& shaderInfo : m_shaders | std::views::values) {
+        for (auto&& [id, shaderInfo] : m_shaders) {
             shaderInfo.pShader->RemoveUsePoint();
 
             for (auto&& memInfo : shaderInfo.UBOs) {
@@ -194,7 +194,7 @@ namespace SR_GRAPH_NS {
 
         SR_UTILS_NS::Vector<std::string_view> fonts = SR_UTILS_NS::StringUtils::SplitView(faceName, ",");
 
-        std::vector<SR_UTILS_NS::Path> candidates;
+        SR_UTILS_NS::Vector<SR_UTILS_NS::Path> candidates;
 
         for (auto&& font : fonts) {
             candidates.emplace_back(SR_UTILS_NS::ResourceManager::Instance().GetResPath().Concat(font).ConcatExt(".ttf"));

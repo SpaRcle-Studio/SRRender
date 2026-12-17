@@ -182,7 +182,7 @@ namespace SR_GRAPH_NS {
         m_dirtySamplers = false;
 
         for (auto&& sampler : m_samplers) {
-            std::vector<uint32_t> textureIds;
+            SR_UTILS_NS::Vector<uint32_t> textureIds;
             textureIds.resize(m_pTechnique->GetPipeline()->GetSwapchainImagesCount());
             for (uint32_t& textureId : textureIds) {
                 textureId = SR_ID_INVALID;

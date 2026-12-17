@@ -140,12 +140,11 @@ namespace SR_GTYPES_NS {
 
         if (m_frameBuffer.empty()) {
             if (m_forEachSwapchainImage) {
-                m_frameBuffer.resize(GetPipeline()->GetSwapchainImagesCount());
+                m_frameBuffer.resize(GetPipeline()->GetSwapchainImagesCount(), SR_ID_INVALID);
             }
             else {
-                m_frameBuffer.resize(1);
+                m_frameBuffer.resize(1, SR_ID_INVALID);
             }
-            std::ranges::fill(m_frameBuffer, SR_ID_INVALID);
         }
 
         SRFrameBufferCreateInfo createInfo;

@@ -46,7 +46,7 @@ namespace SR_GRAPH_NS {
         AtlasBuilderData m_data;
         SR_MATH_NS::UVector2 m_totalSize;
 
-        std::vector<SR_GRAPH_NS::TextureData::Ptr> m_sprites;
+        SR_UTILS_NS::Vector<SR_GRAPH_NS::TextureData::Ptr> m_sprites;
         SR_GRAPH_NS::TextureData::Ptr m_atlas;
     };
 

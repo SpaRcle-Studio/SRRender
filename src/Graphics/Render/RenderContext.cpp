@@ -47,7 +47,7 @@ namespace SR_GRAPH_NS {
 
         bool dirty = false;
 
-        if constexpr (std::is_same_v<T, std::vector<SR_HTYPES_NS::Ref<IRenderTechnique>>>) {
+        if constexpr (std::is_same_v<T, SR_UTILS_NS::Vector<SR_HTYPES_NS::Ref<IRenderTechnique>>>) {
             for (auto&& pIt = std::begin(resourceList); pIt != std::end(resourceList); ) {
                 SR_HTYPES_NS::Ref<IRenderTechnique> pRenderTechnique = *pIt;
 
@@ -69,7 +69,7 @@ namespace SR_GRAPH_NS {
                 }
             }
         }
-        else if constexpr (std::is_same_v<T, std::vector<SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>>>) {
+        else if constexpr (std::is_same_v<T, SR_UTILS_NS::Vector<SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>>>) {
             for (auto&& pIt = std::begin(resourceList); pIt != std::end(resourceList); ) {
                 SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer> pFramebuffer = *pIt;
 
@@ -357,7 +357,7 @@ namespace SR_GRAPH_NS {
         if (pScene) {
             pRenderScene = new RenderScene(pScene, this);
             pRenderScene->Init();
-            m_scenes.emplace_back(std::make_pair(pScene, pRenderScene));
+            m_scenes.emplace_back(pScene, pRenderScene);
             pScene->SetModule("Render", pRenderScene.Get());
         }
         else {
@@ -368,9 +368,7 @@ namespace SR_GRAPH_NS {
     }
 
     void RenderContext::RegisterRenderTarget(SR_GTYPES_NS::RenderTarget* pRenderTarget) {
-        if (auto&& pIt = std::ranges::find_if(m_renderTargets, [pRenderTarget](const auto pExistingRenderTarget) {
-            return pExistingRenderTarget == pRenderTarget;
-        }); pIt != m_renderTargets.end()) {
+        if (m_renderTargets.find(pRenderTarget) != m_renderTargets.end()) {
             SRHalt("RenderContext::RegisterRenderTarget() : render target {} is already registered!", pRenderTarget->GetName());
             return;
         }
@@ -378,9 +376,7 @@ namespace SR_GRAPH_NS {
     }
 
     void RenderContext::UnRegisterRenderTarget(SR_GTYPES_NS::RenderTarget* pRenderTarget) {
-        auto&& pIt = std::ranges::find_if(m_renderTargets, [pRenderTarget](const auto pExistingRenderTarget) {
-            return pExistingRenderTarget == pRenderTarget;
-        });
+        auto&& pIt = m_renderTargets.find(pRenderTarget);
         if (pIt != m_renderTargets.end()) {
             m_renderTargets.erase(pIt);
         }
@@ -600,23 +596,23 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::Broadcaster::Instance().Broadcast(SR_UTILS_NS::Events::EVENT_ON_PREPARE_FRAME);
     }
 
-    const std::vector<SR_GTYPES_NS::Shader::Ptr>& RenderContext::GetShaders() const noexcept {
+    const SR_UTILS_NS::Vector<RenderContext::ShaderPtr>& RenderContext::GetShaders() const noexcept {
         return m_shaders;
     }
 
-    const std::vector<SR_HTYPES_NS::Ref<SR_GTYPES_NS::Framebuffer>>& RenderContext::GetFramebuffers() const noexcept {
+    const SR_UTILS_NS::Vector<RenderContext::FramebufferPtr>& RenderContext::GetFramebuffers() const noexcept {
         return m_framebuffers;
     }
 
-    const std::vector<RenderContext::TexturePtr>& RenderContext::GetTextures() const noexcept {
+    const SR_UTILS_NS::Vector<RenderContext::TexturePtr>& RenderContext::GetTextures() const noexcept {
         return m_textures;
     }
 
-    const std::vector<IRenderTechnique::Ptr>& RenderContext::GetRenderTechniques() const noexcept {
+    const SR_UTILS_NS::Vector<RenderContext::RenderTechniquePtr>& RenderContext::GetRenderTechniques() const noexcept {
         return m_techniques;
     }
 
-    const std::vector<SR_GTYPES_NS::Skybox::Ptr>& RenderContext::GetSkyboxes() const noexcept {
+    const SR_UTILS_NS::Vector<RenderContext::SkyboxPtr>& RenderContext::GetSkyboxes() const noexcept {
         return m_skyboxes;
     }
 

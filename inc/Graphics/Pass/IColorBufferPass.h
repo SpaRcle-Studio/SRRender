@@ -77,11 +77,11 @@ namespace SR_GRAPH_NS {
         void ResetColorIndex() noexcept { m_colorId = 0; }
 
     private:
-        std::vector<SR_GTYPES_NS::IRenderComponent*> m_table;
+        SR_UTILS_NS::Vector<SR_GTYPES_NS::IRenderComponent*> m_table;
         uint32_t m_colorId = 0;
         uint32_t m_multiplier = 1;
 
-        std::vector<ColorBufferPassRequest::WeakPtr> m_activeRequests;
+        SR_UTILS_NS::Vector<ColorBufferPassRequest::WeakPtr> m_activeRequests;
         
     };
 }

@@ -177,7 +177,7 @@ namespace SR_GRAPH_NS {
     void IColorBufferPass::OnRequestDestroyed(const ColorBufferPassRequest* pRequest) {
         SR_TRACY_ZONE;
 
-        auto pIt = std::ranges::find_if(m_activeRequests, [pRequest](const ColorBufferPassRequest::WeakPtr& pWeak) {
+        auto pIt = m_activeRequests.find_if([pRequest](const ColorBufferPassRequest::WeakPtr& pWeak) {
             return pWeak.GetUnchecked() == pRequest;
         });
 

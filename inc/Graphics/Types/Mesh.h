@@ -41,7 +41,7 @@ namespace SR_GTYPES_NS {
         ~Mesh() override;
 
     public:
-        static std::vector<Mesh::Ptr> Load(const SR_UTILS_NS::Path& path);
+        static SR_UTILS_NS::Vector<Mesh::Ptr> Load(const SR_UTILS_NS::Path& path);
         static Mesh::Ptr TryLoad(SR_HTYPES_NS::RawMesh* pRawMesh, uint32_t id);
         static Mesh::Ptr TryLoad(const SR_UTILS_NS::Path& path, uint32_t id);
         static Mesh::Ptr Load(const SR_UTILS_NS::Path& path, uint32_t id);

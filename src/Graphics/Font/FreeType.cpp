@@ -16,8 +16,8 @@ namespace SR_GRAPH_NS {
     void EDT_1D(const float* f, float* d, int n) {
         SR_TRACY_ZONE;
 
-        SR_THREAD_LOCAL static std::vector<int> v;
-        SR_THREAD_LOCAL static std::vector<float> z;
+        SR_THREAD_LOCAL static SR_UTILS_NS::Vector<int> v;
+        SR_THREAD_LOCAL static SR_UTILS_NS::Vector<float> z;
 
         v.clear();
         z.clear();
@@ -55,7 +55,7 @@ namespace SR_GRAPH_NS {
     void EDT_2D(float* data, int w, int h) {
         SR_TRACY_ZONE;
 
-        SR_THREAD_LOCAL static std::vector<float> tmp;
+        SR_THREAD_LOCAL static SR_UTILS_NS::Vector<float> tmp;
         tmp.clear();
         tmp.resize(std::max(w, h));
 
@@ -86,8 +86,8 @@ namespace SR_GRAPH_NS {
         SR_TRACY_ZONE;
         out.resize(width * height);
 
-        SR_THREAD_LOCAL static std::vector<float> inside;
-        SR_THREAD_LOCAL static std::vector<float> outside;
+        SR_THREAD_LOCAL static SR_UTILS_NS::Vector<float> inside;
+        SR_THREAD_LOCAL static SR_UTILS_NS::Vector<float> outside;
 
         inside.clear();
         outside.clear();

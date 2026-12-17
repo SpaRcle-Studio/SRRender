@@ -72,7 +72,7 @@ namespace SR_GRAPH_NS {
 
         FontPtr m_font = nullptr;
 
-        std::vector<Glyph::Ptr> m_glyphs;
+        SR_UTILS_NS::Vector<Glyph::Ptr> m_glyphs;
 
         bool m_kerning = false;
         bool m_debug = false;

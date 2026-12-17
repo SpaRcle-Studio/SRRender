@@ -106,9 +106,9 @@ namespace SR_GTYPES_NS {
         bool m_wasRendered = false;
         bool m_renderAsSingleLayer = false;
 
-        std::vector<ColorLayer> m_colors = { };
+        SR_UTILS_NS::Vector<ColorLayer> m_colors;
         DepthLayer m_depth = { };
-        std::vector<int32_t> m_frameBuffer;
+        SR_UTILS_NS::Vector<int32_t> m_frameBuffer;
 
         SR_MATH_NS::IVector2 m_size = { };
 

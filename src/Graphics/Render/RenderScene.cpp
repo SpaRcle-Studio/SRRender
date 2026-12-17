@@ -38,7 +38,7 @@ namespace SR_GRAPH_NS {
         : m_scene(scene)
         , m_context(pContext)
     {
-        m_dirtyFrames.set();
+        m_dirtyFrames.SetAll();
 
         m_onResourceReloaded = SR_UTILS_NS::Broadcaster::Instance().Subscribe(SR_UTILS_NS::Events::EVENT_ON_RESOURCE_RELOADED_ID, [this](const SR_UTILS_NS::SubscriptionMessage& message) {
             if (m_renderStrategy) {
@@ -112,12 +112,12 @@ namespace SR_GRAPH_NS {
 
         if (pPipeline->IsDirty() || SR_PLATFORM_NS::GetType() == SR_UTILS_NS::PlatformType::Emscripten) {
             pPipeline->SetDirty(false);
-            m_dirtyFrames.set();
+            m_dirtyFrames.SetAll();
         }
 
         const uint8_t frameIndex = pPipeline->GetCurrentImageIndex();
 
-        if (m_dirtyFrames[frameIndex]) {
+        if (m_dirtyFrames.Test(frameIndex)) {
             GetPipeline()->OnFrameBuildBegin();
             GetPipeline()->BindCmdBuffer(SR_ID_INVALID);
 
@@ -129,7 +129,7 @@ namespace SR_GRAPH_NS {
                 GetPipeline()->EndCmdBuffer();
             }
 
-            m_dirtyFrames.reset(frameIndex);
+            m_dirtyFrames.Reset(frameIndex);
 
             pPipeline->OnFrameBuildEnd();
         }
@@ -157,12 +157,12 @@ namespace SR_GRAPH_NS {
     }
 
     void RenderScene::SetDirty(const char* pCaller) {
-        m_dirtyFrames.set();
+        m_dirtyFrames.SetAll();
         GetPipeline()->SetDirty(true, pCaller);
     }
 
     bool RenderScene::IsDirty() const noexcept {
-        return m_dirtyFrames.any();
+        return m_dirtyFrames.Any();
     }
 
     void RenderScene::SetDirtyCameras() {
