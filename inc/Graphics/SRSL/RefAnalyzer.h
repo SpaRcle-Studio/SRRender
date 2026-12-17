@@ -15,12 +15,12 @@ namespace SR_SRSL_NS {
     struct SR_GRAPHICS_DLL_API SRSLUseStack final : public SR_HTYPES_NS::RefObject<SRSLUseStack> {
         using Ptr = SR_HTYPES_NS::Ref<SRSLUseStack>;
 
-        SR_NODISCARD SR_UTILS_NS::Set<SR_GRAPH_NS::ShaderStage> IsVariableUsedInEntryPointsExt(const std::string_view& name) const;
-        SR_NODISCARD bool IsVariableUsedInEntryPoints(const std::string_view& name) const;
-        SR_NODISCARD bool IsVariableUsedInEntryPoint(SR_GRAPH_NS::ShaderStage stage, const std::string_view& name) const;
-        SR_NODISCARD bool IsVariableUsed(const std::string_view& name, uint8_t depth = 0) const;
-        SR_NODISCARD bool IsFunctionUsed(const std::string_view& name, uint8_t depth = 0) const;
-        SR_NODISCARD bool IsStructUsed(const std::string_view &name) const;
+        SR_NODISCARD SR_UTILS_NS::Set<SR_GRAPH_NS::ShaderStage> IsVariableUsedInEntryPointsExt(SR_UTILS_NS::StringView name) const;
+        SR_NODISCARD bool IsVariableUsedInEntryPoints(SR_UTILS_NS::StringView name) const;
+        SR_NODISCARD bool IsVariableUsedInEntryPoint(SR_GRAPH_NS::ShaderStage stage, SR_UTILS_NS::StringView name) const;
+        SR_NODISCARD bool IsVariableUsed(SR_UTILS_NS::StringView name, uint8_t depth = 0) const;
+        SR_NODISCARD bool IsFunctionUsed(SR_UTILS_NS::StringView name, uint8_t depth = 0) const;
+        SR_NODISCARD bool IsStructUsed(SR_UTILS_NS::StringView name) const;
 
         SR_NODISCARD SRSLUseStack::Ptr FindFunction(SR_UTILS_NS::StringView name) const;
 

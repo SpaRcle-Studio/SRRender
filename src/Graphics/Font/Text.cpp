@@ -161,7 +161,7 @@ namespace SR_GTYPES_NS {
 
     void Text::SetText(SR_UTILS_NS::StringView text) {
         SR_UTILS_NS::UnicodeString newText;
-        SR_UTILS_NS::Localization::UtfToUtf<char32_t, char>(newText, text);
+        SR_UTILS_NS::Localization::UtfToUtf<char32_t, char>(newText, text.begin(), text.end());
         if (m_text == newText) {
             return;
         }

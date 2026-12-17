@@ -28,8 +28,8 @@ namespace SR_GRAPH_NS {
 
         auto&& resourcesManager = SR_UTILS_NS::ResourceManager::Instance();
 
-        static std::string_view editorConfigPath = "Editor/Configs/ImGuiEditor.config";
-        static std::string_view widgetsConfigPath = "Editor/Configs/EditorWidgets.xml";
+        static SR_UTILS_NS::StringView editorConfigPath = "Editor/Configs/ImGuiEditor.config";
+        static SR_UTILS_NS::StringView widgetsConfigPath = "Editor/Configs/EditorWidgets.xml";
 
         m_iniPathEditor = SR_PLATFORM_NS::GetApplicationUserDataDirectory()
                 .Concat("User")

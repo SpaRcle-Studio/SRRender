@@ -173,7 +173,7 @@ namespace SR_SRSL_NS {
                 break;
             case LexemKind::Identifier:
                 if (m_state == PPState::MacroName) {
-                    std::string_view value = GetCurrentLexem()->value;
+                    SR_UTILS_NS::StringView value = GetCurrentLexem()->value;
                     const bool isActive = m_ifStack.back();
 
                     if (isActive && value == "include") {

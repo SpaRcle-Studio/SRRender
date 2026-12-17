@@ -244,7 +244,7 @@ namespace SR_GRAPH_NS {
         Texture2DArrayDepth
     )
 
-    SR_MAYBE_UNUSED static SamplerDimension SamplerDimensionFromTypeName(std::string_view type) {
+    SR_MAYBE_UNUSED static SamplerDimension SamplerDimensionFromTypeName(SR_UTILS_NS::StringView type) {
         if (type == "sampler3D")       { return SamplerDimension::Texture3D;      }
         if (type == "samplerCube")     { return SamplerDimension::TextureCube;    }
         if (type == "sampler2DArray")  { return SamplerDimension::Texture2DArray; }

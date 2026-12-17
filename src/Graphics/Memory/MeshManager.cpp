@@ -81,7 +81,7 @@ namespace SR_GRAPH_NS {
         }
     }
 
-    BakedMesh::Ptr BakedMesh::Bake(Pipeline* pPipeline, std::string_view path, uint32_t index, const SR_UTILS_NS::VertexLayoutDescription& layout) {
+    BakedMesh::Ptr BakedMesh::Bake(Pipeline* pPipeline, SR_UTILS_NS::StringView path, uint32_t index, const SR_UTILS_NS::VertexLayoutDescription& layout) {
         if (auto&& pRawMesh = CoreResLoader::Load<SR_HTYPES_NS::RawMesh>(path)) {
             return Bake(pPipeline, pRawMesh.Get(), index, layout);
         }
@@ -185,7 +185,7 @@ namespace SR_GRAPH_NS {
         }
 
     #ifndef SR_RELEASE
-        [[maybe_unused]] std::string_view debugResourceId = info.resourceId;
+        [[maybe_unused]] SR_UTILS_NS::StringView debugResourceId = info.resourceId;
         if (SR_UTILS_NS::Debug::Instance().GetLevel() >= SR_UTILS_NS::Debug::Level::High) {
             SR_LOG("MeshManager::Register() : register resource \"{}\"...", info.resourceId);
         }
@@ -291,7 +291,7 @@ namespace SR_GRAPH_NS {
         SR_TRACY_ZONE;
 
     #ifndef SR_RELEASE
-        [[maybe_unused]] std::string_view debugResourceId = info.resourceId;
+        [[maybe_unused]] SR_UTILS_NS::StringView debugResourceId = info.resourceId;
     #endif
 
         if (auto&& pMemoryInfo = Find(info, layout)) {

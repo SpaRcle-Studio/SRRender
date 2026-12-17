@@ -191,7 +191,7 @@ namespace SR_GRAPH_NS {
     };
 }
 
-template<> struct std::hash<SR_GRAPH_NS::GlyphKey> {
+template<> struct SR_UTILS_NS::SRHash<SR_GRAPH_NS::GlyphKey> {
     SR_NODISCARD constexpr size_t operator()(const SR_GRAPH_NS::GlyphKey& v) const noexcept {
         return v.codepoint;
     }

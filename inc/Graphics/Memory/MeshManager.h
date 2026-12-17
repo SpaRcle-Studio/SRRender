@@ -98,7 +98,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD Pipeline* GetPipeline() const noexcept { return m_pipeline; }
         SR_NODISCARD SR_HTYPES_NS::RawMesh* GetRawMesh() const noexcept { return m_pRawMesh.GetResource().Get(); }
 
-        static Ptr Bake(Pipeline* pPipeline, std::string_view path, uint32_t index, const SR_UTILS_NS::VertexLayoutDescription& layout);
+        static Ptr Bake(Pipeline* pPipeline, SR_UTILS_NS::StringView path, uint32_t index, const SR_UTILS_NS::VertexLayoutDescription& layout);
         static Ptr Bake(Pipeline* pPipeline, SR_HTYPES_NS::RawMesh* pRawMesh, uint32_t index, const SR_UTILS_NS::VertexLayoutDescription& layout);
 
     private:

@@ -61,7 +61,7 @@ namespace SR_SRSL_NS {
         return str;
     }
 
-    bool SRSLUseStack::IsVariableUsed(const std::string_view& name, uint8_t depth) const {
+    bool SRSLUseStack::IsVariableUsed(SR_UTILS_NS::StringView name, uint8_t depth) const {
         depth++;
 
         if (depth > 128) {
@@ -97,7 +97,7 @@ namespace SR_SRSL_NS {
         return false;
     }
 
-    bool SRSLUseStack::IsFunctionUsed(const std::string_view& name, uint8_t depth) const {
+    bool SRSLUseStack::IsFunctionUsed(SR_UTILS_NS::StringView name, uint8_t depth) const {
         SR_TRACY_ZONE;
 
         depth++;
@@ -135,7 +135,7 @@ namespace SR_SRSL_NS {
         return false;
     }
 
-    bool SRSLUseStack::IsStructUsed(const std::string_view& name) const {
+    bool SRSLUseStack::IsStructUsed(SR_UTILS_NS::StringView name) const {
         // TODO: Monika will handle this <3
         return true;
     }
@@ -150,7 +150,7 @@ namespace SR_SRSL_NS {
         return nullptr;
     }
 
-    bool SRSLUseStack::IsVariableUsedInEntryPoint(SR_GRAPH_NS::ShaderStage stage, const std::string_view& name) const {
+    bool SRSLUseStack::IsVariableUsedInEntryPoint(SR_GRAPH_NS::ShaderStage stage, SR_UTILS_NS::StringView name) const {
         if (auto&& it = SR_SRSL_ENTRY_POINTS.find(stage); it != SR_SRSL_ENTRY_POINTS.end()) {
             if (auto&& pFunction = FindFunction(it->second); pFunction && pFunction->IsVariableUsed(name)) {
                 return true;
@@ -159,7 +159,7 @@ namespace SR_SRSL_NS {
         return false;
     }
 
-    bool SRSLUseStack::IsVariableUsedInEntryPoints(const std::string_view& name) const {
+    bool SRSLUseStack::IsVariableUsedInEntryPoints(SR_UTILS_NS::StringView name) const {
         SR_TRACY_ZONE;
 
         for (auto&& [stage, entryPoint] : SR_SRSL_ENTRY_POINTS) {
@@ -171,7 +171,7 @@ namespace SR_SRSL_NS {
         return false;
     }
 
-    SR_UTILS_NS::Set<ShaderStage> SRSLUseStack::IsVariableUsedInEntryPointsExt(const std::string_view& name) const {
+    SR_UTILS_NS::Set<ShaderStage> SRSLUseStack::IsVariableUsedInEntryPointsExt(SR_UTILS_NS::StringView name) const {
         SR_UTILS_NS::Set<ShaderStage> stages;
 
         for (auto&& [stage, entryPoint] : SR_SRSL_ENTRY_POINTS) {

@@ -386,7 +386,7 @@ namespace SR_SRSL_NS {
         return SRSLExpr::CreateStringExpression(*m_pAllocator, m_tryParseStringTokenTmp);
     }
 
-    int32_t SRSLMathExpression::GetPriority(const std::string_view& operation, bool prefix) const {
+    int32_t SRSLMathExpression::GetPriority(SR_UTILS_NS::StringView operation, bool prefix) const {
         if (operation.size() == 1) {
             const char op = operation[0];
 
@@ -703,7 +703,7 @@ namespace SR_SRSL_NS {
         token.clear();
     }
 
-    bool SRSLMathExpression::IsIncrementOrDecrement(const std::string_view& operation) const {
+    bool SRSLMathExpression::IsIncrementOrDecrement(SR_UTILS_NS::StringView operation) const {
         return operation == "++" || operation == "--";
     }
 

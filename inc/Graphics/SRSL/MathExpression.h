@@ -14,7 +14,7 @@ namespace SR_SRSL_NS {
     class SRSLMathExpression : public SR_UTILS_NS::Singleton<SRSLMathExpression> {
         SR_REGISTER_SINGLETON(SRSLMathExpression)
         struct ParseTokenStackData {
-            std::string_view value;
+            SR_UTILS_NS::StringView value;
             ~ParseTokenStackData();
         };
     public:
@@ -23,8 +23,8 @@ namespace SR_SRSL_NS {
     private:
         void Clear();
 
-        SR_NODISCARD int32_t GetPriority(const std::string_view& operation, bool prefix) const;
-        SR_NODISCARD bool IsIncrementOrDecrement(const std::string_view& operation) const;
+        SR_NODISCARD int32_t GetPriority(SR_UTILS_NS::StringView operation, bool prefix) const;
+        SR_NODISCARD bool IsIncrementOrDecrement(SR_UTILS_NS::StringView operation) const;
         SR_NODISCARD static bool IsAdjacent(const SR_UTILS_NS::LexerDetails::Lexem& first, const SR_UTILS_NS::LexerDetails::Lexem& second);
 
         SR_NODISCARD SRSLExpr* ParseBinaryExpression(int32_t minPriority);
