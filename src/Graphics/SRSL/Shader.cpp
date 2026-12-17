@@ -6,7 +6,6 @@
 #include <Graphics/SRSL/PseudoCodeGenerator.h>
 #include <Graphics/SRSL/GLSLCodeGenerator.h>
 #include <Graphics/SRSL/WGSLCodeGenerator.h>
-#include <Graphics/SRSL/AssignExpander.h>
 #include <Graphics/SRSL/PreProcessor.h>
 #include <Graphics/SRSL/LexicalAnalyzer.h>
 #include <Graphics/SRSL/TypeInfo.h>
