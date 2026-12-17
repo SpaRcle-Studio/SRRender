@@ -109,14 +109,7 @@ namespace SR_GRAPH_NS {
             return false;
         }
 
-        std::vector<SR_IMMEDIATE_GUI_NS::VulkanFrameInfo> frames;
-        frames.resize(GetCountImages());
-        for (uint32_t i = 0; i < frames.size(); ++i) {
-            frames[i].image = m_swapChain->GetBuffers()[i].m_image;
-            frames[i].imageView = m_swapChain->GetBuffers()[i].m_view;
-            frames[i].width = m_swapChain->GetSurfaceWidth();
-            frames[i].height = m_swapChain->GetSurfaceHeight();
-        }
+        auto&& frames = GetFrames();
 
         SR_IMMEDIATE_GUI_NS::VulkanRendererCreateInfo vkInfo = { };
         vkInfo.instance = pKernel->GetInstance();
@@ -141,8 +134,6 @@ namespace SR_GRAPH_NS {
             SR_ERROR("VulkanImGuiOverlay::Init() : failed to create vulkan imgui renderer!");
             return false;
         }
-
-        m_semaphore = SR_IMMEDIATE_GUI_NS::VulkanGetRenderSemaphore(m_vkRenderer);
 
         if (!ReCreate()) {
             SR_ERROR("VulkanImGuiOverlay::Init() : failed to re-create!");
@@ -173,7 +164,6 @@ namespace SR_GRAPH_NS {
             SR_IMMEDIATE_GUI_NS::PlatformShutdown(m_platformBackend);
         }
 
-        m_semaphore = VK_NULL_HANDLE;
         m_initialized = false;
 
         ImGuiOverlay::Destroy();
@@ -245,42 +235,26 @@ namespace SR_GRAPH_NS {
             return false;
         }
 
-        std::vector<SR_IMMEDIATE_GUI_NS::VulkanFrameInfo> frames;
-        frames.resize(GetCountImages());
-        for (uint32_t i = 0; i < frames.size(); ++i) {
-            frames[i].image = m_swapChain->GetBuffers()[i].m_image;
-            frames[i].imageView = m_swapChain->GetBuffers()[i].m_view;
-            frames[i].width = m_swapChain->GetSurfaceWidth();
-            frames[i].height = m_swapChain->GetSurfaceHeight();
-        }
+        auto&& frames = GetFrames();
 
         if (!SR_IMMEDIATE_GUI_NS::VulkanRecreateRenderer(m_vkRenderer, frames.data(), static_cast<uint32_t>(frames.size()))) {
             SR_ERROR("VulkanImGuiOverlay::ReCreate() : failed to recreate vulkan renderer!");
             return false;
         }
 
-        m_semaphore = SR_IMMEDIATE_GUI_NS::VulkanGetRenderSemaphore(m_vkRenderer);
         m_surfaceDirty = false;
 
         return true;
     }
 
-    EvoVulkan::SubmitInfo& VulkanImGuiOverlay::Render(uint32_t frame) {
+    VkCommandBuffer VulkanImGuiOverlay::Render(uint32_t frame) {
         SR_TRACY_ZONE_S("VulkanImGuiOverlay::Render");
 
         if (!m_vkRenderer) {
-            return m_submitInfo;
+            return VK_NULL_HANDLE;
         }
 
-        VkCommandBuffer cmd = SR_IMMEDIATE_GUI_NS::VulkanRecordFrame(m_vkRenderer, frame, m_tracyEnabled);
-        if (cmd == VK_NULL_HANDLE) {
-            return m_submitInfo;
-        }
-
-        m_submitInfo.commandBuffers.clear();
-        m_submitInfo.commandBuffers.emplace_back(cmd);
-
-        return m_submitInfo;
+        return SR_IMMEDIATE_GUI_NS::VulkanRecordFrame(m_vkRenderer, frame, m_tracyEnabled);
     }
 
     void* VulkanImGuiOverlay::GetTextureDescriptorSet(uint32_t textureId) {
@@ -344,20 +318,19 @@ namespace SR_GRAPH_NS {
         m_imguiTextureBindings.erase(it);
     }
 
-    uint32_t VulkanImGuiOverlay::GetCountImages() const {
-        return m_swapChain ? m_swapChain->GetCountImages() : 0;
-    }
+    SR_UTILS_NS::Vector<SR_IMMEDIATE_GUI_NS::VulkanFrameInfo> VulkanImGuiOverlay::GetFrames() const {
+        SR_UTILS_NS::Vector<SR_IMMEDIATE_GUI_NS::VulkanFrameInfo> frames;
 
-    void VulkanImGuiOverlay::ResetSubmitInfo() {
-        auto&& pKernel = SR_UTILS_NS::DynamicPointerCast<VulkanPipeline>(m_pipeline)->GetKernel();
-        if (!pKernel) {
-            SR_ERROR("VulkanImGuiOverlay::ResetSubmitInfo() : kernel is nullptr!");
-            return;
+        for (auto&& buffer : m_swapChain->GetBuffers()) {
+            SR_IMMEDIATE_GUI_NS::VulkanFrameInfo frame = { };
+            frame.image = buffer.m_image;
+            frame.imageView = buffer.m_view;
+            frame.width = m_swapChain->GetSurfaceWidth();
+            frame.height = m_swapChain->GetSurfaceHeight();
+            frames.emplace_back(frame);
         }
 
-        m_submitInfo = { };
-        m_submitInfo.SetWaitDstStageMask(pKernel->GetSubmitPipelineStages());
-        m_submitInfo.AddSignalSemaphore(m_semaphore);
+        return frames;
     }
 
     void VulkanImGuiOverlay::ReloadFonts() {

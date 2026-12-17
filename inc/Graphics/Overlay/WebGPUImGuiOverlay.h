@@ -30,7 +30,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD bool Init() override;
         SR_NODISCARD bool ReCreate() override;
 
-        SR_NODISCARD std::string GetName() const override { return "WebGPU ImGUI"; }
+        SR_NODISCARD SR_UTILS_NS::String GetName() const override { return "WebGPU ImGUI"; }
         SR_NODISCARD bool IsDynamicRenderingEnabled() const override { return false; }
         SR_NODISCARD bool IsUndockingActive() const override { return false; }
 

@@ -50,9 +50,9 @@ namespace SR_GRAPH_NS {
     public:
         SR_NODISCARD PipelineType GetType() const noexcept override { return PipelineType::Vulkan; }
 
-        SR_NODISCARD std::string GetVendor() const override;
-        SR_NODISCARD std::string GetRenderer() const override { return "Vulkan"; }
-        SR_NODISCARD std::string GetVersion() const override { return "VK_API_VERSION_1_3"; }
+        SR_NODISCARD SR_UTILS_NS::String GetVendor() const override;
+        SR_NODISCARD SR_UTILS_NS::String GetRenderer() const override { return "Vulkan"; }
+        SR_NODISCARD SR_UTILS_NS::String GetVersion() const override { return "VK_API_VERSION_1_3"; }
 
         SR_NODISCARD void* GetCurrentFBOHandle() const override;
         void GetFBOHandles(SR_UTILS_NS::Vector<void*>& handles) const override;
@@ -201,7 +201,10 @@ namespace SR_GRAPH_NS {
 
     private:
         void InitGLSLCompiler();
-        bool InitEvoVulkanHooks();
+        void InitEvoVulkanHooks();
+    #ifdef SR_RENDER_USE_GLSL_LANG_LIB
+        SR_NODISCARD SR_UTILS_NS::Vector<uint32_t> CompileSpirV(const SR_UTILS_NS::String& path, uint32_t threadIndex);
+    #endif
         void FlushVBOBuffers();
         void FlushGraphicsDescriptorSet();
 

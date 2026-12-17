@@ -390,12 +390,7 @@ namespace SR_GRAPH_NS {
         textureCreateInfo.cpuUsage = false;
         textureCreateInfo.alpha = true;
 
-        EVK_PUSH_LOG_LEVEL(EvoVulkan::Tools::LogLevel::ErrorsOnly);
-
         const int32_t id = m_pipeline->AllocateTexture(textureCreateInfo);
-
-        EVK_POP_LOG_LEVEL();
-
         if (id == SR_ID_INVALID) {
             SR_ERROR("HTMLRenderContainer::GetTextAtlas() : failed to allocate texture!");
             return nullptr;

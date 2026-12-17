@@ -355,16 +355,6 @@ namespace SR_GRAPH_NS {
                 return cullMode;
         }
     }
-
-    struct SourceShader {
-        std::string m_path;
-        ShaderStage m_stage;
-
-        SourceShader(const std::string& path, ShaderStage stage) {
-            m_path  = path;
-            m_stage = stage;
-        }
-    };
 }
 
 #endif //SR_ENGINE_GRAPHICS_SHADER_UTILS_H

@@ -38,7 +38,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD const PipelinePtr& GetPipeline() const noexcept { return m_pipeline; }
 
         SR_NODISCARD virtual void* GetTextureDescriptorSet(uint32_t textureId) { return nullptr; }
-        SR_NODISCARD virtual std::string GetName() const = 0;
+        SR_NODISCARD virtual SR_UTILS_NS::String GetName() const = 0;
 
         virtual void OnTextureFreed(uint32_t textureId) { }
 

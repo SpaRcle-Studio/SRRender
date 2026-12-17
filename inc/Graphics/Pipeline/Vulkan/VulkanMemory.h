@@ -13,7 +13,6 @@
 #include <Utils/Types/ObjectPool.h>
 #include <Utils/Types/Vector.h>
 
-#include <EvoVulkan/Types/VulkanBuffer.h>
 #include <EvoVulkan/Complexes/Framebuffer.h>
 #include <EvoVulkan/VulkanKernel.h>
 #include <EvoVulkan/Complexes/Shader.h>
@@ -46,18 +45,21 @@ namespace SR_GRAPH_NS::VulkanTools {
     private:
         bool Initialize(EvoVulkan::Core::VulkanKernel* kernel);
 
+        SR_NODISCARD VkFormat GetDepthFormat(const DepthLayer& depthLayer) const;
+
     public:
         static MemoryManager* Create(EvoVulkan::Core::VulkanKernel* kernel) {
             SR_TRACY_ZONE;
 
-            auto memory = new MemoryManager();
+            auto&& pMemory = new MemoryManager();
 
-            if (!memory->Initialize(kernel)) {
+            if (!pMemory->Initialize(kernel)) {
                 SR_ERROR("MemoryManager::Create() : failed to initialize memory!");
+                pMemory->Free();
                 return nullptr;
             }
 
-            return memory;
+            return pMemory;
         }
         void Free();
 
@@ -75,7 +77,7 @@ namespace SR_GRAPH_NS::VulkanTools {
         SR_NODISCARD bool FreeTexture(uint32_t id);
 
     public:
-        SR_NODISCARD int32_t AllocateDescriptorSet(uint32_t shaderProgram, const std::vector<uint64_t>& types);
+        SR_NODISCARD int32_t AllocateDescriptorSet(uint32_t shaderProgram, const SR_UTILS_NS::Vector<VkDescriptorType>& types);
 
         SR_NODISCARD int32_t AllocateShaderProgram(EvoVulkan::Types::RenderPass renderPass);
 

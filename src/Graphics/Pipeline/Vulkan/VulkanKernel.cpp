@@ -191,25 +191,27 @@ namespace SR_GRAPH_NS {
         auto&& pImGuiOverlay = SR_UTILS_NS::DynamicPointerCast<VulkanImGuiOverlay>(m_pipeline->GetOverlay(OverlayType::ImGui));
 
         if (m_GUIEnabled && pImGuiOverlay && !pImGuiOverlay->IsSurfaceDirty()) {
-            auto&& submitInfo = pImGuiOverlay->Render(m_imageIndex);
-            m_submitInfo.commandBuffers.emplace_back(submitInfo.commandBuffers.front());
+            const VkCommandBuffer overlayCommandBuffer = pImGuiOverlay->Render(m_imageIndex);
+            if (overlayCommandBuffer != VK_NULL_HANDLE) {
+                m_submitInfo.commandBuffers.emplace_back(overlayCommandBuffer);
+            }
         }
-        //else {
-        //    m_submitInfo.commandBuffers.emplace_back(m_drawCmdBuffs[m_imageIndex]);
-        //}
 
         {
             SR_TRACY_ZONE_S("GraphicsQueueSubmit");
 
-            auto&& vkSubmitInfo = m_submitInfo.ToVk();
+            const VkSubmitInfo vkSubmitInfo = m_submitInfo.ToVk();
 
             if (auto&& result = vkQueueSubmit(m_device->GetQueues()->GetGraphicsQueue(), 1, &vkSubmitInfo, frame.inFlightFence); result != VK_SUCCESS) {
-                VK_ERROR("VulkanKernel::Render() : failed to queue submit! Reason: " + EvoVulkan::Tools::Convert::result_to_description(result));
+                VK_ERROR("VulkanKernel::Render() : failed to queue submit! Reason: {}", EvoVulkan::Tools::Convert::result_to_description(result));
                 if (result == VK_ERROR_DEVICE_LOST) {
                     m_device->OnDeviceLost();
                     SR_PLATFORM_NS::Terminate();
                 }
-                return EvoVulkan::Core::RenderResult::Error;
+
+                m_hasErrors |= !RestoreAfterFailedSubmit();
+
+                return m_hasErrors ? EvoVulkan::Core::RenderResult::Fatal : EvoVulkan::Core::RenderResult::Error;
             }
         }
 
@@ -366,12 +368,6 @@ namespace SR_GRAPH_NS {
 
         //return m_swapchain->SurfaceIsAvailable();
         return m_swapchain->GetSurfaceHeight() > 0 && m_swapchain->GetSurfaceWidth() > 0;
-    }
-
-    void VulkanKernel::WaitFences() {
-        SR_TRACY_ZONE;
-        SR_TRACY_ZONE_COLOR(0x0000FF);
-        Super::WaitFences();
     }
 
     void VulkanKernel::WaitAllFences() {

@@ -55,7 +55,6 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD bool SurfaceIsAvailable() const;
 
     private:
-        void WaitFences() override;
         void WaitAllFences() override;
         void WaitDeviceIdle() override;
 

@@ -170,9 +170,9 @@ namespace SR_GRAPH_NS {
 
         /// --------------------------------------- Вспомогательные методы ---------------------------------------------
 
-        SR_NODISCARD virtual std::string GetVendor() const { return "None"; }
-        SR_NODISCARD virtual std::string GetRenderer() const { return "None"; }
-        SR_NODISCARD virtual std::string GetVersion() const { return "None"; }
+        SR_NODISCARD virtual SR_UTILS_NS::String GetVendor() const { return "None"; }
+        SR_NODISCARD virtual SR_UTILS_NS::String GetRenderer() const { return "None"; }
+        SR_NODISCARD virtual SR_UTILS_NS::String GetVersion() const { return "None"; }
 
         SR_NODISCARD RenderContextPtr GetRenderContext() const noexcept;
         SR_NODISCARD WindowPtr GetWindow() const;
@@ -230,7 +230,7 @@ namespace SR_GRAPH_NS {
 
         virtual void* GetOverlayTextureDescriptorSet(uint32_t textureId, OverlayType overlayType) const;
 
-        virtual void PipelineError(const std::string& msg) const;
+        virtual void PipelineError(const SR_UTILS_NS::String& msg) const;
 
         virtual void OnResize(const SR_MATH_NS::UVector2& size);
 

@@ -9,6 +9,13 @@
 #include <EvoVulkan/Types/VmaBuffer.h>
 
 namespace SR_GRAPH_NS::VulkanTools {
+    VkFormat MemoryManager::GetDepthFormat(const DepthLayer& depthLayer) const {
+        if (depthLayer.format == ImageFormat::Auto) {
+            return m_device->GetDepthFormat();
+        }
+        return VulkanTools::AbstractTextureFormatToVkFormat(depthLayer.format);
+    }
+
     int32_t SR_GRAPH_NS::VulkanTools::MemoryManager::AllocateFBO(const VulkanFrameBufferAllocInfo& info) {
         SR_TRACY_ZONE;
         if (info.inputColorAttachments.size() != info.pOutputColorAttachments->size()) {
@@ -17,51 +24,35 @@ namespace SR_GRAPH_NS::VulkanTools {
 
         info.pOutputColorAttachments->clear();
 
-        VkImageAspectFlags vkImageAspect = VulkanTools::AbstractImageAspectToVkAspect(info.pDepth->aspect);
-        VkFormat vkDepthFormat = m_device->GetDepthFormat();
+        EvoVulkan::Complexes::FrameBufferCreateInfo createInfo;
+        createInfo.pDevice = m_device;
+        createInfo.pAllocator = m_allocator;
+        createInfo.pCmdPool = m_pool;
+        createInfo.features = info.features;
+        createInfo.colorFormats = info.inputColorAttachments;
+        createInfo.width = info.width;
+        createInfo.height = info.height;
+        createInfo.layersCount = info.layersCount;
+        createInfo.arrayLayersCount = info.arrayLayersCount;
+        createInfo.sampleCount = info.sampleCount;
+        createInfo.depthAspect = VulkanTools::AbstractImageAspectToVkAspect(info.pDepth->aspect);
+        createInfo.depthFormat = GetDepthFormat(*info.pDepth);
 
-        if (info.pDepth->format != ImageFormat::Auto) {
-            vkDepthFormat = VulkanTools::AbstractTextureFormatToVkFormat(info.pDepth->format);
-        }
-
-        static std::vector<VkFormat> formats;
-        formats.clear();
-        formats.reserve(info.inputColorAttachments.size());
-        for (auto&& format : info.inputColorAttachments) {
-            formats.emplace_back(format);
-        }
-
-        auto&& pFBO = EvoVulkan::Complexes::FrameBuffer::Create(
-            m_kernel->GetDevice(),
-            m_kernel->GetAllocator(),
-            m_kernel->GetDescriptorManager(),
-            m_kernel->GetSwapchain(),
-            m_kernel->GetCmdPool(),
-            m_kernel->GetFrameCmdPools(),
-            info.features,
-            formats,
-            info.width, info.height,
-            info.layersCount,
-            info.arrayLayersCount,
-            1.f /** scale */,
-            info.sampleCount,
-            vkImageAspect,
-            vkDepthFormat
-        );
+        auto&& pFBO = EvoVulkan::Complexes::FrameBuffer::Create(createInfo);
 
         if (!pFBO) {
             SR_ERROR("MemoryManager::AllocateFBO() : failed to create Evo Vulkan frame buffer object!");
             return SR_ID_INVALID;
         }
 
-        for (auto&& pTexture : pFBO->AllocateResolveTextureReferences()) {
+        for (auto&& pTexture : pFBO->AllocateColorTextureReferences()) {
             info.pOutputColorAttachments->emplace_back(m_texturePool.Add(pTexture));
         }
 
         if (info.pDepth->format != ImageFormat::None && info.pDepth->aspect != ImageAspect::None) {
-            if (auto&& depthTexture = pFBO->AllocateDepthTextureReference(-1)) {
-                info.pDepth->texture.resize(info.maxFrames);
-                info.pDepth->texture[info.frame] = m_texturePool.Add(depthTexture);
+            if (auto&& pDepthTexture = pFBO->AllocateDepthTextureReference()) {
+                info.pDepth->texture.resize(info.maxFrames, SR_ID_INVALID);
+                info.pDepth->texture[info.frame] = m_texturePool.Add(pDepthTexture);
             }
         }
 
@@ -87,6 +78,7 @@ namespace SR_GRAPH_NS::VulkanTools {
         pFBO->SetLayersCount(info.layersCount);
         pFBO->SetArrayLayersCount(info.arrayLayersCount);
         pFBO->SetDepthAspect(vkImageAspect);
+        pFBO->SetDepthFormat(GetDepthFormat(*info.pDepth));
         pFBO->SetFeatures(info.features);
 
         if (!pFBO->ReCreate(info.width, info.height)) {
@@ -96,13 +88,7 @@ namespace SR_GRAPH_NS::VulkanTools {
 
         /// Texture attachments
 
-        //auto&& textures = pFBO->AllocateColorTextureReferences();
-        //if (textures.size() != info.oldColorAttachments.size()) {
-        //    SR_ERROR("MemoryManager::ReAllocateFBO() : incorrect old color attachments!");
-        //    return false;
-        //}
-
-        auto&& textures = pFBO->AllocateResolveTextureReferences();
+        auto&& textures = pFBO->AllocateColorTextureReferences();
         if (textures.size() != info.oldColorAttachments.size()) {
             SR_ERROR("MemoryManager::ReAllocateFBO() : incorrect old color attachments!");
             return false;
@@ -124,6 +110,7 @@ namespace SR_GRAPH_NS::VulkanTools {
 
         for (uint32_t i = 0; i < depthTextures.size(); ++i) {
             if (info.pDepth->subLayers[i][info.frame] == SR_ID_INVALID) {
+                delete depthTextures[i];
                 continue;
             }
             EvoVulkan::Types::Texture*& pTextureRef = m_texturePool.At(info.pDepth->subLayers[i][info.frame]);
@@ -136,7 +123,7 @@ namespace SR_GRAPH_NS::VulkanTools {
         if (info.frame < info.pDepth->texture.size() && info.pDepth->texture[info.frame] != SR_ID_INVALID) {
             EvoVulkan::Types::Texture*& pTextureRef = m_texturePool.At(info.pDepth->texture[info.frame]);
             delete pTextureRef;
-            pTextureRef = pFBO->AllocateDepthTextureReference(-1);
+            pTextureRef = pFBO->AllocateDepthTextureReference();
         }
 
         return true;
@@ -209,7 +196,7 @@ namespace SR_GRAPH_NS::VulkanTools {
         return m_uboPool.Add(pBuffer);
     }
 
-    int32_t MemoryManager::AllocateDescriptorSet(uint32_t shaderProgram, const std::vector<uint64_t>& types) {
+    int32_t MemoryManager::AllocateDescriptorSet(uint32_t shaderProgram, const SR_UTILS_NS::Vector<VkDescriptorType>& types) {
         SR_TRACY_ZONE;
 
         auto&& pShaderProgram = m_shaderProgramPool.At(static_cast<int32_t>(shaderProgram));
@@ -480,7 +467,6 @@ namespace SR_GRAPH_NS::VulkanTools {
         info.pPool = m_pool;
         info.pAllocator = m_allocator;
         info.pDevice = m_device;
-        info.pDescriptorManager = m_descriptorManager;
         info.pStagingBuffer = m_stagingBuffer;
 
         auto&& pTexture = EvoVulkan::Types::Texture::LoadCubeMap(info, pixels);
@@ -514,21 +500,9 @@ namespace SR_GRAPH_NS::VulkanTools {
         info.pPool = m_pool;
         info.pAllocator = m_allocator;
         info.pDevice = m_device;
-        info.pDescriptorManager = m_descriptorManager;
         info.pStagingBuffer = m_stagingBuffer;
 
-        EvoVulkan::Types::Texture* pTexture = nullptr;
-
-        if (createInfo.mipLevels == 0) {
-            pTexture = EvoVulkan::Types::Texture::LoadAutoMip(info, createInfo.pData);
-        }
-        else if (createInfo.mipLevels == 1) {
-            pTexture = EvoVulkan::Types::Texture::LoadWithoutMip(info, createInfo.pData);
-        }
-        else {
-            pTexture = EvoVulkan::Types::Texture::Load(info, createInfo.pData);
-        }
-
+        auto&& pTexture = EvoVulkan::Types::Texture::Load(info, createInfo.pData);
         if (!pTexture) {
             SR_ERROR("MemoryManager::AllocateTexture() : failed to load Evo Vulkan texture!");
             return SR_ID_INVALID;

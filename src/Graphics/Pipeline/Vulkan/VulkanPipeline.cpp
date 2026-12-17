@@ -119,6 +119,7 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::Vector<VkWriteDescriptorSet> writeDescriptorSets;
         mutable SR_HTYPES_NS::FlatHashMap<uint64_t, PixelRangeRequest> pixelRequests;
         SR_UTILS_NS::Vector<VkClearValue> clearValues;
+        SR_UTILS_NS::Vector<VkDescriptorType> descriptorTypes;
 
         /// Асинхронная задача вычислений: свой командный буфер и фенс, переиспользуется после ReleaseAsyncCompute
         struct AsyncCompute {
@@ -152,7 +153,7 @@ namespace SR_GRAPH_NS {
         }
     }
 
-    std::string VulkanPipeline::GetVendor() const {
+    SR_UTILS_NS::String VulkanPipeline::GetVendor() const {
         if (m_kernel && m_kernel->GetDevice()) {
             return m_kernel->GetDevice()->GetName();
         }
@@ -253,7 +254,7 @@ namespace SR_GRAPH_NS {
         }
     #endif
 
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().Reset();
+        EvoVulkan::Complexes::GLSLCompiler::Instance().compileFunction = nullptr;
 
         return Super::Destroy();
     }
@@ -289,10 +290,7 @@ namespace SR_GRAPH_NS {
             return false;
         }
 
-        if (!InitEvoVulkanHooks()) {
-            PipelineError("VulkanPipeline::PreInit() : failed to initialize evo vulkan hooks!");
-            return false;
-        }
+        InitEvoVulkanHooks();
 
         m_enableValidationDebug = SR_UTILS_NS::Features::Instance().Enabled("VulkanValidation", false);
         m_enableGPUAssist = SR_UTILS_NS::Features::Instance().Enabled("VulkanGPUAssist", false) &&
@@ -327,8 +325,8 @@ namespace SR_GRAPH_NS {
         m_kernel->SetMultisampling(m_requiredSampleCount);
         m_kernel->SetSwapchainImagesCount(m_renderContext->GetActiveGraphicsSettings().swapchainImages);
 
-        std::vector<const char*> validationLayers;
-        std::vector<const char*> instanceExtensions;
+        SR_UTILS_NS::Vector<const char*> validationLayers;
+        SR_UTILS_NS::Vector<const char*> instanceExtensions;
 
         validationLayers.reserve(32);
         instanceExtensions.reserve(32);
@@ -469,7 +467,7 @@ namespace SR_GRAPH_NS {
                 VkSurfaceKHR surface = VK_NULL_HANDLE;
                 VkResult result = vkCreateWaylandSurfaceKHR(instance, &surfaceInfo, nullptr, &surface);
                 if (result != VK_SUCCESS) {
-                    PipelineError("VulkanPipeline::Init() : failed to create wayland surface! Reason: " + EvoVulkan::Tools::Convert::result_to_description(result));
+                    PipelineError("VulkanPipeline::Init() : failed to create wayland surface! Reason: " + SR_UTILS_NS::String(EvoVulkan::Tools::Convert::result_to_description(result)));
                     return VK_NULL_HANDLE;
                 }
                 return surface;
@@ -491,14 +489,10 @@ namespace SR_GRAPH_NS {
             SR_LOG("VulkanPipeline::Init() : window is not exists. Continuing without creating surface...");
         }
 
-        std::vector<const char*> deviceExtensions = {
-            //VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME
-            //VK_EXT_LINE_RASTERIZATION_EXTENSION_NAME,
-        };
-
+        const SR_UTILS_NS::Vector<const char*> deviceExtensions;
         const bool dynamicRenderingRequire = SR_UTILS_NS::Features::Instance().Enabled("VulkanDynamicRendering", false);
 
-        if (!m_kernel->Init(createSurfaceFn, m_window ? m_window->GetHandle() : nullptr, deviceExtensions, true, dynamicRenderingRequire, m_preInitInfo.multisampling, m_preInitInfo.vsync)) {
+        if (!m_kernel->Init(createSurfaceFn, m_window ? m_window->GetHandle() : nullptr, deviceExtensions, dynamicRenderingRequire, m_preInitInfo.multisampling, m_preInitInfo.vsync)) {
             PipelineError("VulkanPipeline::Init() : failed to initialize Evo Vulkan kernel!");
             return false;
         }
@@ -594,21 +588,19 @@ namespace SR_GRAPH_NS {
         ++m_state.operations;
         ++m_state.allocations;
 
-        static std::vector<DescriptorType> temp;
-        temp.clear();
-        temp.reserve(types.size());
-        for (auto&& type : types) {
-            temp.emplace_back(type);
-        }
-        auto&& vkTypes = VulkanTools::ReferenceCastAbsDescriptorTypeToVk(temp);
-
         if (m_state.shaderId < 0) SR_UNLIKELY_ATTRIBUTE {
             PipelineError("VulkanPipeline::AllocDescriptorSet() : shader program is not set!");
             SRHaltOnce0();
             return SR_ID_INVALID;
         }
 
-        if (auto&& id = m_memory->AllocateDescriptorSet(m_state.shaderId, vkTypes); id >= 0) {
+        auto&& descriptorTypes = m_internalData->descriptorTypes;
+        descriptorTypes.clear();
+        for (auto&& type : types) {
+            descriptorTypes.emplace_back(VulkanTools::CastAbsDescriptorTypeToVk(type));
+        }
+
+        if (auto&& id = m_memory->AllocateDescriptorSet(m_state.shaderId, descriptorTypes); id >= 0) {
             return id;
         }
 
@@ -750,8 +742,8 @@ namespace SR_GRAPH_NS {
     }
 
     void BuildVkVertexInput(const SR_UTILS_NS::VertexLayoutDescriptions& descriptions,
-        std::vector<VkVertexInputBindingDescription>& bindings,
-        std::vector<VkVertexInputAttributeDescription>& attributes
+        SR_UTILS_NS::Vector<VkVertexInputBindingDescription>& bindings,
+        SR_UTILS_NS::Vector<VkVertexInputAttributeDescription>& attributes
     ) {
         bindings.clear();
         attributes.clear();
@@ -820,6 +812,27 @@ namespace SR_GRAPH_NS {
             return SR_ID_INVALID;
         }
 
+        SR_UTILS_NS::Vector<EvoVulkan::Complexes::SourceShader> modules;
+        modules.reserve(createInfo.stages.size());
+
+        for (auto&& [shaderStage, stage] : createInfo.stages) {
+            modules.emplace_back(EvoVulkan::Complexes::SourceShader { stage.path.ToString(), VulkanTools::VkShaderShaderTypeToStage(shaderStage) });
+        }
+
+        if (modules.empty()) {
+            SRHalt("No shader modules were found!");
+            return SR_ID_INVALID;
+        }
+
+        SR_UTILS_NS::Vector<VkDescriptorSetLayoutBinding> descriptorLayoutBindings;
+        if (!VulkanTools::UniformsToDescriptorLayoutBindings(createInfo.uniforms, descriptorLayoutBindings)) {
+            SRHalt("VulkanPipeline::AllocateShaderProgram() : failed to create descriptor layout bindings!");
+            return SR_ID_INVALID;
+        }
+
+        SR_UTILS_NS::Vector<VkPushConstantRange> pushConstants;
+        VulkanTools::AbstractPushConstantToVkPushConstants(createInfo, pushConstants);
+
         ShaderProgram shaderProgram = m_memory->AllocateShaderProgram(renderPass);
         if (shaderProgram < 0) {
             PipelineError("VulkanPipeline::CompileShader() : failed to allocate shader program ID!");
@@ -828,36 +841,7 @@ namespace SR_GRAPH_NS {
 
         auto&& pShaderProgram = m_memory->GetShaderProgram(shaderProgram);
 
-        SR_UTILS_NS::Vector<SourceShader> modules;
-        std::vector<EvoVulkan::Complexes::SourceShader> vkModules;
-        modules.reserve(createInfo.stages.size());
-        vkModules.reserve(createInfo.stages.size());
-
-        for (auto&& [shaderStage, stage] : createInfo.stages) {
-            SourceShader module(stage.path.ToString(), shaderStage);
-            modules.emplace_back(module);
-        }
-
-        if (modules.empty()) {
-            SRHalt("No shader modules were found!");
-            return SR_ID_INVALID;
-        }
-
-        static std::vector<VkDescriptorSetLayoutBinding> descriptorLayoutBindings;
-        static std::vector<VkPushConstantRange> pushConstants;
-
-        if (!VulkanTools::UniformsToDescriptorLayoutBindings(createInfo.uniforms, descriptorLayoutBindings)) {
-            SRHalt("VulkanPipeline::AllocateShaderProgram() : failed to create descriptor layout bindings!");
-            return SR_ID_INVALID;
-        }
-
-        VulkanTools::AbstractPushConstantToVkPushConstants(createInfo, pushConstants);
-        for (auto&& module : modules) {
-            VkShaderStageFlagBits stage = VulkanTools::VkShaderShaderTypeToStage(module.m_stage);
-            vkModules.emplace_back(EvoVulkan::Complexes::SourceShader(module.m_path, stage)); /// NOLINT
-        }
-
-        EVK_PUSH_LOG_LEVEL(EvoVulkan::Tools::LogLevel::ErrorsOnly);
+        const EvoVulkan::Tools::ScopedLogLevel logLevelScope(EvoVulkan::Tools::LogLevel::ErrorsOnly);
 
         {
             SR_TRACY_ZONE_N("Load Evo Vulkan shader");
@@ -868,36 +852,28 @@ namespace SR_GRAPH_NS {
 
             if (!pShaderProgram->Load(
                 cacheShaders.ToString(),
-                vkModules,
+                modules,
                 descriptorLayoutBindings,
                 pushConstants
             )) {
-                EVK_POP_LOG_LEVEL();
                 FreeShader(&shaderProgram);
                 PipelineError("VulkanPipeline::CompileShader() : failed to load Evo Vulkan shader!");
                 return SR_ID_INVALID;
             }
         }
 
-        EVK_POP_LOG_LEVEL();
-
         if (createInfo.shaderType == SR_SRSL_NS::ShaderType::Compute) {
-            EVK_PUSH_LOG_LEVEL(EvoVulkan::Tools::LogLevel::ErrorsOnly);
-
             SR_TRACY_ZONE_N("Compile Evo Vulkan compute shader");
 
             if (!pShaderProgram->CompileCompute()) {
-                EVK_POP_LOG_LEVEL();
                 PipelineError("VulkanPipeline::LinkShader() : failed to compile Evo Vulkan compute shader!");
                 FreeShader(&shaderProgram);
                 return SR_ID_INVALID;
             }
-
-            EVK_POP_LOG_LEVEL();
         }
         else {
-            std::vector<VkVertexInputBindingDescription> vkVertexDescriptions;
-            std::vector<VkVertexInputAttributeDescription> vkVertexAttributes;
+            SR_UTILS_NS::Vector<VkVertexInputBindingDescription> vkVertexDescriptions;
+            SR_UTILS_NS::Vector<VkVertexInputAttributeDescription> vkVertexAttributes;
             BuildVkVertexInput(createInfo.vertexLayoutDescriptions, vkVertexDescriptions, vkVertexAttributes);
 
             if (!pShaderProgram->SetVertexDescriptions(vkVertexDescriptions, vkVertexAttributes)) {
@@ -925,8 +901,6 @@ namespace SR_GRAPH_NS {
 
             pShaderProgram->SetColorWriteEnabled(createInfo.colorWrite);
 
-            EVK_PUSH_LOG_LEVEL(EvoVulkan::Tools::LogLevel::ErrorsOnly);
-
             {
                 SR_TRACY_ZONE_N("Compile Evo Vulkan shader");
 
@@ -941,14 +915,11 @@ namespace SR_GRAPH_NS {
                     VulkanTools::AbstractPrimitiveTopologyToVk(createInfo.primitiveTopology),
                     vkSampleCount
                 )) {
-                    EVK_POP_LOG_LEVEL();
                     PipelineError("VulkanPipeline::LinkShader() : failed to compile Evo Vulkan shader!");
                     FreeShader(&shaderProgram);
                     return SR_ID_INVALID;
                 }
             }
-
-            EVK_POP_LOG_LEVEL();
         }
 
         return shaderProgram;
@@ -1028,6 +999,8 @@ namespace SR_GRAPH_NS {
             PipelineError("VulkanPipeline::AllocateTexture() : invalid address mode!");
             return SR_ID_INVALID;
         }
+
+        const EvoVulkan::Tools::ScopedLogLevel logLevelScope(EvoVulkan::Tools::LogLevel::ErrorsOnly);
 
         auto&& id = m_memory->AllocateTexture(textureCreateInfo, vkFormat, addressMode, VulkanTools::AbstractTextureFilterToVkFilter(textureCreateInfo.filter));
 
@@ -1279,7 +1252,7 @@ namespace SR_GRAPH_NS {
                 return false;
             }
 
-            EVK_PUSH_LOG_LEVEL(EvoVulkan::Tools::LogLevel::ErrorsOnly);
+            const EvoVulkan::Tools::ScopedLogLevel logLevelScope(EvoVulkan::Tools::LogLevel::ErrorsOnly);
 
             VulkanTools::VulkanFrameBufferAllocInfo info = {
                 .FBO = ((*createInfo.pFBO)[frame] - 1),
@@ -1309,7 +1282,6 @@ namespace SR_GRAPH_NS {
                 if (!m_memory->ReAllocateFBO(info)) {
                     PipelineError("VulkanPipeline::AllocateFrameBuffer() : failed to re-allocate frame buffer object!");
                 }
-                EVK_POP_LOG_LEVEL();
                 goto success;
             }
 
@@ -1317,11 +1289,8 @@ namespace SR_GRAPH_NS {
             if ((*createInfo.pFBO)[frame] <= 0) {
                 (*createInfo.pFBO)[frame] = SR_ID_INVALID;
                 PipelineError("VulkanPipeline::AllocateFrameBuffer() : failed to allocate FBO!");
-                EVK_POP_LOG_LEVEL();
                 return false;
             }
-
-            EVK_POP_LOG_LEVEL();
 
         success:
             for (uint32_t i = 0; i < static_cast<uint32_t>((*createInfo.colors).size()); ++i) {
@@ -1366,7 +1335,7 @@ namespace SR_GRAPH_NS {
         }
         const VkImageLayout originalLayout = surface ? VK_IMAGE_LAYOUT_PRESENT_SRC_KHR : pTexture->GetImage().GetLayout();
         const VkFormat format = surface ? pSwapchain->GetColorFormat() : pTexture->GetImage().GetFormat();
-        const VkImage image = surface ? pSwapchain->GetSwapchainImages()[GetCurrentImageIndex()] : static_cast<VkImage>(pTexture->GetImage());
+        const VkImage image = surface ? pSwapchain->GetBuffers()[GetCurrentImageIndex()].m_image : static_cast<VkImage>(pTexture->GetImage());
         const bool packedUnorm = format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || format == VK_FORMAT_A2R10G10B10_UNORM_PACK32;
         const uint8_t channels = packedUnorm ? 4 : EvoVulkan::Tools::GetPixelChannelsCount(format);
         const uint8_t pixelTypeSize = packedUnorm ? sizeof(uint32_t) : EvoVulkan::Tools::GetPixelTypeSize(format);
@@ -1804,7 +1773,7 @@ namespace SR_GRAPH_NS {
     }
 
 #ifdef SR_RENDER_USE_GLSL_LANG_LIB
-    static EShLanguage GetShaderStageFromFileExtension(const std::string& filename) {
+    static EShLanguage GetShaderStageFromFileExtension(const SR_UTILS_NS::String& filename) {
         if (filename.ends_with(".vert")) return EShLangVertex;
         if (filename.ends_with(".frag")) return EShLangFragment;
         if (filename.ends_with(".comp")) return EShLangCompute;
@@ -1822,233 +1791,123 @@ namespace SR_GRAPH_NS {
         SRHalt("Unknown shader file extension: " + filename);
         return EShLangCount;
     }
+
+    SR_UTILS_NS::Vector<uint32_t> VulkanPipeline::CompileSpirV(const SR_UTILS_NS::String& path, uint32_t threadIndex) {
+        SR_TRACY_ZONE;
+        SR_TRACY_ZONE_TEXT(path);
+
+        InitGLSLCompiler();
+
+        SR_UTILS_NS::String source;
+        if (!SR_UTILS_NS::FileSystem::ReadFile(path, source)) {
+            SR_ERROR("VulkanPipeline::CompileSpirV() : failed to read shader file: {}", path);
+            return { };
+        }
+
+        const EShLanguage stage = GetShaderStageFromFileExtension(path);
+        if (stage == EShLangCount) {
+            return { };
+        }
+
+        auto&& pAllocator = m_glslLangAllocators[threadIndex];
+        if (!pAllocator) {
+            pAllocator = new SR_UTILS_NS::MonotonicAllocator(32_MB);
+        }
+
+        SR_UTILS_NS::Vector<uint32_t> spirV;
+        SR_UTILS_NS::String error;
+
+        /// Memory that outlives the compilation must not be taken from its allocator
+        auto&& setError = [&](const char* pReason, const char* pInfoLog, const char* pDebugLog) {
+            SR_UTILS_NS::SetThreadLocalAllocator(nullptr);
+            error = SR_FORMAT("{}: {}\n{}\n{}", pReason, path, pInfoLog, pDebugLog);
+            SR_UTILS_NS::SetThreadLocalAllocator(pAllocator.Get());
+        };
+
+        SR_UTILS_NS::SetThreadLocalAllocator(pAllocator.Get());
+        {
+            const char* strings[] = { source.c_str() };
+            const char* names[] = { path.c_str() };
+
+            glslang::TShader shader(stage);
+            shader.setStringsWithLengthsAndNames(strings, nullptr, names, 1);
+            shader.setPreamble("#line 1\n");
+            shader.setEnvInput(glslang::EShSourceGlsl, stage, glslang::EShClientVulkan, 450);
+            shader.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_2);
+            shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_5);
+
+            const bool isDebugInfoEnabled = m_kernel->IsValidationLayersEnabled();
+
+            glslang::SpvOptions spvOptions{};
+            spvOptions.generateDebugInfo = isDebugInfoEnabled;
+            spvOptions.stripDebugInfo = !isDebugInfoEnabled;
+            spvOptions.disableOptimizer = isDebugInfoEnabled;
+
+            const auto messages = static_cast<EShMessages>(EShMsgSpvRules | EShMsgVulkanRules | (isDebugInfoEnabled ? EShMsgDebugInfo : 0));
+
+            bool isParsed = false;
+            {
+                SR_TRACY_ZONE_N("Parse shader");
+                isParsed = shader.parse(&DefaultTBuiltInResource, 450, false, messages);
+            }
+
+            if (!isParsed) {
+                setError("failed to parse shader", shader.getInfoLog(), shader.getInfoDebugLog());
+            }
+
+            /// must be destroyed before the shader
+            glslang::TProgram program;
+
+            if (isParsed) {
+                SR_TRACY_ZONE_N("Link shader program");
+                program.addShader(&shader);
+                if (!program.link(messages)) {
+                    setError("failed to link shader program", program.getInfoLog(), program.getInfoDebugLog());
+                }
+                else if (auto&& pIntermediate = program.getIntermediate(stage)) {
+                    SR_TRACY_ZONE_N("GlslangToSpv");
+                    /// glslang accepts only this type
+                    std::vector<uint32_t> output;
+                    glslang::GlslangToSpv(*pIntermediate, output, &spvOptions);
+
+                    SR_UTILS_NS::SetThreadLocalAllocator(nullptr);
+                    spirV.resize(output.size());
+                    memcpy(spirV.data(), output.data(), output.size() * sizeof(uint32_t));
+                    SR_UTILS_NS::SetThreadLocalAllocator(pAllocator.Get());
+                }
+                else {
+                    setError("failed to get intermediate representation", "", "");
+                }
+            }
+        }
+        SR_UTILS_NS::SetThreadLocalAllocator(nullptr);
+        pAllocator->ResetMemory();
+
+        if (!error.empty()) {
+            SR_ERROR("VulkanPipeline::CompileSpirV() : {}", error);
+        }
+
+        return spirV;
+    }
 #endif
 
-    bool VulkanPipeline::InitEvoVulkanHooks() {
+    void VulkanPipeline::InitEvoVulkanHooks() {
         SR_TRACY_ZONE;
         SR_GRAPH("VulkanPipeline::InitEvoVulkanHooks() : initializing evo vulkan hooks...");
 
-        auto&& GetUsedMemoryFn = [pPipeline = GetThis()]() -> uint32_t {
-            return pPipeline ? pPipeline->GetUsedVideoMemoryInfo().videoMemoryUsed / 1024 / 1024 : 0;
-        };
-
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().ValidationErrorAsAssert = SR_UTILS_NS::Features::Instance().Enabled("VulkanValidationErrorAsAssert", false) &&
+        auto&& validationSettings = EvoVulkan::Tools::GetValidationSettings();
+        validationSettings.errorAsAssert = SR_UTILS_NS::Features::Instance().Enabled("VulkanValidationErrorAsAssert", false) &&
             SR_PLATFORM_NS::IsRunningUnderDebugger();
+        validationSettings.muteSmallMemoryAllocations = true;
 
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().ValidationMuteSmallMemoryAllocations = true;
-
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().LogCallback = [GetUsedMemoryFn](const std::string& msg) {
-            SR_VULKAN_LOG("[{} MB] {}", GetUsedMemoryFn(), msg);
-        };
-
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().WarnCallback = [GetUsedMemoryFn](const std::string& msg) {
-            SR_WARN("[{} MB] {}", GetUsedMemoryFn(), msg);
-        };
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().ErrorCallback = [GetUsedMemoryFn](const std::string& msg) {
-            SR_VULKAN_ERROR("[{} MB] {}", GetUsedMemoryFn(), msg);
-        };
-
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().GraphCallback = [GetUsedMemoryFn](const std::string& msg) {
-            SR_VULKAN_MSG("[{} MB] {}", GetUsedMemoryFn(), msg);
-        };
-
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().AssertCallback = [GetUsedMemoryFn](const std::string &msg) {
-            SRHalt("[{} MB] {}", GetUsedMemoryFn(), msg);
-            return false;
-        };
-
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().CreateFolder = [](const std::string& path) -> bool {
-            return SR_UTILS_NS::VFS::Instance().CreateDirectories(path);
-        };
-
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().IsSupportGLSLang = []() -> bool {
-            #ifdef SR_RENDER_USE_GLSL_LANG_LIB
-                return SR_UTILS_NS::Features::Instance().Enabled("UseGLSLangCompiler", true);
-            #else
-                return false;
-            #endif
-        };
-
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().ReadSPIRV = [](const std::string& path) -> std::vector<uint32_t> {
-            SR_TRACY_ZONE_N("Read SPIR-V");
-            SR_TRACY_ZONE_TEXT(path);
-
-            std::ifstream file(path, std::ios::ate | std::ios::binary);
-            if (!file.is_open()) {
-                return {};
-            }
-
-            size_t fileSize = static_cast<size_t>(file.tellg());
-            if (fileSize % sizeof(uint32_t) != 0) {
-                // невалидный бинарь
-                return {};
-            }
-
-            std::vector<uint32_t> buffer(fileSize / sizeof(uint32_t));
-            file.seekg(0);
-            file.read(reinterpret_cast<char*>(buffer.data()), fileSize);
-            return buffer;
-        };
-
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().WriteSPIRV = [](const std::string& path, const std::vector<uint32_t>& spirv) -> bool {
-            SR_TRACY_ZONE_N("Write SPIR-V");
-            SR_TRACY_ZONE_TEXT(path);
-
-            std::ofstream file(path, std::ios::binary | std::ios::trunc);
-            if (!file.is_open()) {
-                return false;
-            }
-
-            file.write(reinterpret_cast<const char*>(spirv.data()), spirv.size() * sizeof(uint32_t));
-            return true;
-        };
-
-        m_glslLangAllocators.resize(8);
-
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().CompileGLSLtoSPIRV = [this](const std::string& input, uint32_t threadIndex) -> std::vector<uint32_t> {
-            InitGLSLCompiler();
-
-            auto&& allocator = m_glslLangAllocators[threadIndex];
-            if (!allocator) {
-                allocator = new SR_UTILS_NS::MonotonicAllocator(32_MB);
-            }
-
-            SR_TRACY_ZONE_N("Compile GLSL to SPIR-V");
-            SR_TRACY_ZONE_TEXT(input);
-
-            #ifdef SR_RENDER_USE_GLSL_LANG_LIB
-                std::vector<uint32_t> spirvOutput;
-
-                // Compile the shader
-                SR_UTILS_NS::String shaderSourceStr;
-                if (!SR_UTILS_NS::FileSystem::ReadFile(SR_UTILS_NS::Path(std::string_view(input)), shaderSourceStr)) {
-                    SR_ERROR("VulkanPipeline::CompileGLSLtoSPIRV() : failed to read shader file: {}", input);
-                    return {};
-                }
-
-                const char* shaderStrings = shaderSourceStr.c_str();
-                const char* strings[] = { shaderSourceStr.c_str() };
-                const char* names[]   = { input.c_str() };
-                const char* preamble = "#line 1\n";
-
-                SR_UTILS_NS::SetThreadLocalAllocator(allocator.Get());
-
-                EShLanguage stage = GetShaderStageFromFileExtension(input);
-                auto shader = new glslang::TShader(stage);
-                glslang::SpvOptions spvOptions{};
-
-                shader->setStringsWithLengthsAndNames(strings, nullptr, names, 1);
-                shader->setPreamble(preamble);
-
-                shader->setEnvInput(glslang::EShSourceGlsl, stage, glslang::EShClientVulkan, 450);
-                //shader.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_3);
-                //shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_3);
-
-                shader->setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_2);
-                shader->setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_5); // SPIR-V 1.5 нормально для Vulkan 1.2+
-
-                EShMessages messages = (EShMessages)(EShMsgSpvRules | EShMsgVulkanRules);
-                if (m_kernel->IsValidationLayersEnabled()) {
-                    messages = (EShMessages)(messages | EShMsgDebugInfo);
-                    spvOptions.generateDebugInfo = true;
-                    spvOptions.stripDebugInfo = false;
-                    spvOptions.disableOptimizer = true;
-                    //spvOptions.emitNonSemanticShaderDebugInfo = true;
-                    //spvOptions.emitNonSemanticShaderDebugSource = true;
-                }
-                else {
-                    spvOptions.generateDebugInfo = false;
-                    spvOptions.stripDebugInfo = true;
-                    spvOptions.disableOptimizer = false;
-                }
-
-                {
-                    SR_TRACY_ZONE_N("Parse shader");
-                    if (!shader->parse(&DefaultTBuiltInResource, 450, false, messages)) {
-                        delete shader;
-                        SR_ERROR("VulkanPipeline::CompileGLSLtoSPIRV() : failed to parse shader: {}\n{}\n{}", input, shader->getInfoLog(), shader->getInfoDebugLog());
-                        SR_UTILS_NS::SetThreadLocalAllocator(nullptr);
-                        return {};
-                    }
-                }
-
-                auto program = new glslang::TProgram();
-                {
-                    SR_TRACY_ZONE_N("Link shader program");
-                    program->addShader(shader);
-                    if (!program->link(messages)) {
-                        delete shader;
-                        delete program;
-                        SR_ERROR("VulkanPipeline::CompileGLSLtoSPIRV() : failed to link shader program: {}\n{}\n{}", input, shader->getInfoLog(), shader->getInfoDebugLog());
-                        SR_UTILS_NS::SetThreadLocalAllocator(nullptr);
-                        return {};
-                    }
-                }
-
-                auto* intermediate = program->getIntermediate(stage);
-                if (!intermediate) {
-                    delete shader;
-                    delete program;
-                    SR_UTILS_NS::SetThreadLocalAllocator(nullptr);
-                    SR_ERROR("VulkanPipeline::CompileGLSLtoSPIRV() : failed to get intermediate representation for shader: {}", input);
-                    return {};
-                }
-
-                {
-                    SR_TRACY_ZONE_N("GlslangToSpv");
-                    // Generate SPIR-V.
-                    std::vector<uint32_t> spirv;
-                    glslang::GlslangToSpv(*intermediate, spirv, &spvOptions);
-                    SR_UTILS_NS::SetThreadLocalAllocator(nullptr);
-                    spirvOutput.resize(spirv.size());
-                    std::memcpy(spirvOutput.data(), spirv.data(), spirv.size() * sizeof(uint32_t));
-                    SR_UTILS_NS::SetThreadLocalAllocator(allocator.Get());
-                }
-                delete shader;
-                delete program;
-                SR_UTILS_NS::SetThreadLocalAllocator(nullptr);
-                allocator->ResetMemory();
-
-                m_isGlslLangCached = true;
-                return spirvOutput;
-            #else
-                SRHalt("GLSLang lib is not supported!");
-                return std::vector<uint32_t>();
-            #endif
-        };
-
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().ExecuteCommand = [](const std::string& command) {
-            SR_TRACY_ZONE_N("Execute command");
-            SR_TRACY_ZONE_TEXT(command);
-            system(command.c_str());
-        };
-
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().Delete = [](const std::string& path) -> bool {
-            SR_UTILS_NS::VFS::Instance().Delete(path);
-            return true;
-        };
-
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().IsExists = [](const std::string& path) -> bool {
-            return SR_UTILS_NS::VFS::Instance().IsFileExists(path);
-        };
-
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().ReadHash = [](const std::string& path) -> uint64_t {
-            return SR_UTILS_NS::FileSystem::ReadHashFromFile(SR_UTILS_NS::Path(std::string_view(path)));
-        };
-
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().GetFileHash = [](const std::string& path) -> uint64_t {
-            if (!SR_UTILS_NS::VFS::Instance().IsFileExists(path)) {
-                return 0;
-            }
-            return SR_UTILS_NS::FileSystem::GetFileHash(SR_UTILS_NS::Path(std::string_view(path)));
-        };
-
-        EvoVulkan::Tools::VkFunctionsHolder::Instance().WriteHash = [](const std::string& path, uint64_t hash) -> bool {
-            SR_UTILS_NS::FileSystem::WriteHashToFile(SR_UTILS_NS::Path(std::string_view(path)), hash);
-            return true;
-        };
-
-        return true;
+    #ifdef SR_RENDER_USE_GLSL_LANG_LIB
+        if (SR_UTILS_NS::Features::Instance().Enabled("UseGLSLangCompiler", true)) {
+            m_glslLangAllocators.resize(8);
+            EvoVulkan::Complexes::GLSLCompiler::Instance().compileFunction = [this](const SR_UTILS_NS::String& path, uint32_t threadIndex) {
+                return CompileSpirV(path, threadIndex);
+            };
+        }
+    #endif
     }
 
     bool VulkanPipeline::PostInit() {
@@ -2099,14 +1958,6 @@ namespace SR_GRAPH_NS {
         SR_TRACY_ZONE;
 
         Super::OnFrameBuildBegin();
-
-        /*if (!m_kernel->GetFrameSyncs().empty()) {
-            SR_TRACY_ZONE_N("Wait in-flight fence");
-            SR_TRACY_ZONE_COLOR(0xffa500ff);
-            if (auto&& fence = m_kernel->GetInFlightFences()[GetCurrentImageIndex()]) {
-                vkWaitForFences(*m_kernel->GetDevice(), 1, &fence, VK_TRUE, UINT64_MAX);
-            }
-        }*/
 
         auto&& pFrameCmdPool = m_kernel->GetCurrentFrameCmdPool();
         vkResetCommandPool(*m_kernel->GetDevice(), *pFrameCmdPool, 0);
@@ -2175,14 +2026,14 @@ namespace SR_GRAPH_NS {
         }
 	#endif
 
-        if (!m_isComputeState && m_kernel->GetSwapchain() && frameIndex < m_kernel->GetSwapchain()->GetSwapchainImages().size()) {
+        if (!m_isComputeState && m_kernel->GetSwapchain() && frameIndex < m_kernel->GetSwapchain()->GetCountImages()) {
             VkImageMemoryBarrier presentBarrier{};
             presentBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
             presentBarrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
             presentBarrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
             presentBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             presentBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            presentBarrier.image = m_kernel->GetSwapchain()->GetSwapchainImages()[frameIndex];
+            presentBarrier.image = m_kernel->GetSwapchain()->GetBuffers()[frameIndex].m_image;
             presentBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
             presentBarrier.subresourceRange.baseMipLevel = 0;
             presentBarrier.subresourceRange.levelCount = 1;
@@ -2541,12 +2392,10 @@ namespace SR_GRAPH_NS {
             pOverlay->OnTextureFreed(*id);
         }
 
-        const bool result = m_memory->FreeTexture(*id);
+        const int32_t textureId = std::exchange(*id, SR_ID_INVALID);
 
-        *id = SR_ID_INVALID;
-
-        if (!result) {
-            PipelineError("VulkanPipeline::FreeCubeMap() : failed to free texture! (" + std::to_string(*id) + ")");
+        if (!m_memory->FreeTexture(textureId)) {
+            PipelineError(SR_FORMAT("VulkanPipeline::FreeCubeMap() : failed to free texture! ({})", textureId));
             return false;
         }
 
@@ -2648,16 +2497,13 @@ namespace SR_GRAPH_NS {
 
         /// Без ожидания GPU: сет освобождается отложенно (MemoryManager::OnFrameEnd)
 
-        EVK_PUSH_LOG_LEVEL(EvoVulkan::Tools::LogLevel::ErrorsOnly);
+        const EvoVulkan::Tools::ScopedLogLevel logLevelScope(EvoVulkan::Tools::LogLevel::ErrorsOnly);
 
         if (!m_memory->FreeDescriptorSet(*id)) {
             SR_ERROR("Vulkan::FreeDescriptorSet() : failed to free descriptor set!");
             *id = SR_ID_INVALID;
-            EVK_POP_LOG_LEVEL();
             return false;
         }
-
-        EVK_POP_LOG_LEVEL();
 
         *id = SR_ID_INVALID;
 
@@ -2672,12 +2518,10 @@ namespace SR_GRAPH_NS {
 
         /// Без ожидания GPU: буфер удаляется отложенно (MemoryManager::OnFrameEnd)
 
-        const bool result = m_memory->FreeVBO(*id);
+        const int32_t VBO = std::exchange(*id, SR_ID_INVALID);
 
-        *id = SR_ID_INVALID;
-
-        if (!result) {
-            PipelineError("VulkanPipeline::FreeVBO() : failed to free VBO! (" + std::to_string(*id) + ")");
+        if (!m_memory->FreeVBO(VBO)) {
+            PipelineError(SR_FORMAT("VulkanPipeline::FreeVBO() : failed to free VBO! ({})", VBO));
             return false;
         }
 
@@ -2692,12 +2536,10 @@ namespace SR_GRAPH_NS {
 
         /// Без ожидания GPU: буфер удаляется отложенно (MemoryManager::OnFrameEnd)
 
-        const bool result = m_memory->FreeIBO(*id);
+        const int32_t IBO = std::exchange(*id, SR_ID_INVALID);
 
-        *id = SR_ID_INVALID;
-
-        if (!result) {
-            PipelineError("VulkanPipeline::FreeIBO() : failed to free IBO! (" + std::to_string(*id) + ")");
+        if (!m_memory->FreeIBO(IBO)) {
+            PipelineError(SR_FORMAT("VulkanPipeline::FreeIBO() : failed to free IBO! ({})", IBO));
             return false;
         }
 
@@ -2712,12 +2554,10 @@ namespace SR_GRAPH_NS {
         ++m_state.operations;
         ++m_state.deletions;
 
-        const bool result = m_memory->FreeUBO(*id);
+        const int32_t UBO = std::exchange(*id, SR_ID_INVALID);
 
-        *id = SR_ID_INVALID;
-
-        if (!result) {
-            PipelineError("VulkanPipeline::FreeUBO() : failed to free UBO! (" + std::to_string(*id) + ")");
+        if (!m_memory->FreeUBO(UBO)) {
+            PipelineError(SR_FORMAT("VulkanPipeline::FreeUBO() : failed to free UBO! ({})", UBO));
             return false;
         }
 
@@ -2837,7 +2677,7 @@ namespace SR_GRAPH_NS {
                 SR_LOG("VulkanPipeline::PrepareFrame() : processing async texture \"{}\" creation...", createInfo.pTexture->GetResourceId());
                 createInfo.async = false;
                 createInfo.replaceId = createInfo.pTexture->GetId();
-                if (!AllocateTexture(createInfo)) {
+                if (AllocateTexture(createInfo) == SR_ID_INVALID) {
                     SR_ERROR("VulkanPipeline::PrepareFrame() : failed to allocate async texture \"{}\"!", createInfo.pTexture->GetResourceId());
                 }
                 createInfo.pTexture->OnAsyncCalculated();
@@ -2957,13 +2797,11 @@ namespace SR_GRAPH_NS {
 
         auto&& imageDescriptorRef = pTexture->GetDescriptorRef();
 
-        static std::set<VkImageLayout> allowedLayouts = {
-            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-            VK_IMAGE_LAYOUT_GENERAL,
-            VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
-        };
+        const bool isLayoutAllowed = imageDescriptorRef->imageLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL ||
+            imageDescriptorRef->imageLayout == VK_IMAGE_LAYOUT_GENERAL ||
+            imageDescriptorRef->imageLayout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
 
-        if (allowedLayouts.count(imageDescriptorRef->imageLayout) == 0) {
+        if (!isLayoutAllowed) {
             PipelineError("VulkanPipeline::BindTexture() : texture has invalid layout! Id: " + SR_UTILS_NS::ToString(textureId) +
                 "\n\tCheck \"Depth read\" option in your framebuffer if you are trying to use depth texture as sampler.");
             SRHaltOnce0();
@@ -3366,12 +3204,10 @@ namespace SR_GRAPH_NS {
 
         WaitRenderIdle();
 
-        const bool result = m_memory->FreeSSBO(*id);
+        const int32_t SSBO = std::exchange(*id, SR_ID_INVALID);
 
-        *id = SR_ID_INVALID;
-
-        if (!result) {
-            PipelineError("VulkanPipeline::FreeSSBO() : failed to free SSBO! (" + std::to_string(*id) + ")");
+        if (!m_memory->FreeSSBO(SSBO)) {
+            PipelineError(SR_FORMAT("VulkanPipeline::FreeSSBO() : failed to free SSBO! ({})", SSBO));
             return false;
         }
 
@@ -3606,7 +3442,7 @@ namespace SR_GRAPH_NS {
             /// nothing to do, just continue using current command buffer
         }
         else {
-            m_internalData->currentCmd = m_kernel->GetComputeCmdBuffers()[0];
+            m_internalData->currentCmd = m_kernel->GetComputeCmdBuffer();
             vkResetCommandPool(*m_kernel->GetDevice(), *m_kernel->GetComputeCmdPool(), 0);
             vkBeginCommandBuffer(m_internalData->currentCmd, &m_internalData->cmdBufInfo);
         }

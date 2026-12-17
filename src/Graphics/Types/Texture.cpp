@@ -18,10 +18,6 @@
 #include <Utils/Common/Features.h>
 #include <Utils/FileSystem/PathDataAccessor.h>
 
-#ifdef SR_USE_VULKAN
-    #include <EvoVulkan/Tools/VulkanDebug.h>
-#endif
-
 #include <Enum/BoolExt.hpp>
 #include <Enum/TextureCompression.hpp>
 #include <Enum/TextureFilter.hpp>
@@ -263,16 +259,7 @@ namespace SR_GTYPES_NS {
         createInfo.async = m_activeImageMetaInfo.loadMode == SR_UTILS_NS::ResourceLoadMode::Async && !IsArray();
         createInfo.pTexture = this;
 
-    #ifdef SR_USE_VULKAN
-        EVK_PUSH_LOG_LEVEL(EvoVulkan::Tools::LogLevel::ErrorsOnly);
-    #endif
-
         m_id = GetPipeline()->AllocateTexture(createInfo);
-
-    #ifdef SR_USE_VULKAN
-        EVK_POP_LOG_LEVEL();
-    #endif
-
         if (m_id == SR_ID_INVALID) {
             SR_ERROR("Texture::Calculate() : failed to calculate the texture!");
             return false;

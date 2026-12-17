@@ -437,7 +437,7 @@ namespace SR_GRAPH_NS {
         pIt->second->Prepare();
     }
 
-    void Pipeline::PipelineError(const std::string& msg) const {
+    void Pipeline::PipelineError(const SR_UTILS_NS::String& msg) const {
         ++m_errorsCount;
         SR_ERROR(msg);
     }

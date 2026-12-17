@@ -52,8 +52,6 @@ endif()
 
 if (SR_RENDER_USE_VULKAN)
     message(STATUS "[SpaRcle Engine] EvoVulkan will be used")
-    set(EVO_VULKAN_USE_OWN_GLFW OFF)
-    set(EVO_VULKAN_TRACY_PROFILER_PATH "${SR_UTILS_SOURCE_DIR}/libs/tracy")
     add_subdirectory(libs/EvoVulkan)
 endif()
 
@@ -248,12 +246,7 @@ if (SR_RENDER_GLFW)
 endif()
 
 if (SR_RENDER_USE_VULKAN)
-    if (EVO_VULKAN_STATIC_LIBRARY)
-        target_link_libraries(Graphics PRIVATE EvoVulkan)
-        target_compile_definitions(Graphics PUBLIC EVO_VULKAN_STATIC_LIBRARY)
-    else()
-        target_link_libraries(Graphics PRIVATE EvoVulkan::lib)
-    endif()
+    target_link_libraries(Graphics PRIVATE EvoVulkan)
 endif()
 
 target_include_directories(Graphics PUBLIC inc)

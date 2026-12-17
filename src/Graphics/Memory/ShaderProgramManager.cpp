@@ -54,8 +54,6 @@ namespace SR_GRAPH_NS::Memory {
             return SR_ID_INVALID;
         }
 
-        /// EVK_PUSH_LOG_LEVEL(EvoVulkan::Tools::LogLevel::ErrorsOnly);
-
         /// очишаем старые шейдерные программы
         for (uint32_t dataIndex = 0; dataIndex < virtualProgramInfo.m_dataUsed; ++dataIndex) {
             m_pipeline->FreeShader(&virtualProgramInfo.m_data[dataIndex].second.id);
@@ -71,11 +69,9 @@ namespace SR_GRAPH_NS::Memory {
                 m_pipeline->FreeShader(&shaderProgramInfo.id);
                 return SR_ID_INVALID;
             }
-            /// EVK_POP_LOG_LEVEL();
         }
         else {
             SR_ERROR("ShaderProgramManager::ReAllocate() : failed to allocate shader program!");
-            /// EVK_POP_LOG_LEVEL();
             return SR_ID_INVALID;
         }
 

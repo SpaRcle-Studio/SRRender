@@ -40,7 +40,7 @@ namespace SR_GRAPH_NS::VulkanTools {
         }
     }
 
-    SR_MAYBE_UNUSED static void AbstractPushConstantToVkPushConstants(const SRShaderCreateInfo& createInfo, std::vector<VkPushConstantRange>& pushConstants) {
+    SR_MAYBE_UNUSED static void AbstractPushConstantToVkPushConstants(const SRShaderCreateInfo& createInfo, SR_UTILS_NS::Vector<VkPushConstantRange>& pushConstants) {
         pushConstants.clear();
 
         /// все стадии читают один блок push-констант: один диапазон с общими флагами стадий,
@@ -62,7 +62,7 @@ namespace SR_GRAPH_NS::VulkanTools {
         }
     }
 
-    SR_MAYBE_UNUSED static bool UniformsToDescriptorLayoutBindings(const UBOInfo& uniforms, std::vector<VkDescriptorSetLayoutBinding>& descriptorLayoutBindings) {
+    SR_MAYBE_UNUSED static bool UniformsToDescriptorLayoutBindings(const UBOInfo& uniforms, SR_UTILS_NS::Vector<VkDescriptorSetLayoutBinding>& descriptorLayoutBindings) {
         descriptorLayoutBindings.clear();
 
         for (auto&& uniform : uniforms) {
@@ -113,27 +113,6 @@ namespace SR_GRAPH_NS::VulkanTools {
                 SR_ERROR("VulkanTools::VkShaderShaderTypeToStage() : unknown type!");
                 return VkShaderStageFlagBits::VK_SHADER_STAGE_FLAG_BITS_MAX_ENUM;
         }
-    }
-
-    SR_MAYBE_UNUSED static SR_FORCE_INLINE ShaderStage VkShaderStageToShaderType(VkShaderStageFlagBits stage) {
-        switch (stage) {
-            case VkShaderStageFlagBits::VK_SHADER_STAGE_FRAGMENT_BIT: return ShaderStage::Fragment;
-            case VkShaderStageFlagBits::VK_SHADER_STAGE_VERTEX_BIT:   return ShaderStage::Vertex;
-            case VkShaderStageFlagBits::VK_SHADER_STAGE_COMPUTE_BIT:  return ShaderStage::Compute;
-            case VkShaderStageFlagBits::VK_SHADER_STAGE_GEOMETRY_BIT: return ShaderStage::Geometry;
-            default:
-                SR_ERROR("VulkanTools::VkShaderStageToShaderType() : unknown stage!");
-                return ShaderStage::Unknown;
-        }
-    }
-
-    SR_MAYBE_UNUSED static SR_FORCE_INLINE std::vector<std::pair<std::string, ShaderStage>> VkModulesToAbstractModules(
-            const std::vector<std::pair<std::string, VkShaderStageFlagBits>>& modules)
-    {
-        auto abstract = std::vector<std::pair<std::string, ShaderStage>>();
-        for (const auto& a : modules)
-            abstract.emplace_back(std::pair(a.first, VkShaderStageToShaderType(a.second)));
-        return abstract;
     }
 
     SR_MAYBE_UNUSED static SR_FORCE_INLINE VkPrimitiveTopology AbstractPrimitiveTopologyToVk(PrimitiveTopology primitiveTopology) {
@@ -204,51 +183,13 @@ namespace SR_GRAPH_NS::VulkanTools {
                 return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             case DescriptorType::CombinedImage:
                 return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            case DescriptorType::Storage:
+                return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             default: {
                 SR_ERROR("VulkanTools::CastAbsDescriptorTypeToVk() : unknown type!");
                 return VK_DESCRIPTOR_TYPE_MAX_ENUM;
             }
         }
-    }
-
-    SR_MAYBE_UNUSED static SR_FORCE_INLINE const std::vector<uint64_t>& ReferenceCastAbsDescriptorTypeToVk(const std::vector<DescriptorType>& descriptorTypes) {
-        SR_TRACY_ZONE;
-
-        static std::vector<uint64_t> vkDescriptorTypes;
-        vkDescriptorTypes.clear();
-
-        for (auto&& descriptorType : descriptorTypes) {
-            switch (descriptorType) {
-                case DescriptorType::Uniform:
-                    vkDescriptorTypes.emplace_back(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-                    break;
-                case DescriptorType::CombinedImage:
-                    vkDescriptorTypes.emplace_back(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
-                    break;
-                case DescriptorType::Storage:
-                    vkDescriptorTypes.emplace_back(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
-                    break;
-                default: {
-                    SR_ERROR("VulkanTools::CastAbsDescriptorTypeToVk() : unknown type!");
-                    break;
-                }
-            }
-        }
-
-        return vkDescriptorTypes;
-    }
-
-    SR_MAYBE_UNUSED static SR_FORCE_INLINE std::vector<uint64_t> CastAbsDescriptorTypeToVk(std::vector<uint64_t> descriptorTypes) {
-        for (uint64_t& type : descriptorTypes) {
-            if (type == static_cast<uint64_t>(DescriptorType::Uniform)) {
-                type = static_cast<uint64_t>(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-            }
-            else if (type == static_cast<uint64_t>(DescriptorType::CombinedImage)) {
-                type = static_cast<uint64_t>(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
-            }
-        }
-
-        return descriptorTypes;
     }
 
     SR_MAYBE_UNUSED static SR_FORCE_INLINE VkImageAspectFlags AbstractImageAspectToVkAspect(const ImageAspect& aspect) {

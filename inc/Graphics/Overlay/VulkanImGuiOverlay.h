@@ -7,11 +7,9 @@
 
 #include <Graphics/Overlay/ImGuiOverlay.h>
 
-#include <EvoVulkan/Tools/SubmitInfo.h>
+#include <EvoVulkan/macros.h>
 #include <ImmediateGUI/Backend/PlatformBackend.h>
 #include <ImmediateGUI/Backend/VulkanRenderer.h>
-
-#include <unordered_map>
 
 namespace EvoVulkan::Types {
     class Device;
@@ -39,17 +37,14 @@ namespace SR_GRAPH_NS {
         bool ResumeNativeSurface(void* window);
     #endif
 
-        SR_NODISCARD std::string GetName() const override { return "Vulkan ImGUI"; }
+        SR_NODISCARD SR_UTILS_NS::String GetName() const override { return "Vulkan ImGUI"; }
         SR_NODISCARD bool IsDynamicRenderingEnabled() const override { return m_dynamicRendering; }
 
-        SR_NODISCARD EvoVulkan::SubmitInfo& Render(uint32_t frame);
+        /// null, если рисовать нечего
+        SR_NODISCARD VkCommandBuffer Render(uint32_t frame);
         SR_NODISCARD void* GetTextureDescriptorSet(uint32_t textureId) override;
         void OnTextureFreed(uint32_t textureId) override;
 
-        SR_NODISCARD VkSemaphore GetSemaphore() { return m_semaphore; }
-        SR_NODISCARD EvoVulkan::SubmitInfo& GetSubmitInfo() { return m_submitInfo; }
-
-        void ResetSubmitInfo();
         void ReloadFonts() override;
 
         void Destroy() override;
@@ -58,7 +53,7 @@ namespace SR_GRAPH_NS {
         void EndDraw() override;
 
     private:
-        uint32_t GetCountImages() const;
+        SR_NODISCARD SR_UTILS_NS::Vector<SR_IMMEDIATE_GUI_NS::VulkanFrameInfo> GetFrames() const;
 
     private:
         struct ImGuiTextureBinding {
@@ -67,12 +62,8 @@ namespace SR_GRAPH_NS {
             VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
         };
 
-        EvoVulkan::SubmitInfo m_submitInfo = { };
-
         bool m_dynamicRendering = false;
         bool m_platformSuspended = false;
-
-        VkSemaphore m_semaphore = VK_NULL_HANDLE;
 
         SR_IMMEDIATE_GUI_NS::PlatformBackend m_platformBackend = SR_IMMEDIATE_GUI_NS::PlatformBackend::None;
         SR_IMMEDIATE_GUI_NS::VulkanRendererHandle m_vkRenderer = nullptr;
