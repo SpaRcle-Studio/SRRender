@@ -52,7 +52,7 @@ namespace SR_GRAPH_GUI_NS {
 
     protected:
         SR_UTILS_NS::RawPointerHolder<SR_IMMEDIATE_GUI_NS::NodeEditorInstance> m_nodeGraphEditor;
-        std::unique_ptr<SR_UTILS_NS::ISerializer> m_serializer;
+        SR_UTILS_NS::RawPointerHolder<SR_UTILS_NS::ISerializer> m_serializer;
         SR_UTILS_NS::Path m_currentFile;
 
         SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom> m_availableNodeTypes;

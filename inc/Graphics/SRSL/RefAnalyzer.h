@@ -12,9 +12,8 @@ namespace SR_GRAPH_NS {
 }
 
 namespace SR_SRSL_NS {
-    struct SRSLUseStackHolder;
-    struct SR_GRAPHICS_DLL_API SRSLUseStack {
-        using Ptr = std::shared_ptr<SRSLUseStack>;
+    struct SR_GRAPHICS_DLL_API SRSLUseStack final : public SR_HTYPES_NS::RefObject<SRSLUseStack> {
+        using Ptr = SR_HTYPES_NS::Ref<SRSLUseStack>;
 
         SR_NODISCARD SR_UTILS_NS::Set<SR_GRAPH_NS::ShaderStage> IsVariableUsedInEntryPointsExt(const std::string_view& name) const;
         SR_NODISCARD bool IsVariableUsedInEntryPoints(const std::string_view& name) const;
@@ -37,12 +36,6 @@ namespace SR_SRSL_NS {
         SR_UTILS_NS::SortedVector<SR_UTILS_NS::StringView> forceUsedFunctions;
 
         SRSLUseStack* pRoot = nullptr;
-    };
-
-    struct SRSLUseStackHolder {
-        using Ptr = SR_UTILS_NS::RawPointerHolder<SRSLUseStackHolder>;
-
-        
     };
 
     class SRSLRefAnalyzer : public SR_UTILS_NS::Singleton<SRSLRefAnalyzer> {

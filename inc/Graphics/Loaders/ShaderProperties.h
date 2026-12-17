@@ -170,7 +170,7 @@ namespace SR_GRAPH_NS {
             , type(type)
             , pushConstant(pushConstant)
         { }
-        ShaderProperty(const SR_UTILS_NS::StringAtom id, const ShaderVarType type, const bool pushConstant, const std::optional<ShaderPropertyData>& defaultData)
+        ShaderProperty(const SR_UTILS_NS::StringAtom id, const ShaderVarType type, const bool pushConstant, const SR_UTILS_NS::Optional<ShaderPropertyData>& defaultData)
             : id(id)
             , type(type)
             , pushConstant(pushConstant)
@@ -180,7 +180,7 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::StringAtom id;
         ShaderVarType type = ShaderVarType::Unknown;
         bool pushConstant = false;
-        std::optional<ShaderPropertyData> defaultData;
+        SR_UTILS_NS::Optional<ShaderPropertyData> defaultData;
 
         SR_NODISCARD bool IsPushConstant() const { return pushConstant; }
         SR_NODISCARD bool HasDefaultData() const { return defaultData.has_value(); }

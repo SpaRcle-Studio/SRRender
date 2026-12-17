@@ -173,7 +173,7 @@ namespace SR_GTYPES_NS {
         return m_VBO;
     }
 
-    std::optional<int32_t> IndexedMesh::GetIBO() const {
+    SR_UTILS_NS::Optional<int32_t> IndexedMesh::GetIBO() const {
         if (!IsCalculated() && !const_cast<IndexedMesh*>(this)->Calculate()) SR_UNLIKELY_ATTRIBUTE {
             return SR_INVALID_IBO;
         }

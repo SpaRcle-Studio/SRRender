@@ -21,7 +21,7 @@ namespace SR_SRSL_NS {
             StructureStatement, StructureStatementBody,
         };
     public:
-        SR_NODISCARD std::pair<SRSLAnalyzedTree*, SR_UTILS_NS::LexerDetails::LexerResult> Analyze(SR_UTILS_NS::IAllocator* pAllocator, std::span<SR_UTILS_NS::LexerDetails::Lexem> lexems);
+        SR_NODISCARD SR_UTILS_NS::Pair<SRSLAnalyzedTree*, SR_UTILS_NS::LexerDetails::LexerResult> Analyze(SR_UTILS_NS::IAllocator* pAllocator, std::span<SR_UTILS_NS::LexerDetails::Lexem> lexems);
 
     private:
         void Clear();

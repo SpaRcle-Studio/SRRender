@@ -32,8 +32,8 @@ namespace SR_GRAPH_NS {
         uint32_t poolId = static_cast<uint32_t>(SR_ID_INVALID);
         BaseMaterial* pMaterial = nullptr;
         SR_UTILS_NS::StringAtom layer;
-        std::optional<int32_t> VBO;
-        std::optional<int64_t> priority;
+        SR_UTILS_NS::Optional<int32_t> VBO;
+        SR_UTILS_NS::Optional<int64_t> priority;
         bool castShadows : 4 = false;
         bool colorBuffer : 4 = false;
     };

@@ -203,7 +203,7 @@ namespace SR_SRSL_NS {
         }
 
         PreprocessUseStack(pUseStack, params);
-        pUseStack->SetRoot(pUseStack.get());
+        pUseStack->SetRoot(pUseStack.Get());
 
         /// инициализатор глобальной переменной выполняется в точке входа, которая ее использует
         for (auto&& pUnit : pAnalyzedTree->pLexicalTree->lexicalTree) {
@@ -220,7 +220,7 @@ namespace SR_SRSL_NS {
                 auto&& pEntryStack = pUseStack->FindFunction(entryPoint);
                 if (pEntryStack && pEntryStack->IsVariableUsed(pVariable->pName->GetAsName())) {
                     AnalyzeExpression(pEntryStack, stack, pVariable->pExpr);
-                    pEntryStack->SetRoot(pUseStack.get());
+                    pEntryStack->SetRoot(pUseStack.Get());
                 }
             }
         }

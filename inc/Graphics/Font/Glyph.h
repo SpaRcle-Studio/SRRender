@@ -133,10 +133,10 @@ namespace SR_GRAPH_NS {
         int32_t advanceY = 0;
     };
 
-    class Glyph : public SR_UTILS_NS::NonCopyable {
+    class Glyph : public SR_HTYPES_NS::RefObject<Glyph>, public SR_UTILS_NS::NonCopyable {
     public:
-        using Super = SR_UTILS_NS::NonCopyable;
-        using Ptr = std::shared_ptr<Glyph>;
+        using Super = SR_HTYPES_NS::RefObject<Glyph>;
+        using Ptr = SR_HTYPES_NS::Ref<Glyph>;
 
     public:
 #ifdef SR_USE_FREETYPE
@@ -166,9 +166,9 @@ namespace SR_GRAPH_NS {
 
     };
 
-    class GlyphImage : public SR_UTILS_NS::NonCopyable {
+    class GlyphImage : public SR_HTYPES_NS::RefObject<GlyphImage>, public SR_UTILS_NS::NonCopyable {
     public:
-        using Ptr = std::shared_ptr<GlyphImage>;
+        using Ptr = SR_HTYPES_NS::Ref<GlyphImage>;
 
     public:
         GlyphImage() = default;

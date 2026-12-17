@@ -10,7 +10,7 @@ namespace SR_SRSL_NS {
     using Lexem = SR_UTILS_NS::LexerDetails::Lexem;
     using LexemKind = SR_UTILS_NS::LexerDetails::LexemKind;
 
-    std::pair<SRSLExpr*, SRSLResult> SRSLMathExpression::Analyze(SR_UTILS_NS::IAllocator* pAllocator, std::span<Lexem> lexems) {
+    SR_UTILS_NS::Pair<SRSLExpr*, SRSLResult> SRSLMathExpression::Analyze(SR_UTILS_NS::IAllocator* pAllocator, std::span<Lexem> lexems) {
         SR_TRACY_ZONE;
 
         Clear();
@@ -19,12 +19,12 @@ namespace SR_SRSL_NS {
         m_lexems = SR_UTILS_NS::Exchange(lexems, { });
 
         if (m_lexems.empty()) {
-            return std::make_pair(nullptr, SRSLReturnCode::EmptyExpression);
+            return { nullptr, SRSLResult(SRSLReturnCode::EmptyExpression) };
         }
 
         auto&& pExpr = ParseBinaryExpression(0);
         m_result.processedLexems = m_currentLexem;
-        return std::make_pair(pExpr, std::move(m_result));
+        return { pExpr, std::move(m_result) };
     }
 
     SRSLExpr* SRSLMathExpression::ParseBinaryExpression(int32_t minPriority) {

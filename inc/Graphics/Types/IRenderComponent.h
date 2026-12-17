@@ -50,14 +50,14 @@ namespace SR_GTYPES_NS {
         SR_NODISCARD Pipeline* GetPipeline() const noexcept;
         SR_NODISCARD Pipeline* TryGetPipeline() const noexcept;
 
-        SR_NODISCARD virtual std::optional<int32_t> GetIBO() const;
+        SR_NODISCARD virtual SR_UTILS_NS::Optional<int32_t> GetIBO() const;
         SR_NODISCARD virtual SR_UTILS_NS::Optional<int32_t> GetVBO() const;
 
         /// registration API
         void ReRegisterRenderObject();
         void UnRegisterRenderObject();
         void OnReRegistered();
-        void SetRegistrationInfo(const std::optional<RenderObjectRegistrationInfoInternal>& info);
+        void SetRegistrationInfo(const SR_UTILS_NS::Optional<RenderObjectRegistrationInfoInternal>& info);
         SR_NODISCARD RenderObjectRegistrationInfo CreateRegistrationInfo() const;
         SR_NODISCARD bool IsWaitReRegister() const noexcept { return m_isWaitReRegister; }
         SR_NODISCARD bool IsRenderObjectRegistered() const noexcept;
@@ -129,7 +129,7 @@ namespace SR_GTYPES_NS {
 
         mutable SR_UTILS_NS::RawPointerHolder<IRenderComponentInternalData> m_internalData;
         mutable RenderScene* m_renderScene = nullptr;
-        std::optional<RenderObjectRegistrationInfoInternal> m_registrationInfo;
+        SR_UTILS_NS::Optional<RenderObjectRegistrationInfoInternal> m_registrationInfo;
 
     };
 

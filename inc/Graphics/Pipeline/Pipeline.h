@@ -456,7 +456,10 @@ namespace SR_GRAPH_NS {
                 return pFrameBuffer == other.pFrameBuffer && layer == other.layer;
             }
             bool operator<(const FBOBindingValidation& other) const {
-                return std::tie(pFrameBuffer, layer) < std::tie(other.pFrameBuffer, other.layer);
+                if (pFrameBuffer == other.pFrameBuffer) {
+                    return layer < other.layer;
+                }
+                return pFrameBuffer < other.pFrameBuffer;
             }
         };
         SR_UTILS_NS::SortedVector<FBOBindingValidation> m_bindedFrameBuffers;
@@ -467,7 +470,7 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::Vector<PipelineState> m_buildStates;
 
         /// Все параметры, относящиется к мультисемплингу
-        std::optional<uint8_t> m_newSampleCount;
+        SR_UTILS_NS::Optional<uint8_t> m_newSampleCount;
         uint8_t m_currentSampleCount = 1;
         uint8_t m_requiredSampleCount = 1;
         uint8_t m_supportedSampleCount = 0;
@@ -480,7 +483,7 @@ namespace SR_GRAPH_NS {
         uint64_t m_drawIndirectOffset = 0;
         uint32_t m_drawIndirectCount = 1;
         uint32_t m_framesPerSecond = 0;
-        std::optional<SR_UTILS_NS::TimePointType> m_lastSecond;
+        SR_UTILS_NS::Optional<SR_UTILS_NS::TimePointType> m_lastSecond;
 
         int32_t m_noneTextureId = SR_ID_INVALID;
         int32_t m_noneTextureArrayId = SR_ID_INVALID;

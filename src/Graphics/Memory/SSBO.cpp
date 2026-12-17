@@ -24,7 +24,7 @@ namespace SR_GRAPH_NS {
         SSBOFlags flags
     ) {
         SR_TRACY_ZONE;
-        SSBOInstance::Ptr pSSBO = std::unique_ptr<SSBOInstance>(new SSBOInstance());
+        SSBOInstance::Ptr pSSBO = new SSBOInstance();
 
         pSSBO->m_flags = flags;
 

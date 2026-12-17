@@ -54,7 +54,7 @@ namespace SR_SRSL_NS {
             });
         }
 
-        return std::make_pair(SR_UTILS_NS::Exchange(m_lexems, { }), std::move(m_result));
+        return { SR_UTILS_NS::Exchange(m_lexems, { }), std::move(m_result) };
     }
 
     void SRSLPreProcessor::Clear() {

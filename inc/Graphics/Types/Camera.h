@@ -109,7 +109,7 @@ namespace SR_GTYPES_NS {
         void SetCameraType(CameraType type);
 
         void SetRenderTechnique(const SR_UTILS_NS::Path& path);
-        void SetViewportRect(const std::optional<SR_MATH_NS::FRect>& rect) { m_viewportRect = rect; }
+        void SetViewportRect(const SR_UTILS_NS::Optional<SR_MATH_NS::FRect>& rect) { m_viewportRect = rect; }
         void SetRenderParameters(const CameraRenderParameters& parameters);
 
         SR_NODISCARD const RenderTechniqueData& GetRenderTechniqueData() const;
@@ -184,7 +184,7 @@ namespace SR_GTYPES_NS {
 
         Frustum m_frustum;
 
-        std::optional<SR_MATH_NS::FRect> m_viewportRect;
+        SR_UTILS_NS::Optional<SR_MATH_NS::FRect> m_viewportRect;
 
         SR_MATH_NS::Quaternion m_rotation;
 

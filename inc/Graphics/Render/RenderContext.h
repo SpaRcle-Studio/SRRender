@@ -138,7 +138,7 @@ namespace SR_GRAPH_NS {
 
         SR_NODISCARD bool IsMacroDefined(SR_UTILS_NS::StringAtom define) const;
 
-        void SetMacro(SR_UTILS_NS::StringAtom define, std::optional<SR_UTILS_NS::StringView> value = std::nullopt);
+        void SetMacro(SR_UTILS_NS::StringAtom define, SR_UTILS_NS::Optional<SR_UTILS_NS::StringView> value = SR_UTILS_NS::NullOpt);
         void RemoveMacro(SR_UTILS_NS::StringAtom define);
         void SwitchMacro(SR_UTILS_NS::StringAtom define, bool enable) { if (enable) { SetMacro(define); } else { RemoveMacro(define); } }
 

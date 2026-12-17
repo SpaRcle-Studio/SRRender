@@ -118,7 +118,7 @@ namespace SR_GRAPH_NS {
     /// ----------------------------------------------------------------------------------------------------------------
 
     GlyphImage::Ptr GlyphImage::Create(const Glyph::Ptr& pGlyph, bool needInit) {
-        auto&& pGlyphImage = std::make_shared<GlyphImage>();
+        GlyphImage::Ptr pGlyphImage = new GlyphImage();
 
         pGlyphImage->m_glyph = pGlyph;
 

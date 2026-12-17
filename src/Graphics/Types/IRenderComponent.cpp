@@ -65,15 +65,15 @@ namespace SR_GTYPES_NS {
         return nullptr;
     }
 
-    std::optional<int32_t> IRenderComponent::GetIBO() const {
-        return std::nullopt;
+    SR_UTILS_NS::Optional<int32_t> IRenderComponent::GetIBO() const {
+        return SR_UTILS_NS::NullOpt;
     }
 
     SR_UTILS_NS::Optional<int32_t> IRenderComponent::GetVBO() const {
         return {};
     }
 
-    void IRenderComponent::SetRegistrationInfo(const std::optional<RenderObjectRegistrationInfoInternal>& info) {
+    void IRenderComponent::SetRegistrationInfo(const SR_UTILS_NS::Optional<RenderObjectRegistrationInfoInternal>& info) {
         m_registrationInfo = info;
     }
 

@@ -115,7 +115,7 @@ namespace SR_GRAPH_NS {
 
     bool TextBuilder::ParseGlyphs(const StringType& text) {
     #ifdef SR_USE_FREETYPE
-        std::optional<uint32_t> prevCode;
+        SR_UTILS_NS::Optional<uint32_t> prevCode;
 
         /// Позиция текущего символа в формате 26.6
         int32_t posX = 0;
@@ -128,13 +128,13 @@ namespace SR_GRAPH_NS {
         for (auto&& code : text) {
             if (code == ' ') {
                 posX += m_space << 6;
-                prevCode = std::nullopt;
+                prevCode = SR_UTILS_NS::NullOpt;
                 continue;
             }
 
             if (code == '\n') {
                 posX = 0;
-                prevCode = std::nullopt;
+                prevCode = SR_UTILS_NS::NullOpt;
                 /// TODO: пока перенос строки сделан костыльно, нужно учитывать высоту предыдущей строки
                 rowOffset += m_valign;
                 continue;
@@ -145,7 +145,7 @@ namespace SR_GRAPH_NS {
                 continue;
             }
 
-            auto&& pGlyph = std::make_shared<Glyph>(glyph, m_renderMode);
+            Glyph::Ptr pGlyph = new Glyph(glyph, m_renderMode);
 
             if (m_kerning && prevCode.has_value()) {
                 posX += m_font->GetKerning(prevCode.value(), code);

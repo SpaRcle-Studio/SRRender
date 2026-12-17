@@ -113,7 +113,7 @@ namespace SR_GRAPH_NS {
         virtual void UpdateDataIfNeeded() { }
 
     protected:
-        std::optional<SR_MATH_NS::UVector2> m_surfaceSize;
+        SR_UTILS_NS::Optional<SR_MATH_NS::UVector2> m_surfaceSize;
         SR_UTILS_NS::Set<SR_HTYPES_NS::Ref<SR_GTYPES_NS::RenderTarget>> m_attachedRenderTargets;
         RenderTechniqueData m_data;
         RenderScenePtr m_renderScene;

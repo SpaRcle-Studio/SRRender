@@ -8,6 +8,7 @@
 #include <Graphics/Memory/SSBOUsage.h>
 
 #include <Utils/Types/RefObject.h>
+#include <Utils/Types/RawPointerHolder.h>
 
 namespace SR_GRAPH_NS {
     class RenderContext;
@@ -22,7 +23,7 @@ namespace SR_GRAPH_NS {
 
     class SR_GRAPHICS_DLL_API SSBOInstance final : public SR_UTILS_NS::NonCopyable {
     public:
-        using Ptr = std::unique_ptr<SSBOInstance>;
+        using Ptr = SR_UTILS_NS::RawPointerHolder<SSBOInstance>;
 
     private:
         SSBOInstance();

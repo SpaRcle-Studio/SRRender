@@ -148,8 +148,8 @@ namespace SR_GRAPH_NS {
 
         struct Registration {
             SR_UTILS_NS::VertexLayoutDescription vertexLayout;
-            std::optional<MeshVideoMemoryInfo::RegistrationInfo> vertexBuffer;
-            std::optional<MeshVideoMemoryInfo::RegistrationInfo> indexBuffer;
+            SR_UTILS_NS::Optional<MeshVideoMemoryInfo::RegistrationInfo> vertexBuffer;
+            SR_UTILS_NS::Optional<MeshVideoMemoryInfo::RegistrationInfo> indexBuffer;
         };
         SR_HTYPES_NS::FastMemoryArray<Registration> m_registration;
 

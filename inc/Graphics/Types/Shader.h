@@ -158,7 +158,7 @@ namespace SR_GTYPES_NS {
 
         SRShaderCreateInfo m_shaderCreateInfo = { };
 
-        std::pair<int32_t, bool> m_virtualUBO = { SR_ID_INVALID, true };
+        SR_UTILS_NS::Pair<int32_t, bool> m_virtualUBO = { SR_ID_INVALID, true };
 
         SR_MATH_NS::UVector3 m_computeWorkGroupSize = { 1, 1, 1 };
 

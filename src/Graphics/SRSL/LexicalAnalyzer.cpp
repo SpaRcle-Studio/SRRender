@@ -10,7 +10,7 @@ namespace SR_SRSL_NS {
     using Lexem = SR_UTILS_NS::LexerDetails::Lexem;
     using LexemKind = SR_UTILS_NS::LexerDetails::LexemKind;
 
-    std::pair<SRSLAnalyzedTree*, SRSLResult> SRSLLexicalAnalyzer::Analyze(SR_UTILS_NS::IAllocator* pAllocator, std::span<Lexem> lexems) {
+    SR_UTILS_NS::Pair<SRSLAnalyzedTree*, SRSLResult> SRSLLexicalAnalyzer::Analyze(SR_UTILS_NS::IAllocator* pAllocator, std::span<Lexem> lexems) {
         SR_TRACY_ZONE;
         SR_GLOBAL_LOCK
 
@@ -24,16 +24,16 @@ namespace SR_SRSL_NS {
         ProcessMain();
 
         if (IsHasErrors()) {
-            return std::make_pair(nullptr, SR_UTILS_NS::Exchange(m_result, { }));
+            return { nullptr, SR_UTILS_NS::Exchange(m_result, { }) };
         }
 
         if (m_lexicalTree.size() != 1) {
-            return std::make_pair(nullptr, SR_SRSL_NS::SRSLResult(SRSLReturnCode::InvalidLexicalTree));
+            return { nullptr, SRSLResult(SRSLReturnCode::InvalidLexicalTree) };
         }
 
         pAnalyzedTree->pLexicalTree = SR_UTILS_NS::Exchange(*m_lexicalTree.begin(), { });
 
-        return std::make_pair(std::move(pAnalyzedTree), SR_UTILS_NS::Exchange(m_result, { }));
+        return { pAnalyzedTree, SR_UTILS_NS::Exchange(m_result, { }) };
     }
 
     void SRSLLexicalAnalyzer::Clear() {

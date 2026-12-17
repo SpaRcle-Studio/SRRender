@@ -36,13 +36,13 @@ namespace SR_SRSL_NS {
             uint64_t size = 0;
             uint64_t alignedSize = 0;
             bool isPublic = false;
-            std::optional<ShaderPropertyData> defaultValue;
+            SR_UTILS_NS::Optional<ShaderPropertyData> defaultValue;
         };
 
         /// @param isStd140 uniform-блок (std140), иначе push-константы (std430)
         SR_NODISCARD bool Align(const SRSLAnalyzedTree* pAnalyzedTree, bool isStd140);
 
-        std::optional<bool> isReadOnly; /// true - read only, false - write only, nullopt - read/write
+        SR_UTILS_NS::Optional<bool> isReadOnly; /// true - read only, false - write only, nullopt - read/write
         bool isVolatile = false;
         bool isCoherent = false;
         bool isRestrict = false;
@@ -98,8 +98,8 @@ namespace SR_SRSL_NS {
         SR_NODISCARD const SRSLSamplers& GetSamplers() const { return m_samplers; }
         SR_NODISCARD const SRShaderCreateInfo& GetCreateInfo() const { return m_createInfo; }
         SR_NODISCARD SRShaderCreateInfo& GetCreateInfo() { return m_createInfo; }
-        SR_NODISCARD const SR_UTILS_NS::Vector<std::pair<SR_UTILS_NS::StringAtom, SRSLVariable*>>& GetShared() const { return m_shared; }
-        SR_NODISCARD const SR_UTILS_NS::Vector<std::pair<SR_UTILS_NS::StringAtom, SRSLVariable*>>& GetSharedWorkgroup() const { return m_sharedWorkgroup; }
+        SR_NODISCARD const SR_UTILS_NS::Vector<SR_UTILS_NS::Pair<SR_UTILS_NS::StringAtom, SRSLVariable*>>& GetShared() const { return m_shared; }
+        SR_NODISCARD const SR_UTILS_NS::Vector<SR_UTILS_NS::Pair<SR_UTILS_NS::StringAtom, SRSLVariable*>>& GetSharedWorkgroup() const { return m_sharedWorkgroup; }
         SR_NODISCARD const SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, SRSLVariable*>& GetConstants() const { return m_constants; }
         SR_NODISCARD const SR_UTILS_NS::Vector<SR_UTILS_NS::LexerDetails::LexerInclude>& GetIncludes() const { return m_includes; }
         SR_NODISCARD const SR_MATH_NS::UVector3& GetComputeWorkGroupSize() const { return m_computeWorkGroupSize; }
@@ -115,7 +115,7 @@ namespace SR_SRSL_NS {
         SR_NODISCARD SR_MATH_NS::FVector3 EvalExpressionVec3(SRSLExpr* pExpression) const;
         SR_NODISCARD SR_MATH_NS::IVector3 EvalExpressionIVec3(SRSLExpr* pExpression) const;
         SR_NODISCARD SR_MATH_NS::FVector4 EvalExpressionVec4(SRSLExpr* pExpression) const;
-        SR_NODISCARD std::optional<ShaderPropertyData> EvalExpressionValue(SRSLExpr* pExpression, SRSLExpr* pType) const;
+        SR_NODISCARD SR_UTILS_NS::Optional<ShaderPropertyData> EvalExpressionValue(SRSLExpr* pExpression, SRSLExpr* pType) const;
 
         SR_NODISCARD ISRSLCodeGenerator::SRSLCodeGenRes GenerateStages(ShaderLanguage shaderLanguage) const;
 
@@ -138,8 +138,8 @@ namespace SR_SRSL_NS {
         bool m_gLayerUsed = false;
         ShaderParams m_params;
         SR_UTILS_NS::Vector<SR_UTILS_NS::LexerDetails::LexerInclude> m_includes;
-        SR_UTILS_NS::Vector<std::pair<SR_UTILS_NS::StringAtom, SRSLVariable*>> m_shared;
-        SR_UTILS_NS::Vector<std::pair<SR_UTILS_NS::StringAtom, SRSLVariable*>> m_sharedWorkgroup;
+        SR_UTILS_NS::Vector<SR_UTILS_NS::Pair<SR_UTILS_NS::StringAtom, SRSLVariable*>> m_shared;
+        SR_UTILS_NS::Vector<SR_UTILS_NS::Pair<SR_UTILS_NS::StringAtom, SRSLVariable*>> m_sharedWorkgroup;
         SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, SRSLVariable*> m_constants;
         SRShaderCreateInfo m_createInfo;
         SRSLAnalyzedTree* m_analyzedTree = nullptr;

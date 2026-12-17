@@ -42,7 +42,7 @@ namespace SR_GTYPES_NS {
         SR_TRACY_ZONE;
 
         if (auto&& pShader = CoreResLoader::Load<SR_GTYPES_NS::Shader>(path)) {
-            ComputeShader::Ptr pComputeShader = std::unique_ptr<ComputeShader>(new ComputeShader());
+            ComputeShader::Ptr pComputeShader = new ComputeShader();
             pComputeShader->m_pShader = pShader;
             pComputeShader->m_pShader->AddUsePoint();
             if (pComputeShader->m_pShader->GetType() != SR_SRSL_NS::ShaderType::Compute) {

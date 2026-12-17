@@ -18,7 +18,7 @@ namespace SR_SRSL_NS {
             ~ParseTokenStackData();
         };
     public:
-        SR_NODISCARD std::pair<SRSLExpr*, SR_UTILS_NS::LexerDetails::LexerResult> Analyze(SR_UTILS_NS::IAllocator* pAllocator, std::span<SR_UTILS_NS::LexerDetails::Lexem> lexems);
+        SR_NODISCARD SR_UTILS_NS::Pair<SRSLExpr*, SR_UTILS_NS::LexerDetails::LexerResult> Analyze(SR_UTILS_NS::IAllocator* pAllocator, std::span<SR_UTILS_NS::LexerDetails::Lexem> lexems);
 
     private:
         void Clear();

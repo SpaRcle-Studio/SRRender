@@ -750,7 +750,7 @@ namespace SR_GRAPH_NS {
         return m_definitions.find_if([define](const auto& macro) { return macro.define == define; }) != m_definitions.end();
     }
 
-    void RenderContext::SetMacro(SR_UTILS_NS::StringAtom define, std::optional<SR_UTILS_NS::StringView> value) {
+    void RenderContext::SetMacro(SR_UTILS_NS::StringAtom define, SR_UTILS_NS::Optional<SR_UTILS_NS::StringView> value) {
         ++m_shaderMacrosRevision;
 
         for (auto&& macro : m_definitions) {

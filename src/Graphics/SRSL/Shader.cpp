@@ -94,7 +94,7 @@ namespace SR_SRSL_NS {
     }
 
     SRSLShader::~SRSLShader() {
-        m_useStack.reset();
+        m_useStack = nullptr;
     }
 
     SRSLShader::Ptr SRSLShader::Load(SR_UTILS_NS::IAllocator* pAllocator, const SR_UTILS_NS::Path& path, const ShaderParams& params) {
@@ -1090,9 +1090,9 @@ namespace SR_SRSL_NS {
         return SR_MATH_NS::FVector4();
     }
 
-    std::optional<ShaderPropertyData> SRSLShader::EvalExpressionValue(SRSLExpr* pExpression, SRSLExpr* pType) const {
+    SR_UTILS_NS::Optional<ShaderPropertyData> SRSLShader::EvalExpressionValue(SRSLExpr* pExpression, SRSLExpr* pType) const {
         if (!pExpression) {
-            return std::nullopt;
+            return SR_UTILS_NS::NullOpt;
         }
 
         if (pExpression->token == "vec2") {
@@ -1121,7 +1121,7 @@ namespace SR_SRSL_NS {
 
         SRHalt("SRSLShader::EvalExpressionValue() : unknown expression token! Type: " + pExpression->token);
 
-        return std::nullopt;
+        return SR_UTILS_NS::NullOpt;
     }
 
     ISRSLCodeGenerator::SRSLCodeGenRes SRSLShader::GenerateStages(ShaderLanguage shaderLanguage) const {

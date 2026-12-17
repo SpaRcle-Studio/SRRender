@@ -8,10 +8,12 @@
 #include <Graphics/Types/Shader.h>
 #include <Graphics/Pipeline/Pipeline.h>
 
+#include <Utils/Types/RawPointerHolder.h>
+
 namespace SR_GTYPES_NS {
     class SR_GRAPHICS_DLL_API ComputeShader final : public SR_UTILS_NS::NonCopyable {
     public:
-        using Ptr = std::unique_ptr<ComputeShader>;
+        using Ptr = SR_UTILS_NS::RawPointerHolder<ComputeShader>;
 
     private:
         ComputeShader();

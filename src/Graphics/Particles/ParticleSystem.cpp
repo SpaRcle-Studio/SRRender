@@ -1126,15 +1126,15 @@ namespace SR_GRAPH_NS {
         return m_VBOs[0];
     }
 
-    std::optional<int32_t> ParticleSystem::GetIBO() const {
+    SR_UTILS_NS::Optional<int32_t> ParticleSystem::GetIBO() const {
         if (!IsMeshMode()) {
-            return std::nullopt;
+            return SR_UTILS_NS::NullOpt;
         }
 
         const_cast<ParticleSystem&>(*this).UpdateBuffers();
 
         if (m_geometryIBO == SR_ID_INVALID) {
-            return std::nullopt;
+            return SR_UTILS_NS::NullOpt;
         }
 
         return m_geometryIBO;

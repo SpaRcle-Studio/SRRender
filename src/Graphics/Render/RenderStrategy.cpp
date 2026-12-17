@@ -148,7 +148,7 @@ namespace SR_GRAPH_NS {
         }
 
         m_objectPool.RemoveByIndex(info.poolId);
-        pObject->SetRegistrationInfo(std::nullopt);
+        pObject->SetRegistrationInfo(SR_UTILS_NS::NullOpt);
 
         return true;
     }

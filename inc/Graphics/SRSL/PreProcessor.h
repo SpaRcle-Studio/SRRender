@@ -18,7 +18,7 @@ namespace SR_SRSL_NS {
         };
     public:
         using Includes = SR_UTILS_NS::Vector<SR_UTILS_NS::LexerDetails::LexerInclude>;
-        using OutResult = std::pair<SR_UTILS_NS::Vector<SR_UTILS_NS::LexerDetails::Lexem>, SR_UTILS_NS::LexerDetails::LexerResult>;
+        using OutResult = SR_UTILS_NS::Pair<SR_UTILS_NS::Vector<SR_UTILS_NS::LexerDetails::Lexem>, SR_UTILS_NS::LexerDetails::LexerResult>;
 
     public:
         SR_NODISCARD OutResult Process(SR_UTILS_NS::IAllocator* pAllocator, SR_UTILS_NS::Vector<SR_UTILS_NS::LexerDetails::Lexem>&& lexems, Includes& includes, ShaderParams& params);

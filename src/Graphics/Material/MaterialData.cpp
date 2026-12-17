@@ -137,7 +137,7 @@ namespace SR_GRAPH_NS {
         SR_SAFE_DELETE_PTR(m_shaderSubscription);
 
         for (auto&& [pTexture, subscription] : m_textureSubscriptions) {
-            SR_SAFE_DELETE_PTR(subscription.first);
+            SR_SAFE_DELETE_PTR(subscription.pSubscription);
         }
         m_textureSubscriptions.clear();
         samplers.clear();
@@ -252,10 +252,10 @@ namespace SR_GRAPH_NS {
 
         if (pOldTexture) {
             if (auto&& pIt = m_textureSubscriptions.find(pOldTexture); pIt != m_textureSubscriptions.end()) {
-                SRAssert(pIt->second.second > 0);
-                --pIt->second.second;
-                if (pIt->second.second == 0) {
-                    SR_SAFE_DELETE_PTR(pIt->second.first);
+                SRAssert(pIt->second.samplersCount > 0);
+                --pIt->second.samplersCount;
+                if (pIt->second.samplersCount == 0) {
+                    SR_SAFE_DELETE_PTR(pIt->second.pSubscription);
                     m_textureSubscriptions.erase(pIt);
                 }
             }
@@ -265,11 +265,11 @@ namespace SR_GRAPH_NS {
         }
 
         if (pNewTexture) {
-            std::pair<SR_UTILS_NS::Subscription*, uint32_t>& subscription = m_textureSubscriptions[pNewTexture];
-            ++subscription.second;
+            TextureSubscription& subscription = m_textureSubscriptions[pNewTexture];
+            ++subscription.samplersCount;
 
-            if (subscription.second == 1) {
-                subscription.first = pNewTexture->SubscribeDynamic(SR_UTILS_NS::IResource::RELOAD_DONE_EVENT, [this](const SR_UTILS_NS::SubscriptionMessage& msg) {
+            if (subscription.samplersCount == 1) {
+                subscription.pSubscription = pNewTexture->SubscribeDynamic(SR_UTILS_NS::IResource::RELOAD_DONE_EVENT, [this](const SR_UTILS_NS::SubscriptionMessage& msg) {
                     pOwnedMaterialData->OnPropertyChanged(false);
                 });
             }

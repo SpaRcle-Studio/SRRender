@@ -346,7 +346,7 @@ namespace SR_GRAPH_NS {
                 OnMultiSampleChanged();
             }
 
-            m_newSampleCount = std::nullopt;
+            m_newSampleCount = SR_UTILS_NS::NullOpt;
         }
     }
 

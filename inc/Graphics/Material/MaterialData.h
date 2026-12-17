@@ -30,7 +30,7 @@ namespace SR_GRAPH_NS {
     public:
         uint32_t editorOrder = 0;
         SR_UTILS_NS::StringAtom displayName;
-        std::optional<ShaderPropertyData> data;
+        SR_UTILS_NS::Optional<ShaderPropertyData> data;
 
         /// @property
         SR_UTILS_NS::StringAtom id;
@@ -89,7 +89,11 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::ResourceRef<SR_GTYPES_NS::Shader> pShader;
 
         SR_UTILS_NS::Subscription* m_shaderSubscription = nullptr;
-        SR_UTILS_NS::Map<SR_GTYPES_NS::Texture::Ptr, std::pair<SR_UTILS_NS::Subscription*, uint32_t>> m_textureSubscriptions;
+        struct TextureSubscription {
+            SR_UTILS_NS::Subscription* pSubscription = nullptr;
+            uint32_t samplersCount = 0;
+        };
+        SR_UTILS_NS::Map<SR_GTYPES_NS::Texture::Ptr, TextureSubscription> m_textureSubscriptions;
 
         bool operator==(const MaterialShaderData& other) const;
         bool operator!=(const MaterialShaderData& other) const { return !(*this == other); }
