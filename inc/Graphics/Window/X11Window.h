@@ -18,7 +18,7 @@ namespace SR_GRAPH_NS {
         { }
 
     public:
-        bool Initialize(const std::string& name,
+        bool Initialize(const SR_UTILS_NS::String& name,
                         const SR_MATH_NS::IVector2& position,
                         const SR_MATH_NS::UVector2& size,
                         bool fullScreen, bool resizable) override;
@@ -27,9 +27,9 @@ namespace SR_GRAPH_NS {
     public:
         void PollEvents() override;
 
-        xcb_intern_atom_reply_t* ChangeWMProperty(const std::string& atomName);
-        xcb_intern_atom_reply_t* ChangeAtom(const std::string& propertyName, const std::string& atomName);
-        std::vector<xcb_intern_atom_reply_t*> ChangeAtoms(const std::string& propertyName, const std::vector<std::string>& atomNames);
+        xcb_intern_atom_reply_t* ChangeWMProperty(const SR_UTILS_NS::String& atomName);
+        xcb_intern_atom_reply_t* ChangeAtom(const SR_UTILS_NS::String& propertyName, const SR_UTILS_NS::String& atomName);
+        SR_UTILS_NS::Vector<xcb_intern_atom_reply_t*> ChangeAtoms(const SR_UTILS_NS::String& propertyName, const SR_UTILS_NS::Vector<SR_UTILS_NS::String>& atomNames);
 
         void Close() override;
         //void Maximize() override;
@@ -47,7 +47,7 @@ namespace SR_GRAPH_NS {
         void SetResizable(bool resizable) const;
         void SetFullscreen(bool fullscreen) const;
         //void SetHeaderEnabled(bool enable) override;
-        //void SetIcon(const std::string& path) override;
+        //void SetIcon(const SR_UTILS_NS::String& path) override;
         //void Move(int32_t x, int32_t y) override;
         //void Resize(uint32_t w, uint32_t h) override;
     private:

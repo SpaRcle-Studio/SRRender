@@ -2799,9 +2799,6 @@ namespace SR_GRAPH_NS {
     #endif
 
         if (m_kernel && (m_kernel->IsDirty() || (m_kernel->GetSwapchain() && m_kernel->GetSwapchain()->IsDirty()))) {
-            m_kernel->WaitAllFences();
-            m_kernel->WaitIdle();
-            m_kernel->WaitDeviceIdle();
             m_kernel->ReCreate(EvoVulkan::Core::FrameResult::Dirty);
             static_cast<SR_GRAPH_NS::VulkanKernel*>(m_kernel)->TerminateIfDeviceLost();
         }

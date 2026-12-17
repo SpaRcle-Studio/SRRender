@@ -11,7 +11,7 @@
 #include <xcb/xcb_util.h>
 
 namespace SR_GRAPH_NS {
-    bool X11Window::Initialize(const std::string &name,
+    bool X11Window::Initialize(const SR_UTILS_NS::String& name,
            const Utils::Math::IVector2 &position,
            const Utils::Math::UVector2 &size,
            bool fullScreen, bool resizable
@@ -230,7 +230,7 @@ namespace SR_GRAPH_NS {
         free(event);
     }
 
-    xcb_intern_atom_reply_t* X11Window::ChangeWMProperty(const std::string& propertyName) {
+    xcb_intern_atom_reply_t* X11Window::ChangeWMProperty(const SR_UTILS_NS::String& propertyName) {
         if (!m_wmProtocols) {
             xcb_intern_atom_cookie_t protocolsAtom = xcb_intern_atom(m_connection, false, 12, "WM_PROTOCOLS");
             m_wmProtocols = xcb_intern_atom_reply(m_connection, protocolsAtom, nullptr);
@@ -244,7 +244,7 @@ namespace SR_GRAPH_NS {
         return reply;
     }
 
-    xcb_intern_atom_reply_t* X11Window::ChangeAtom(const std::string& propertyName, const std::string& atomName) {
+    xcb_intern_atom_reply_t* X11Window::ChangeAtom(const SR_UTILS_NS::String& propertyName, const SR_UTILS_NS::String& atomName) {
         xcb_intern_atom_cookie_t propertyAtom = xcb_intern_atom(m_connection, false, propertyName.size(), propertyName.c_str());
         auto&& propertyAtomReply = xcb_intern_atom_reply(m_connection, propertyAtom, nullptr);
 
@@ -256,8 +256,8 @@ namespace SR_GRAPH_NS {
         return reply;
     }
 
-    std::vector<xcb_intern_atom_reply_t*> X11Window::ChangeAtoms(const std::string& propertyName, const std::vector<std::string>& atomNames) {
-        std::vector<xcb_intern_atom_reply_t*> replies;
+    SR_UTILS_NS::Vector<xcb_intern_atom_reply_t*> X11Window::ChangeAtoms(const SR_UTILS_NS::String& propertyName, const SR_UTILS_NS::Vector<SR_UTILS_NS::String>& atomNames) {
+        SR_UTILS_NS::Vector<xcb_intern_atom_reply_t*> replies;
         xcb_intern_atom_cookie_t propertyAtom = xcb_intern_atom(m_connection, false, propertyName.size(), propertyName.c_str());
         auto&& propertyAtomReply = xcb_intern_atom_reply(m_connection, propertyAtom, nullptr);
 

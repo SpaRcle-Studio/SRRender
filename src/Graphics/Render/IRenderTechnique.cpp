@@ -220,8 +220,6 @@ namespace SR_GRAPH_NS {
 
         m_surfaceSize = size;
 
-        SR_LOG("IRenderTechnique::OnResize() : resizing technique \"{}\" to {}x{}", m_data.name, size.x, size.y);
-
         for (auto&& pController : m_data.frameBuffers) {
             pController->OnResize(size);
         }

@@ -148,7 +148,7 @@ namespace SR_GRAPH_NS::GUI {
     }
 
     void WidgetManager::CloseAllWidgets() {
-        for (auto& [id, widget] : m_widgets) {
+        for (auto&& [id, widget] : m_widgets) {
             widget->Close();
         }
     }
@@ -169,6 +169,9 @@ namespace SR_GRAPH_NS::GUI {
                 continue;
             }
             if (auto&& pWidget = factory.Create<SR_GRAPH_GUI_NS::Widget>(widget)) {
+                if (pWidget->GetName().empty()) {
+                    pWidget->SetName(widget.c_str());
+                }
                 m_widgets[widget] = pWidget;
                 pWidget->SetManager(this);
             }

@@ -19,7 +19,7 @@ namespace SR_GRAPH_NS {
     );
 
     bool GLFWWindow::Initialize(
-        const std::string &name, const SR_MATH_NS::IVector2 &position,
+        const SR_UTILS_NS::String& name, const SR_MATH_NS::IVector2 &position,
         const SR_MATH_NS::UVector2 &size, bool fullScreen, bool resizable
     ) {
         SR_LOG("GLFWWindow::Initialize() : initializing GLFW window...");
@@ -193,7 +193,7 @@ namespace SR_GRAPH_NS {
         }
     }
 
-    void GLFWWindow::SetIcon(const std::string& path) {
+    void GLFWWindow::SetIcon(const SR_UTILS_NS::String& path) {
         // TODO: Implement methods in SRCommon to load an image, otherwise we cannot set the icon.
 
         /*GLFWimage image;

@@ -23,7 +23,7 @@ namespace SR_GRAPH_NS {
         SR_SAFE_DELETE_PTR(m_windowImpl);
     }
 
-    bool Window::Initialize(const std::string& name, const SR_MATH_NS::UVector2& size) {
+    bool Window::Initialize(const SR_UTILS_NS::String& name, const SR_MATH_NS::UVector2& size) {
         SR_INFO("Window::Initialize() : initializing the window...");
 
         m_windowImpl = BasicWindowImpl::CreatePlatformWindow(WindowType::Auto);
