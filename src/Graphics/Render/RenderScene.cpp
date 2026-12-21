@@ -205,7 +205,7 @@ namespace SR_GRAPH_NS {
         }
 
         auto&& graphicsSettings = m_context->GetActiveGraphicsSettings();
-        m_isMotionVectorsEnabled = graphicsSettings.motionVectors && graphicsSettings.postProcess;
+        m_isMotionVectorsEnabled = graphicsSettings.IsMotionVectorsEnabled();
         if (m_isMotionVectorsEnabled) {
             const SR_MATH_NS::FVector3 worldOrigin = GetWorldOrigin();
             for (auto&& cameraInfo : m_cameras) {

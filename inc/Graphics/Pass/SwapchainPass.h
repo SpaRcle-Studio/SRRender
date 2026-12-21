@@ -10,7 +10,7 @@
 #include <Utils/Math/Vector3.h>
 
 namespace SR_GRAPH_NS {
-    class SwapchainPass : public GroupPass {
+    class SR_GRAPHICS_DLL_API SwapchainPass : public GroupPass {
         SR_CLASS()
     public:
         using Ptr = SR_HTYPES_NS::Ref<SwapchainPass>;

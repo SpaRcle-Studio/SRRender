@@ -19,6 +19,7 @@
 #include <Graphics/Pass/SceneDistancePass.h>
 #include <Graphics/Pass/MotionVectorsPass.h>
 #include <Graphics/Pass/SceneColorPass.h>
+#include <Graphics/Pass/TemporalAAPass.h>
 #include <Graphics/Pass/VolumetricsPass.h>
 #include <Graphics/Pass/MeshDrawerPass.h>
 #include <Graphics/Settings/RenderSettings.h>
@@ -70,6 +71,43 @@ namespace SR_GRAPH_NS {
     static const SR_UTILS_NS::StringAtom POST_PROCESSED_CONTROLLER_NAME = "PostProcessed";
     static const SR_UTILS_NS::StringAtom SCENE_COLOR_CONTROLLER_NAME = "SceneColor";
     static const SR_UTILS_NS::StringAtom SCENE_COLOR_PASS_NAME = "SceneColorPass";
+    static const SR_UTILS_NS::StringAtom TAA_RESOLVE_CONTROLLER_NAME = "TAAResolve";
+    static const SR_UTILS_NS::StringAtom TAA_RESOLVE_PASS_NAME = "TAAResolvePass";
+    static const SR_UTILS_NS::StringAtom TAA_HISTORY_CONTROLLER_NAME = "TAAHistory";
+    static const SR_UTILS_NS::StringAtom TAA_HISTORY_PASS_NAME = "TAAHistoryPass";
+
+    static void AddFrameBufferSampler(SamplersPassData& samplers, SR_UTILS_NS::StringAtom fboName, uint64_t index, SR_UTILS_NS::StringAtom id) {
+        SamplerData sampler;
+        sampler.fboName = fboName;
+        sampler.index = index;
+        sampler.usageType = SamplerDataUsageType::FrameBufferColor;
+        sampler.id = id;
+        samplers.AddSampler(sampler);
+    }
+
+    /// RGBA16F без глубины в разрешении сцены, в конец техники
+    static void AddSceneFrameBufferPass(RenderTechniqueData& data, const RenderTechniqueLoadParams& params, SR_UTILS_NS::StringAtom name, const BasePass::Ptr& pPass) {
+        FrameBufferController::Ptr pController = new FrameBufferController();
+        pController->SetName(name);
+        pController->SetColorFormats({ ImageFormat::RGBA16_SFLOAT });
+        pController->SetDepthEnabled(false);
+        pController->SetSamples(1);
+        if (params.pCameraParams && params.pCameraParams->screenSize) {
+            pController->SetSize(params.pCameraParams->screenSize.value());
+            pController->SetDynamicResizing(false);
+        }
+        pController->SetPreScale(GetSceneScale(params));
+        data.frameBuffers.emplace_back(pController);
+
+        FrameBufferPass::Ptr pFrameBufferPass = new FrameBufferPass();
+        pFrameBufferPass->SetCustomName(name);
+        pFrameBufferPass->SetFrameBufferName(name);
+        pFrameBufferPass->GetFrameBufferPassData().SetClearDepth(SR_UTILS_NS::Optional<float_t>());
+        pFrameBufferPass->GetFrameBufferPassData().GetClearColors().emplace_back(SR_MATH_NS::FColor(0.f, 0.f, 0.f, 1.f));
+        pFrameBufferPass->AddPass(pPass);
+
+        SR_UTILS_NS::DynamicPointerCast<GroupPass>(data.pass)->AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pFrameBufferPass));
+    }
 
     /// Временному сглаживанию нужен собранный HDR-кадр до тонмаппинга: сборку делает SceneColorPass, а не post-process
     static bool IsSceneColorSeparate(const RenderTechniqueLoadParams& params) {
@@ -445,6 +483,11 @@ namespace SR_GRAPH_NS {
             SR_ERROR("RenderTechniquePresetIntegrationTransparent::Integrate() : failed to find post process pass!");
         }
 
+        /// У полупрозрачного нет своих векторов движения: его покрытие уменьшает вес истории
+        if (auto&& pResolvePass = pMainGroup->FindPassAs<TemporalAAPass>(TAA_RESOLVE_PASS_NAME)) {
+            pResolvePass->GetSamplersData().AddSampler(sampler);
+        }
+
         /// Яркие частицы должны светиться: буфер добавляется в источник цепочки bloom
         if (auto&& pBloomIntegration = technique.FindIntegration<RenderTechniquePresetIntegrationBloom>()) {
             const SR_UTILS_NS::StringAtom prefilterName(SR_FORMAT("{}Mip0Pass", pBloomIntegration->bloomControllerName));
@@ -457,7 +500,7 @@ namespace SR_GRAPH_NS {
     void RenderTechniquePresetIntegrationMotionVectors::Integrate(const Technique& technique, const Params& params) const {
         SR_TRACY_ZONE;
 
-        if (!params.activeGraphicsSettings.motionVectors || !params.activeGraphicsSettings.postProcess) {
+        if (!params.activeGraphicsSettings.IsMotionVectorsEnabled()) {
             return;
         }
 
@@ -495,6 +538,7 @@ namespace SR_GRAPH_NS {
 
         MotionVectorsPass::Ptr pPass = new MotionVectorsPass();
         pPass->SetCustomName("MotionVectorsPass");
+        pPass->SetProjectionJitter(true);
         AddGBufferSamplers(pPass->GetSamplersData(), offscreenName, false);
 
         SamplerData objectMotionSampler;
@@ -520,6 +564,10 @@ namespace SR_GRAPH_NS {
             sampler.usageType = SamplerDataUsageType::FrameBufferColor;
             sampler.id = PostProcessPass::MOTION_VECTORS_SAMPLER_NAME;
             pPostProcessPass->GetSamplersData().AddSampler(sampler);
+        }
+
+        if (auto&& pResolvePass = pMainGroup->FindPassAs<TemporalAAPass>(TAA_RESOLVE_PASS_NAME)) {
+            AddFrameBufferSampler(pResolvePass->GetSamplersData(), motionVectorsControllerName, 0, PostProcessPass::MOTION_VECTORS_SAMPLER_NAME);
         }
     }
 
@@ -651,7 +699,7 @@ namespace SR_GRAPH_NS {
             pFrameBuffer->SetCustomName(fboName);
             pFrameBuffer->SetFrameBufferName(fboName);
 
-            const bool hasMotionLayer = useOffscreenRender && params.activeGraphicsSettings.motionVectors
+            const bool hasMotionLayer = params.activeGraphicsSettings.IsMotionVectorsEnabled()
                 && mainRenderColorLayers == SR_SRSL_NS::SR_SRSL_MOTION_VECTORS_OUT_LOCATION;
             const uint8_t colorLayers = hasMotionLayer ? static_cast<uint8_t>(mainRenderColorLayers + 1) : mainRenderColorLayers;
 
@@ -719,37 +767,36 @@ namespace SR_GRAPH_NS {
 
             /// Сразу за Offscreen: проходы эффектов вставляются за Offscreen и оказываются раньше сборки кадра
             const bool isSceneColorSeparate = IsSceneColorSeparate(params);
-            if (isSceneColorSeparate) {
-                FrameBufferController::Ptr pFrameBufferController = new FrameBufferController();
-                pFrameBufferController->SetName(SCENE_COLOR_CONTROLLER_NAME);
-                pFrameBufferController->SetColorFormats({ ImageFormat::RGBA16_SFLOAT });
-                pFrameBufferController->SetDepthEnabled(false);
-                pFrameBufferController->SetSamples(1);
-                if (params.pCameraParams && params.pCameraParams->screenSize) {
-                    pFrameBufferController->SetSize(params.pCameraParams->screenSize.value());
-                    pFrameBufferController->SetDynamicResizing(false);
-                }
-                pFrameBufferController->SetPreScale(GetSceneScale(params));
-                data.frameBuffers.emplace_back(pFrameBufferController);
+            SR_UTILS_NS::StringAtom postProcessSourceName = SCENE_COLOR_CONTROLLER_NAME;
 
+            if (isSceneColorSeparate) {
                 SceneColorPass::Ptr pSceneColorPass = new SceneColorPass();
                 pSceneColorPass->SetCustomName(SCENE_COLOR_PASS_NAME);
+                AddFrameBufferSampler(pSceneColorPass->GetSamplersData(), offscreenControllerName, 0, "colorMap");
+                AddSceneFrameBufferPass(data, params, SCENE_COLOR_CONTROLLER_NAME, pSceneColorPass.StaticCast<BasePass>());
+            }
 
-                SamplerData colorSampler;
-                colorSampler.fboName = offscreenControllerName;
-                colorSampler.index = 0;
-                colorSampler.usageType = SamplerDataUsageType::FrameBufferColor;
-                colorSampler.id = "colorMap";
-                pSceneColorPass->GetSamplersData().AddSampler(colorSampler);
+            /// Векторы движения и буфер полупрозрачных объектов TAA получает от их интеграций
+            if (isSceneColorSeparate && params.activeGraphicsSettings.GetEffectiveAntiAliasing() == AntiAliasing::TAA) {
+                if (!technique.FindIntegration<RenderTechniquePresetIntegrationMotionVectors>()) {
+                    SR_WARN("RenderTechniquePresetIntegrationMainView::Integrate() : TAA without motion vectors integration, history is not reprojected!");
+                }
 
-                FrameBufferPass::Ptr pFrameBufferPass = new FrameBufferPass();
-                pFrameBufferPass->SetCustomName(SCENE_COLOR_CONTROLLER_NAME);
-                pFrameBufferPass->SetFrameBufferName(SCENE_COLOR_CONTROLLER_NAME);
-                pFrameBufferPass->GetFrameBufferPassData().SetClearDepth(SR_UTILS_NS::Optional<float_t>());
-                pFrameBufferPass->GetFrameBufferPassData().GetClearColors().emplace_back(SR_MATH_NS::FColor(0.f, 0.f, 0.f, 1.f));
-                pFrameBufferPass->AddPass(pSceneColorPass.StaticCast<BasePass>());
+                TemporalAAPass::Ptr pResolvePass = new TemporalAAPass();
+                pResolvePass->stage = TemporalAAPassStage::Resolve;
+                pResolvePass->SetCustomName(TAA_RESOLVE_PASS_NAME);
+                AddFrameBufferSampler(pResolvePass->GetSamplersData(), SCENE_COLOR_CONTROLLER_NAME, 0, "sceneColorMap");
+                AddFrameBufferSampler(pResolvePass->GetSamplersData(), TAA_HISTORY_CONTROLLER_NAME, 0, "historyMap");
+                AddGBufferSamplers(pResolvePass->GetSamplersData(), offscreenControllerName, false);
+                AddSceneFrameBufferPass(data, params, TAA_RESOLVE_CONTROLLER_NAME, pResolvePass.StaticCast<BasePass>());
 
-                SR_UTILS_NS::DynamicPointerCast<GroupPass>(data.pass)->AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pFrameBufferPass));
+                TemporalAAPass::Ptr pHistoryPass = new TemporalAAPass();
+                pHistoryPass->stage = TemporalAAPassStage::CopyHistory;
+                pHistoryPass->SetCustomName(TAA_HISTORY_PASS_NAME);
+                AddFrameBufferSampler(pHistoryPass->GetSamplersData(), TAA_RESOLVE_CONTROLLER_NAME, 0, "taaResolveMap");
+                AddSceneFrameBufferPass(data, params, TAA_HISTORY_CONTROLLER_NAME, pHistoryPass.StaticCast<BasePass>());
+
+                postProcessSourceName = TAA_RESOLVE_CONTROLLER_NAME;
             }
 
             GroupPass::Ptr pPostProcessGroupPass;
@@ -828,7 +875,7 @@ namespace SR_GRAPH_NS {
 
             if (isSceneColorSeparate) {
                 SamplerData sceneColorSampler;
-                sceneColorSampler.fboName = SCENE_COLOR_CONTROLLER_NAME;
+                sceneColorSampler.fboName = postProcessSourceName;
                 sceneColorSampler.index = 0;
                 sceneColorSampler.usageType = SamplerDataUsageType::FrameBufferColor;
                 sceneColorSampler.id = PostProcessPass::SCENE_COLOR_SAMPLER_NAME;
@@ -941,6 +988,7 @@ namespace SR_GRAPH_NS {
         const int32_t index = pMainGroup->IndexOfPass(pMainViewIntegration->offscreenControllerName);
         if (index >= 0) {
             SSAOPass::Ptr pSSAO = new SSAOPass();
+            pSSAO->SetProjectionJitter(true);
             SamplerData ssaoSampler;
 
             ssaoSampler.fboName = pMainViewIntegration->offscreenControllerName;
@@ -1381,6 +1429,7 @@ namespace SR_GRAPH_NS {
             pPass->edgeFade = edgeFade;
             pPass->blurRadius = blurRadius;
             pPass->SetCustomName(SR_UTILS_NS::StringAtom(SR_UTILS_NS::String(name) + "Pass"));
+            pPass->SetProjectionJitter(true);
 
             AddGBufferSamplers(pPass->GetSamplersData(), offscreenName, true);
 

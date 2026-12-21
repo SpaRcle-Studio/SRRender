@@ -405,7 +405,7 @@ namespace SR_ANIMATIONS_NS {
 
     bool Skeleton::IsMotionVectorsEnabled() const {
         auto&& settings = GetRenderContext()->GetActiveGraphicsSettings();
-        return settings.motionVectors && settings.postProcess;
+        return settings.IsMotionVectorsEnabled();
     }
 
     void Skeleton::UpdatePreviousBonesSSBO(const SR_UTILS_NS::Vector<SR_MATH_NS::Matrix4x4>& matrices) {

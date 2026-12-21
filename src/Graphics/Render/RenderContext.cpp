@@ -907,7 +907,8 @@ namespace SR_GRAPH_NS {
         shaderSettings.antiAliasing = m_activeGraphicsSettings.antiAliasing;
         shaderSettings.depthPrepass = m_activeGraphicsSettings.depthPrepass;
 
-        const bool needReloadShaders = m_activeGraphicsSettings != shaderSettings;
+        const bool needReloadShaders = m_activeGraphicsSettings != shaderSettings
+            || m_activeGraphicsSettings.IsMotionVectorsEnabled() != settings.IsMotionVectorsEnabled();
         const bool needRebuildTechniques = !SR_EQUALS(m_activeGraphicsSettings.renderScale, settings.renderScale)
             || m_activeGraphicsSettings.antiAliasing != settings.antiAliasing
             || m_activeGraphicsSettings.depthPrepass != settings.depthPrepass;
@@ -969,7 +970,7 @@ namespace SR_GRAPH_NS {
         SwitchMacro("SR_VOLUMETRIC_FOG", m_activeGraphicsSettings.volumetricFog != Quality::None && m_activeGraphicsSettings.postProcess);
         SwitchMacro("SR_BLOOM", m_activeGraphicsSettings.bloom != Quality::None && m_activeGraphicsSettings.postProcess && m_activeGraphicsSettings.hdr);
         SwitchMacro("SR_SSR", m_activeGraphicsSettings.SSR != Quality::None && m_activeGraphicsSettings.postProcess);
-        SwitchMacro("SR_MOTION_VECTORS", m_activeGraphicsSettings.motionVectors && m_activeGraphicsSettings.postProcess);
+        SwitchMacro("SR_MOTION_VECTORS", m_activeGraphicsSettings.IsMotionVectorsEnabled());
         SwitchMacro("SR_SHADOWS_QUALITY_EXTREME", m_activeGraphicsSettings.shadowsQuality == Quality::Extreme);
         SwitchMacro("SR_CASCADE_SPHERICAL_SELECTION", GetSettings().GetShadowQualityPreset(m_activeGraphicsSettings.shadowsQuality).sphericalCascadeSelection);
         SwitchMacro("SR_REVERSE_DEPTH", m_pipeline && m_pipeline->IsReverseDepth());

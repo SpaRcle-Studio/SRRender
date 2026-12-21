@@ -15,7 +15,7 @@ namespace SR_GTYPES_NS {
 }
 
 namespace SR_GRAPH_NS {
-    class PostProcessPass : public BasePass {
+    class SR_GRAPHICS_DLL_API PostProcessPass : public BasePass {
         SR_CLASS()
         using Super = BasePass;
         using ShaderPtr = SR_HTYPES_NS::Ref<SR_GTYPES_NS::Shader>;
@@ -51,6 +51,9 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD SamplersPassData& GetSamplersData() { return m_samplers; }
 
         void AddSSBOUsageFromPass(SR_UTILS_NS::StringAtom passName) { m_useSSBOFromPasses.emplace_back(passName); }
+        /// Проход проецирует точки в G-buffer кадра сцены: PROJECTION_MATRIX с джиттером камеры, как у геометрии
+        void SetProjectionJitter(bool enabled) { m_projectionJitter = enabled; }
+        SR_NODISCARD bool IsProjectionJitter() const noexcept { return m_projectionJitter; }
         SR_NODISCARD const SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom>& GetSSBOUsagePasses() const noexcept { return m_useSSBOFromPasses; }
 
     protected:
@@ -70,6 +73,8 @@ namespace SR_GRAPH_NS {
 
         /// @property
         uint32_t m_vertices = 3;
+        /// @property
+        bool m_projectionJitter = false;
         /// @property
         SamplersPassData m_samplers;
         /// @property

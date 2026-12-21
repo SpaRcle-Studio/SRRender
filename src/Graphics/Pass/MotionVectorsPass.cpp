@@ -25,7 +25,7 @@ namespace SR_GRAPH_NS {
         const SR_MATH_NS::FVector3 offset = pCamera->GetMotionOffset();
 
         shader.SetMat4(SHADER_PREVIOUS_VIEW_MATRIX, pCamera->GetPreviousViewTranslate());
-        shader.SetMat4(SHADER_PREVIOUS_PROJECTION_MATRIX, pCamera->GetPreviousProjection());
+        shader.SetMat4(SHADER_PREVIOUS_PROJECTION_MATRIX, IsProjectionJitter() ? pCamera->GetRenderPreviousProjection() : pCamera->GetPreviousProjection());
         shader.SetVec4(cameraOffsetId, SR_MATH_NS::FVector4(offset.x, offset.y, offset.z, pCamera->IsMotionHistoryReset() ? 1.f : 0.f));
     }
 }

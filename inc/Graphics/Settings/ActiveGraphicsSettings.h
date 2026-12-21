@@ -66,6 +66,11 @@ namespace SR_GRAPH_NS {
             return GetEffectiveAntiAliasing() == AntiAliasing::TAA;
         }
 
+        /// Временному сглаживанию векторы движения нужны и без галочки motionVectors
+        SR_NODISCARD bool IsMotionVectorsEnabled() const noexcept {
+            return postProcess && (motionVectors || antiAliasing == AntiAliasing::TAA);
+        }
+
         void CorrectByCameraRenderParameters(const CameraRenderParameters& parameters) {
             if (parameters.postProcess.has_value()) {
                 postProcess = parameters.postProcess.value();

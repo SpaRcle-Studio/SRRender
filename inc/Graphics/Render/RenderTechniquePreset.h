@@ -187,7 +187,7 @@ namespace SR_GRAPH_NS {
     };
 
     /// Буфер векторов движения (RG16F, uv прошлого кадра - uv текущего) в разрешении сцены, по G-buffer.
-    /// Создаётся только при ActiveGraphicsSettings::motionVectors.
+    /// Создаётся только при ActiveGraphicsSettings::IsMotionVectorsEnabled.
     class RenderTechniquePresetIntegrationMotionVectors : public RenderTechniquePresetIntegrationBase {
         SR_CLASS()
     public:
