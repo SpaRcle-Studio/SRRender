@@ -18,6 +18,7 @@
 #include <Graphics/Pass/SSRPass.h>
 #include <Graphics/Pass/SceneDistancePass.h>
 #include <Graphics/Pass/MotionVectorsPass.h>
+#include <Graphics/Pass/SceneColorPass.h>
 #include <Graphics/Pass/VolumetricsPass.h>
 #include <Graphics/Pass/MeshDrawerPass.h>
 #include <Graphics/Settings/RenderSettings.h>
@@ -67,6 +68,21 @@ namespace SR_GRAPH_NS {
 
     static const SR_UTILS_NS::StringAtom SCENE_DISTANCE_CONTROLLER_NAME = "SceneDistance";
     static const SR_UTILS_NS::StringAtom POST_PROCESSED_CONTROLLER_NAME = "PostProcessed";
+    static const SR_UTILS_NS::StringAtom SCENE_COLOR_CONTROLLER_NAME = "SceneColor";
+    static const SR_UTILS_NS::StringAtom SCENE_COLOR_PASS_NAME = "SceneColorPass";
+
+    /// Временному сглаживанию нужен собранный HDR-кадр до тонмаппинга: сборку делает SceneColorPass, а не post-process
+    static bool IsSceneColorSeparate(const RenderTechniqueLoadParams& params) {
+        return params.activeGraphicsSettings.GetEffectiveAntiAliasing() == AntiAliasing::TAA;
+    }
+
+    /// Проход, который накладывает на цвет сцены SSAO, SSR, объёмные эффекты и полупрозрачный буфер
+    static PostProcessPass* FindSceneCompositePass(GroupPass& mainGroup) {
+        if (auto&& pSceneColorPass = mainGroup.FindPassAs<PostProcessPass>(SCENE_COLOR_PASS_NAME)) {
+            return pSceneColorPass;
+        }
+        return mainGroup.FindPassAs<PostProcessPass>(PostProcessPass::GetClassStaticName());
+    }
 
     /// Общий для проходов пониженного разрешения буфер дистанции до сцены (половинное разрешение,
     /// см. Common/scene-distance.srsl). Создается один раз сразу после offscreen.
@@ -422,8 +438,8 @@ namespace SR_GRAPH_NS {
         sampler.usageType = SamplerDataUsageType::FrameBufferColor;
         sampler.id = PostProcessPass::TRANSPARENT_SAMPLER_NAME;
 
-        if (auto&& pPostProcessPass = pMainGroup->FindPassAs<PostProcessPass>(PostProcessPass::GetClassStaticName())) {
-            pPostProcessPass->GetSamplersData().AddSampler(sampler);
+        if (auto&& pCompositePass = FindSceneCompositePass(*pMainGroup)) {
+            pCompositePass->GetSamplersData().AddSampler(sampler);
         }
         else {
             SR_ERROR("RenderTechniquePresetIntegrationTransparent::Integrate() : failed to find post process pass!");
@@ -701,6 +717,41 @@ namespace SR_GRAPH_NS {
         if (useOffscreenRender) {
             AddLayers(*pMainGroupPass, technique, params, useOffscreenRender, false);
 
+            /// Сразу за Offscreen: проходы эффектов вставляются за Offscreen и оказываются раньше сборки кадра
+            const bool isSceneColorSeparate = IsSceneColorSeparate(params);
+            if (isSceneColorSeparate) {
+                FrameBufferController::Ptr pFrameBufferController = new FrameBufferController();
+                pFrameBufferController->SetName(SCENE_COLOR_CONTROLLER_NAME);
+                pFrameBufferController->SetColorFormats({ ImageFormat::RGBA16_SFLOAT });
+                pFrameBufferController->SetDepthEnabled(false);
+                pFrameBufferController->SetSamples(1);
+                if (params.pCameraParams && params.pCameraParams->screenSize) {
+                    pFrameBufferController->SetSize(params.pCameraParams->screenSize.value());
+                    pFrameBufferController->SetDynamicResizing(false);
+                }
+                pFrameBufferController->SetPreScale(GetSceneScale(params));
+                data.frameBuffers.emplace_back(pFrameBufferController);
+
+                SceneColorPass::Ptr pSceneColorPass = new SceneColorPass();
+                pSceneColorPass->SetCustomName(SCENE_COLOR_PASS_NAME);
+
+                SamplerData colorSampler;
+                colorSampler.fboName = offscreenControllerName;
+                colorSampler.index = 0;
+                colorSampler.usageType = SamplerDataUsageType::FrameBufferColor;
+                colorSampler.id = "colorMap";
+                pSceneColorPass->GetSamplersData().AddSampler(colorSampler);
+
+                FrameBufferPass::Ptr pFrameBufferPass = new FrameBufferPass();
+                pFrameBufferPass->SetCustomName(SCENE_COLOR_CONTROLLER_NAME);
+                pFrameBufferPass->SetFrameBufferName(SCENE_COLOR_CONTROLLER_NAME);
+                pFrameBufferPass->GetFrameBufferPassData().SetClearDepth(SR_UTILS_NS::Optional<float_t>());
+                pFrameBufferPass->GetFrameBufferPassData().GetClearColors().emplace_back(SR_MATH_NS::FColor(0.f, 0.f, 0.f, 1.f));
+                pFrameBufferPass->AddPass(pSceneColorPass.StaticCast<BasePass>());
+
+                SR_UTILS_NS::DynamicPointerCast<GroupPass>(data.pass)->AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pFrameBufferPass));
+            }
+
             GroupPass::Ptr pPostProcessGroupPass;
 
             /// FXAA читает готовый кадр целиком, поэтому post process рисует в отдельный буфер до финального прохода с UI
@@ -773,6 +824,15 @@ namespace SR_GRAPH_NS {
                 shadowSampler.id = pShadowIntegration->shaderVariableName;
                 shadowSampler.usageType = SamplerDataUsageType::FrameBufferDepth;
                 pPostProcessPass->GetSamplersData().AddSampler(shadowSampler);
+            }
+
+            if (isSceneColorSeparate) {
+                SamplerData sceneColorSampler;
+                sceneColorSampler.fboName = SCENE_COLOR_CONTROLLER_NAME;
+                sceneColorSampler.index = 0;
+                sceneColorSampler.usageType = SamplerDataUsageType::FrameBufferColor;
+                sceneColorSampler.id = PostProcessPass::SCENE_COLOR_SAMPLER_NAME;
+                pPostProcessPass->GetSamplersData().AddSampler(sceneColorSampler);
             }
 
             if (pPostProcessedPass) {
@@ -973,7 +1033,7 @@ namespace SR_GRAPH_NS {
         //    SRHalt("RenderTechniquePresetIntegrationSSAOPass::Integrate() : failed to find offscreen controller pass for auto exposure integration! \n\tController name: {}", pMainViewIntegration->offscreenControllerName);
         //}
 
-        if (auto&& pPostProcessPass = pMainGroup->FindPassAs<PostProcessPass>(PostProcessPass::GetClassStaticName())) {
+        if (auto&& pPostProcessPass = FindSceneCompositePass(*pMainGroup)) {
 
             SamplerData finalSampler;
 
@@ -1079,7 +1139,7 @@ namespace SR_GRAPH_NS {
 
         pMainGroup->InsertPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pFrameBufferPass), index + 1);
 
-        if (auto&& pPostProcessPass = pMainGroup->FindPassAs<PostProcessPass>(PostProcessPass::GetClassStaticName())) {
+        if (auto&& pPostProcessPass = FindSceneCompositePass(*pMainGroup)) {
             SamplerData sampler;
             sampler.fboName = VOLUMETRICS_CONTROLLER_NAME;
             sampler.index = 0;
@@ -1352,7 +1412,7 @@ namespace SR_GRAPH_NS {
             resultName = resolveControllerName;
         }
 
-        if (auto&& pPostProcessPass = pMainGroup->FindPassAs<PostProcessPass>(PostProcessPass::GetClassStaticName())) {
+        if (auto&& pPostProcessPass = FindSceneCompositePass(*pMainGroup)) {
             SamplerData ssrSampler;
             ssrSampler.fboName = resultName;
             ssrSampler.index = 0;

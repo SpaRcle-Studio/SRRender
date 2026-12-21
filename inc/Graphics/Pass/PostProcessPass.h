@@ -26,6 +26,8 @@ namespace SR_GRAPH_NS {
         SR_INLINE_STATIC const SR_UTILS_NS::StringAtom TRANSPARENT_SAMPLER_NAME = "transparentMap";
         /// Векторы движения (RenderTechniquePresetIntegrationMotionVectors), читаются только отладочным выводом
         SR_INLINE_STATIC const SR_UTILS_NS::StringAtom MOTION_VECTORS_SAMPLER_NAME = "motionVectorsMap";
+        /// Собранный HDR-кадр (SceneColorPass): с ним post-process не собирает кадр сам
+        SR_INLINE_STATIC const SR_UTILS_NS::StringAtom SCENE_COLOR_SAMPLER_NAME = "sceneColorMap";
 
     public:
         ~PostProcessPass() override;

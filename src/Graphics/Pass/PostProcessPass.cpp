@@ -55,6 +55,12 @@ namespace SR_GRAPH_NS {
             }
         }
 
+        if (m_material && GetSamplersData().HasSampler(SCENE_COLOR_SAMPLER_NAME)) {
+            if (auto&& pMaterialData = m_material->GetMaterialData()) {
+                pMaterialData->AddShaderDefine("SR_SCENE_COLOR_BUFFER");
+            }
+        }
+
         return Super::Init();
     }
 
