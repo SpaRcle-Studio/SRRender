@@ -136,6 +136,25 @@ namespace SR_GRAPH_NS {
                 return 0;
             }
             case WM_WINDOWPOSCHANGING: {
+                auto&& pWindowPos = reinterpret_cast<WINDOWPOS*>(lParam);
+                if (!m_headerEnabled && !m_fullscreen.load() && IsZoomed(hwnd) && !(pWindowPos->flags & SWP_NOSIZE)) {
+                    MONITORINFO monitor = { sizeof(MONITORINFO) };
+                    if (GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) {
+                        RECT area = monitor.rcWork;
+
+                        /// Окно без рамки, накрывающее монитор целиком, Windows считает полноэкранным
+                        /// и переключает его вывод между прямым и композицией DWM
+                        if (EqualRect(&area, &monitor.rcMonitor)) {
+                            --area.bottom;
+                        }
+
+                        pWindowPos->x = area.left;
+                        pWindowPos->y = area.top;
+                        pWindowPos->cx = area.right - area.left;
+                        pWindowPos->cy = area.bottom - area.top;
+                        pWindowPos->flags &= ~SWP_NOMOVE;
+                    }
+                }
                 return DefWindowProc(hwnd, msg, wParam, lParam);
             }
             case WM_WINDOWPOSCHANGED: {
