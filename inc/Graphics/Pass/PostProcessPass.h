@@ -24,6 +24,8 @@ namespace SR_GRAPH_NS {
 
         /// Буфер полупрозрачных объектов (RenderTechniquePresetIntegrationTransparent)
         SR_INLINE_STATIC const SR_UTILS_NS::StringAtom TRANSPARENT_SAMPLER_NAME = "transparentMap";
+        /// Векторы движения (RenderTechniquePresetIntegrationMotionVectors), читаются только отладочным выводом
+        SR_INLINE_STATIC const SR_UTILS_NS::StringAtom MOTION_VECTORS_SAMPLER_NAME = "motionVectorsMap";
 
     public:
         ~PostProcessPass() override;

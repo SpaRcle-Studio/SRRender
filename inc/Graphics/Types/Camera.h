@@ -36,6 +36,12 @@ namespace SR_GTYPES_NS {
             SR_UTILS_NS::Path path;
             SR_HTYPES_NS::Ref<SR_GRAPH_NS::IRenderTechnique> pTechnique;
         };
+        struct MotionState {
+            SR_MATH_NS::Matrix4x4 viewTranslate;
+            SR_MATH_NS::Matrix4x4 projection;
+            SR_MATH_NS::FVector3 position;
+            SR_MATH_NS::FVector3 worldOrigin;
+        };
         using RenderScenePtr = SR_HTYPES_NS::Ref<RenderScene>;
         using Super = SR_UTILS_NS::Component;
     public:
@@ -101,6 +107,21 @@ namespace SR_GTYPES_NS {
         SR_NODISCARD SR_MATH_NS::FVector3 ScreenToWorldPoint(const SR_MATH_NS::FVector2& screenPos, float_t depth) const;
         SR_NODISCARD const Frustum& GetFrustum() const { return m_frustum; }
         SR_NODISCARD const CameraRenderParameters& GetRenderParameters() const { return m_renderParameters; }
+
+        /// Запоминает камеру кадра для векторов движения; вызывается раз за кадр до обновления uniform'ов.
+        /// Пропущенный кадр сбрасывает историю: прошлым становится текущий
+        void UpdateMotionHistory(uint64_t frame, const SR_MATH_NS::FVector3& worldOrigin);
+        SR_NODISCARD const SR_MATH_NS::Matrix4x4& GetPreviousViewTranslate() const noexcept { return m_previousMotion.viewTranslate; }
+        SR_NODISCARD const SR_MATH_NS::Matrix4x4& GetPreviousProjection() const noexcept { return m_previousMotion.projection; }
+        SR_NODISCARD const SR_MATH_NS::FVector3& GetPreviousWorldOrigin() const noexcept { return m_previousMotion.worldOrigin; }
+        /// Перенос камеры с прошлого кадра в абсолютных координатах (с учётом сдвига FloatingOrigin)
+        SR_NODISCARD SR_MATH_NS::FVector3 GetMotionOffset() const noexcept;
+        /// Кадр без истории: векторы движения нулевые, временным эффектам нужно забыть прошлые кадры.
+        /// Ставится сам для первого кадра камеры (в том числе после смены главной камеры) и ResetMotionHistory
+        SR_NODISCARD bool IsMotionHistoryReset() const noexcept { return m_isMotionHistoryReset; }
+        /// Разрыв картинки: телепорт, смена сцены, катсцена. Действует на следующий кадр
+        /// @method
+        void ResetMotionHistory();
 
         void SetFar(float_t value);
         void SetNear(float_t value);
@@ -194,6 +215,12 @@ namespace SR_GTYPES_NS {
         SR_MATH_NS::UVector2 m_viewportSizeInternal;
 
         RenderTechniqueInfo m_renderTechnique = { };
+
+        MotionState m_currentMotion;
+        MotionState m_previousMotion;
+        uint64_t m_motionFrame = 0;
+        bool m_isMotionHistoryReset = true;
+        bool m_isMotionHistoryResetRequested = false;
 
     };
 }

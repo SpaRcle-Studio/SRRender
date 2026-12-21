@@ -17,6 +17,27 @@
 #include <Codegen/IRenderComponent.generated.hpp>
 
 namespace SR_GTYPES_NS {
+    IRenderComponentInternalData::IRenderComponentInternalData(const IRenderComponentInternalData& other)
+        : aabb(other.aabb)
+        , vertexLayoutDescription(other.vertexLayoutDescription)
+        , materialRegisterId(other.materialRegisterId)
+        , renderQueues(other.renderQueues)
+    { }
+
+    IRenderComponentInternalData& IRenderComponentInternalData::operator=(const IRenderComponentInternalData& other) {
+        if (this != &other) {
+            aabb = other.aabb;
+            vertexLayoutDescription = other.vertexLayoutDescription;
+            materialRegisterId = other.materialRegisterId;
+            renderQueues = other.renderQueues;
+        }
+        return *this;
+    }
+
+    IRenderComponentInternalData::~IRenderComponentInternalData() {
+        delete pMotionHistory;
+    }
+
     IRenderComponent::~IRenderComponent() {
         SRAssert(!m_registrationInfo.has_value());
         SRAssert2(!m_isWaitReRegister, "Application may will crash if you delete mesh with waiting re-register!");
@@ -80,11 +101,26 @@ namespace SR_GTYPES_NS {
     void IRenderComponent::OnMatrixDirty() {
         MarkUniformsDirty();
         MarkCullingDirty();
+
+        if (m_internalData && m_internalData->pMotionHistory && !m_internalData->pMotionHistory->isQueued) {
+            if (auto&& pRenderScene = TryGetRenderScene(); pRenderScene && pRenderScene->IsMotionVectorsEnabled()) {
+                m_internalData->pMotionHistory->isQueued = true;
+                pRenderScene->QueueMotionHistory(this);
+            }
+        }
+
         Super::OnMatrixDirty();
     }
 
     void IRenderComponent::OnDestroy() {
         m_isDestroyingState = true;
+
+        if (m_internalData && m_internalData->pMotionHistory && m_internalData->pMotionHistory->isQueued) {
+            if (auto&& pRenderScene = TryGetRenderScene()) {
+                pRenderScene->RemoveMotionHistory(this);
+            }
+            m_internalData->pMotionHistory->isQueued = false;
+        }
 
         if (IsRenderObjectRegistered()) {
             GetRenderScene()->Remove(this);
@@ -236,6 +272,60 @@ namespace SR_GTYPES_NS {
 
     void IRenderComponent::UseMaterial(SR_GTYPES_NS::Shader& shader) {
         m_material->Use(shader);
+    }
+
+    void IRenderComponent::UseMotionUniforms(SR_GTYPES_NS::Shader& shader) {
+        auto&& pRenderScene = TryGetRenderScene();
+        if (!pRenderScene || !pRenderScene->IsMotionVectorsEnabled()) SR_LIKELY_ATTRIBUTE {
+            return;
+        }
+
+        auto&& pTransform = GetTransform();
+        if (!pTransform) SR_UNLIKELY_ATTRIBUTE {
+            return;
+        }
+
+        auto&& internalData = GetInternalData();
+        if (!internalData.pMotionHistory) {
+            internalData.pMotionHistory = new RenderComponentMotionHistory();
+            internalData.pMotionHistory->matrix = pTransform->GetMatrix();
+            internalData.pMotionHistory->previousMatrix = internalData.pMotionHistory->matrix;
+            internalData.pMotionHistory->frame = pRenderScene->GetFrameNumber();
+        }
+
+        /// Матрица не менялась с прошлого кадра - объект неподвижен
+        auto&& history = *internalData.pMotionHistory;
+        if (history.frame != pRenderScene->GetFrameNumber() && history.hasMotion) {
+            history.previousMatrix = history.matrix;
+            history.hasMotion = false;
+        }
+
+        shader.SetMat4(SHADER_PREVIOUS_MODEL_MATRIX, history.previousMatrix);
+    }
+
+    void IRenderComponent::UpdateMotionHistory(uint64_t frame) {
+        auto&& internalData = GetInternalData();
+        if (!internalData.pMotionHistory) {
+            return;
+        }
+
+        auto&& history = *internalData.pMotionHistory;
+        history.isQueued = false;
+
+        auto&& pTransform = GetTransform();
+        if (!pTransform || history.frame == frame) SR_UNLIKELY_ATTRIBUTE {
+            return;
+        }
+
+        history.previousMatrix = history.matrix;
+        history.matrix = pTransform->GetMatrix();
+        history.frame = frame;
+        history.hasMotion = std::memcmp(&history.previousMatrix, &history.matrix, sizeof(SR_MATH_NS::Matrix4x4)) != 0;
+    }
+
+    bool IRenderComponent::HasMotion() const noexcept {
+        auto&& internalData = GetInternalData();
+        return internalData.pMotionHistory && internalData.pMotionHistory->hasMotion;
     }
 
     void IRenderComponent::MarkUniformsDirty() {

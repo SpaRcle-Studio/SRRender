@@ -17,9 +17,11 @@
 #include <Graphics/Pass/BloomPass.h>
 #include <Graphics/Pass/SSRPass.h>
 #include <Graphics/Pass/SceneDistancePass.h>
+#include <Graphics/Pass/MotionVectorsPass.h>
 #include <Graphics/Pass/VolumetricsPass.h>
 #include <Graphics/Pass/MeshDrawerPass.h>
 #include <Graphics/Settings/RenderSettings.h>
+#include <Graphics/SRSL/ShaderVariables.h>
 
 #include <Utils/ECS/LayerManager.h>
 
@@ -435,6 +437,75 @@ namespace SR_GRAPH_NS {
         }
     }
 
+    void RenderTechniquePresetIntegrationMotionVectors::Integrate(const Technique& technique, const Params& params) const {
+        SR_TRACY_ZONE;
+
+        if (!params.activeGraphicsSettings.motionVectors || !params.activeGraphicsSettings.postProcess) {
+            return;
+        }
+
+        /// Слой векторов движения объектов идёт сразу за 4 слоями G-buffer (SR_SRSL_MOTION_VECTORS_OUT_LOCATION)
+        auto&& pMainViewIntegration = technique.FindIntegration<RenderTechniquePresetIntegrationMainView>();
+        if (!pMainViewIntegration || pMainViewIntegration->mainRenderColorLayers != SR_SRSL_NS::SR_SRSL_MOTION_VECTORS_OUT_LOCATION) {
+            SR_ERROR("RenderTechniquePresetIntegrationMotionVectors::Integrate() : main view integration with {} G-buffer layers not found!",
+                SR_SRSL_NS::SR_SRSL_MOTION_VECTORS_OUT_LOCATION);
+            return;
+        }
+
+        auto&& data = technique.GetInternalData();
+        auto&& pMainGroup = SR_UTILS_NS::DynamicPointerCast<GroupPass>(data.pass);
+
+        const SR_UTILS_NS::StringAtom offscreenName = pMainViewIntegration->offscreenControllerName;
+        const int32_t offscreenIndex = pMainGroup->IndexOfPass(offscreenName);
+        if (offscreenIndex < 0) {
+            SR_ERROR("RenderTechniquePresetIntegrationMotionVectors::Integrate() : failed to find offscreen pass!\n\tController name: {}", offscreenName);
+            return;
+        }
+
+        FrameBufferController::Ptr pController = new FrameBufferController();
+        pController->SetName(motionVectorsControllerName);
+        pController->SetColorFormats({ ImageFormat::RG16_SFLOAT });
+        pController->SetDepthEnabled(false);
+        pController->SetSamples(1);
+
+        if (params.pCameraParams && params.pCameraParams->screenSize) {
+            pController->SetSize(params.pCameraParams->screenSize.value());
+            pController->SetDynamicResizing(false);
+        }
+        pController->SetPreScale(GetSceneScale(params));
+
+        data.frameBuffers.emplace_back(pController);
+
+        MotionVectorsPass::Ptr pPass = new MotionVectorsPass();
+        pPass->SetCustomName("MotionVectorsPass");
+        AddGBufferSamplers(pPass->GetSamplersData(), offscreenName, false);
+
+        SamplerData objectMotionSampler;
+        objectMotionSampler.fboName = offscreenName;
+        objectMotionSampler.index = SR_SRSL_NS::SR_SRSL_MOTION_VECTORS_OUT_LOCATION;
+        objectMotionSampler.usageType = SamplerDataUsageType::FrameBufferColor;
+        objectMotionSampler.id = "objectMotionMap";
+        pPass->GetSamplersData().AddSampler(objectMotionSampler);
+
+        FrameBufferPass::Ptr pFrameBufferPass = new FrameBufferPass();
+        pFrameBufferPass->SetCustomName(motionVectorsControllerName);
+        pFrameBufferPass->SetFrameBufferName(motionVectorsControllerName);
+        pFrameBufferPass->GetFrameBufferPassData().SetClearDepth(SR_UTILS_NS::Optional<float_t>());
+        pFrameBufferPass->GetFrameBufferPassData().GetClearColors().emplace_back(SR_MATH_NS::FColor(0.f, 0.f, 0.f, 1.f));
+        pFrameBufferPass->AddPass(pPass.StaticCast<BasePass>());
+
+        pMainGroup->InsertPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pFrameBufferPass), static_cast<uint32_t>(offscreenIndex + 1));
+
+        if (auto&& pPostProcessPass = pMainGroup->FindPassAs<PostProcessPass>(PostProcessPass::GetClassStaticName())) {
+            SamplerData sampler;
+            sampler.fboName = motionVectorsControllerName;
+            sampler.index = 0;
+            sampler.usageType = SamplerDataUsageType::FrameBufferColor;
+            sampler.id = PostProcessPass::MOTION_VECTORS_SAMPLER_NAME;
+            pPostProcessPass->GetSamplersData().AddSampler(sampler);
+        }
+    }
+
     void RenderTechniquePresetIntegrationMainView::AddLayers(GroupPass& groupPass,
         const Technique& technique,
         const Params& params,
@@ -559,14 +630,18 @@ namespace SR_GRAPH_NS {
             pFrameBuffer->SetCustomName(fboName);
             pFrameBuffer->SetFrameBufferName(fboName);
 
-            for (uint8_t i = 0; i < mainRenderColorLayers; ++i) {
+            const bool hasMotionLayer = useOffscreenRender && params.activeGraphicsSettings.motionVectors
+                && mainRenderColorLayers == SR_SRSL_NS::SR_SRSL_MOTION_VECTORS_OUT_LOCATION;
+            const uint8_t colorLayers = hasMotionLayer ? static_cast<uint8_t>(mainRenderColorLayers + 1) : mainRenderColorLayers;
+
+            for (uint8_t i = 0; i < colorLayers; ++i) {
                 pFrameBuffer->GetFrameBufferPassData().GetClearColors().emplace_back(SR_MATH_NS::FColor(0.f, 0.f, 0.f, 1.f));
             }
 
             pMainGroupPass = SR_UTILS_NS::StaticPointerCast<GroupPass>(pFrameBuffer);
 
             SR_UTILS_NS::Vector<ImageFormat> colorFormats;
-            colorFormats.reserve(mainRenderColorLayers);
+            colorFormats.reserve(colorLayers);
 
             if (params.activeGraphicsSettings.hdr) {
                 colorFormats.emplace_back(ImageFormat::B10G11R11_UFLOAT_PACK32);
@@ -585,6 +660,10 @@ namespace SR_GRAPH_NS {
 
             if (mainRenderColorLayers > 3) { /// normal layer (rgb - нормаль с normal map * покрытие)
                 colorFormats.emplace_back(ImageFormat::RGBA8_UNORM);
+            }
+
+            if (hasMotionLayer) { /// motion layer (rg - вектор движения объекта * вес, b - вес), см. Common/gbuffer.srsl
+                colorFormats.emplace_back(ImageFormat::RGBA16_SFLOAT);
             }
 
             FrameBufferController::Ptr pFrameBufferController = new FrameBufferController();

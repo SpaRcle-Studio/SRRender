@@ -85,6 +85,7 @@ namespace SR_GRAPH_NS {
         R64_UINT,
 
         RG8_UNORM,
+        RG16_SFLOAT,
 
         D16_UNORM,
         D24_UNORM_S8_UINT,

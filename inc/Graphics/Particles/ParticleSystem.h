@@ -159,6 +159,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD uint32_t GetCurrentFrameSlot() const;
 
         SR_NODISCARD uint32_t GetDrawElementsCount() const;
+        SR_NODISCARD uint32_t GetInstanceFloats() const noexcept;
         void DrawIndirect(int32_t indirectVBO);
         void UpdateBuffers();
         void WriteIndirectArguments(uint32_t frameSlot);
@@ -230,6 +231,8 @@ namespace SR_GRAPH_NS {
         uint64_t m_renderParamsHash = 0;
         bool m_isMeshMode = false;
         bool m_isRibbonMode = false;
+        /// Меш при включённых векторах движения: инстанс с прошлым состоянием частицы (своя раскладка и шаг)
+        bool m_isMeshMotionLayout = false;
         ParticleRibbonBuilder m_ribbonBuilder;
 
         /// В режиме Ribbon - вершины лент, а не инстансы

@@ -217,6 +217,7 @@ namespace SR_SRSL_NS {
 
         uint64_t outLocation = 0;
         bool hasOutLayers = false;
+        SR_UTILS_NS::Vector<SR_UTILS_NS::StringView> zeroLayers;
         for (auto&& layer : SR_SRSL_DEFAULT_OUT_LAYERS) {
             const bool isNeedMain = layer == SR_SRSL_MAIN_OUT_LAYER && isColorUsed;
             if (isNeedMain || pUseStackFunction->IsVariableUsed(layer)) {
@@ -226,6 +227,12 @@ namespace SR_SRSL_NS {
                 else {
                     SR_UTILS_NS::FormatTo(globalsCode, "vec4 {}; /// emulate location {}\n", layer, outLocation);
                 }
+                hasOutLayers = true;
+            }
+            /// Невыведенное вложение в Vulkan получает неопределённое значение; ноль, как нулевой FragmentOutput в WGSL
+            else if (!isDepthOnlyPass && m_shader->IsMacroDefined(SR_SRSL_DEFAULT_OUT_LAYERS_USE_MACRO[outLocation])) {
+                SR_UTILS_NS::FormatTo(globalsCode, "layout (location = {}) out vec4 {};\n", outLocation, layer);
+                zeroLayers.emplace_back(layer);
                 hasOutLayers = true;
             }
             ++outLocation;
@@ -244,6 +251,10 @@ namespace SR_SRSL_NS {
         }
 
         preCode += GenerateMutableGlobalsInit(ShaderStage::Fragment);
+
+        for (auto&& layer : zeroLayers) {
+            SR_UTILS_NS::FormatTo(preCode, "{}{} = vec4(0.0);\n", GenerateTab(1), layer);
+        }
 
         SR_UTILS_NS::String postCode;
 

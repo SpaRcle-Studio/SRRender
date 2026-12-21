@@ -73,6 +73,35 @@ namespace SR_GTYPES_NS {
         return m_inverseViewTranslate;
     }
 
+    void Camera::UpdateMotionHistory(uint64_t frame, const SR_MATH_NS::FVector3& worldOrigin) {
+        if (m_motionFrame == frame) {
+            return;
+        }
+
+        const bool hasHistory = m_motionFrame != 0 && m_motionFrame + 1 == frame && !m_isMotionHistoryResetRequested;
+        m_motionFrame = frame;
+        m_isMotionHistoryReset = !hasHistory;
+        m_isMotionHistoryResetRequested = false;
+        m_previousMotion = m_currentMotion;
+
+        m_currentMotion.viewTranslate = m_viewTranslateMat;
+        m_currentMotion.projection = m_projection;
+        m_currentMotion.position = m_position;
+        m_currentMotion.worldOrigin = worldOrigin;
+
+        if (!hasHistory) {
+            m_previousMotion = m_currentMotion;
+        }
+    }
+
+    void Camera::ResetMotionHistory() {
+        m_isMotionHistoryResetRequested = true;
+    }
+
+    SR_MATH_NS::FVector3 Camera::GetMotionOffset() const noexcept {
+        return (m_currentMotion.position - m_previousMotion.position) + (m_currentMotion.worldOrigin - m_previousMotion.worldOrigin);
+    }
+
     bool Camera::IsEditorCamera() const {
         return m_type == CameraType::Editor || m_type == CameraType::EditorPrefab;
     }

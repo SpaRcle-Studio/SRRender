@@ -312,6 +312,7 @@ namespace SR_GRAPH_NS {
             // RG11B10Ufloat is NOT a renderable color format in WebGPU — downgrade to RGBA16Float
             case SR_GRAPH_NS::ImageFormat::B10G11R11_UFLOAT_PACK32: return wgpu::TextureFormat::RGBA16Float;
             case SR_GRAPH_NS::ImageFormat::RG8_UNORM:             return wgpu::TextureFormat::RG8Unorm;
+            case SR_GRAPH_NS::ImageFormat::RG16_SFLOAT:           return wgpu::TextureFormat::RG16Float;
             case SR_GRAPH_NS::ImageFormat::RGB8_UNORM:           return wgpu::TextureFormat::RGBA8Unorm;
             case SR_GRAPH_NS::ImageFormat::RGB8_SRGB:            return wgpu::TextureFormat::RGBA8UnormSrgb;
             case SR_GRAPH_NS::ImageFormat::RGB16_UNORM:          return wgpu::TextureFormat::RGBA16Float;
@@ -330,7 +331,7 @@ namespace SR_GRAPH_NS {
             case wgpu::TextureFormat::RGBA8Unorm: case wgpu::TextureFormat::RGBA8UnormSrgb:
             case wgpu::TextureFormat::BGRA8Unorm: case wgpu::TextureFormat::BGRA8UnormSrgb:
             case wgpu::TextureFormat::R32Float: case wgpu::TextureFormat::R32Uint:
-            case wgpu::TextureFormat::Depth32Float: return 4;
+            case wgpu::TextureFormat::RG16Float: case wgpu::TextureFormat::Depth32Float: return 4;
             default: return 0;
         }
     }

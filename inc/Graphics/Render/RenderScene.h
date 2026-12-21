@@ -129,6 +129,13 @@ namespace SR_GRAPH_NS {
         /// Time::Clock() на начало Update: TIME одинаков во всех проходах кадра, иначе сравнение глубины на равенство
         /// после предварительного прохода расходится у анимированных в вершинном шейдере объектов
         SR_NODISCARD uint64_t GetFrameClock() const noexcept { return m_frameClock; }
+        /// Номер кадра, растёт на 1 в начале каждого Update (до обновления uniform'ов техник)
+        SR_NODISCARD uint64_t GetFrameNumber() const noexcept { return m_frameNumber; }
+        /// Векторы движения включены (ActiveGraphicsSettings::motionVectors с post process): объекты и камеры ведут историю кадров
+        SR_NODISCARD bool IsMotionVectorsEnabled() const noexcept { return m_isMotionVectorsEnabled; }
+        /// Матрица объекта изменилась: снимок для векторов движения в следующем Update. Удалить до уничтожения объекта
+        void QueueMotionHistory(SR_GTYPES_NS::IRenderComponent* pObject);
+        void RemoveMotionHistory(SR_GTYPES_NS::IRenderComponent* pObject);
         /// Ветер кадра (WorldWind), берётся на начало Update
         SR_NODISCARD const SR_UTILS_NS::WindState& GetWind() const noexcept { return m_wind; }
         void UseWindUniforms(SR_GTYPES_NS::Shader& shader) const;
@@ -206,7 +213,11 @@ namespace SR_GRAPH_NS {
         SR_MATH_NS::FVector4 m_skyRotation;
 
         uint64_t m_frameClock = 0;
+        uint64_t m_frameNumber = 0;
+        bool m_isMotionVectorsEnabled = false;
+        SR_UTILS_NS::Vector<SR_GTYPES_NS::IRenderComponent*> m_motionHistoryQueue;
         SR_UTILS_NS::WindState m_wind;
+        SR_UTILS_NS::WindState m_previousWind;
 
         ParticleUpdater m_particleUpdater;
 

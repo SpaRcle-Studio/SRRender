@@ -186,6 +186,19 @@ namespace SR_GRAPH_NS {
 
     };
 
+    /// Буфер векторов движения (RG16F, uv прошлого кадра - uv текущего) в разрешении сцены, по G-buffer.
+    /// Создаётся только при ActiveGraphicsSettings::motionVectors.
+    class RenderTechniquePresetIntegrationMotionVectors : public RenderTechniquePresetIntegrationBase {
+        SR_CLASS()
+    public:
+        void Integrate(const Technique& technique, const Params& params) const override;
+
+    public:
+        /// @property
+        SR_UTILS_NS::StringAtom motionVectorsControllerName = "MotionVectors";
+
+    };
+
     /// Слои с RenderLayerInfo::transparent рисуются не в offscreen, а в свой буфер (rgb - цвет с умноженной
     /// альфой, a - покрытие), который post-process накладывает после облаков и тумана, а bloom учитывает.
     /// Глубину сцены шейдеры читают из G-buffer сами: у буфера своя глубина. Ставить после всех интеграций,

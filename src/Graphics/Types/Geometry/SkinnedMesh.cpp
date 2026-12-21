@@ -69,6 +69,10 @@ namespace SR_GTYPES_NS {
 
         GetPipeline()->GetCurrentShader()->BindSSBO("bones", bonesSSBO);
 
+        /// Без прошлых костей - текущие: вектор движения без анимации, но шейдер не читает непривязанный буфер
+        const int32_t previousBonesSSBO = pSkeleton->GetPreviousBonesSSBO();
+        GetPipeline()->GetCurrentShader()->BindSSBO("previousBones", previousBonesSSBO != SR_ID_INVALID ? previousBonesSSBO : bonesSSBO);
+
         if (offsetsSSBO != SR_ID_INVALID) {
             GetPipeline()->GetCurrentShader()->BindSSBO("offsets", offsetsSSBO);
         }

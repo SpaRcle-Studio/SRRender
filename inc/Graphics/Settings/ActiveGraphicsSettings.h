@@ -34,6 +34,7 @@ namespace SR_GRAPH_NS {
                    && volumetricFog == lrs.volumetricFog
                    && bloom == lrs.bloom
                    && SSR == lrs.SSR
+                   && motionVectors == lrs.motionVectors
                    && SR_EQUALS(renderScale, lrs.renderScale);
         }
 
@@ -118,6 +119,8 @@ namespace SR_GRAPH_NS {
         Quality bloom = Quality::High;
         /// @property
         Quality SSR = Quality::None;
+        /// @property @tooltip(Буфер векторов движения сцены для временных эффектов и апскейлеров. Свой вектор пишут стандартные материалы (и со скелетом), волосы и трава, остальные получают вектор камеры. Только с post process)
+        bool motionVectors = false;
         /// @property @drag(0.01f) @range(0.25f, 1.f) @tooltip(Доля разрешения окна для 3D-сцены; интерфейс остаётся в полном разрешении. Действует только с post process)
         float_t renderScale = 1.f;
     };

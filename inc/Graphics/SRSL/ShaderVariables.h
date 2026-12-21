@@ -18,6 +18,8 @@ namespace SR_SRSL_NS {
     extern const SR_UTILS_NS::Map<SR_UTILS_NS::StringView, SR_UTILS_NS::StringView> SR_SRSL_DEFAULT_SHARED_UNIFORMS;
     extern const SR_UTILS_NS::Map<SR_UTILS_NS::StringView, SR_UTILS_NS::StringView> SR_SRSL_DEFAULT_SAMPLERS;
     extern const SR_UTILS_NS::StringView SR_SRSL_MAIN_OUT_LAYER;
+    /// Слой векторов движения G-buffer (при SR_MOTION_VECTORS) - сразу за четырьмя основными слоями
+    extern const uint64_t SR_SRSL_MOTION_VECTORS_OUT_LOCATION;
     extern const SR_UTILS_NS::Set<SR_UTILS_NS::StringView> SR_SRSL_DEFAULT_OUT_LAYERS;
     extern const SR_UTILS_NS::Vector<SR_UTILS_NS::StringView> SR_SRSL_DEFAULT_OUT_LAYERS_USE_MACRO;
     extern const SR_UTILS_NS::Map<ShaderStage, SR_UTILS_NS::StringView> SR_SRSL_ENTRY_POINTS;

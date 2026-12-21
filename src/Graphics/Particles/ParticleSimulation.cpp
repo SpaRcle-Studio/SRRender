@@ -50,6 +50,31 @@ namespace SR_GRAPH_NS {
         seeds.resize(capacity);
         ribbonIds.resize(capacity);
         births.resize(capacity);
+
+        if (IsPreviousStateEnabled()) {
+            previousTransforms.resize(capacity);
+            previousRotationsXZ.resize(capacity);
+            previousBirths.resize(capacity, SR_UINT32_MAX);
+        }
+    }
+
+    void ParticleBuffer::SetPreviousStateEnabled(bool enabled) {
+        if (enabled == IsPreviousStateEnabled()) {
+            return;
+        }
+
+        if (!enabled) {
+            previousTransforms.clear();
+            previousRotationsXZ.clear();
+            previousBirths.clear();
+            return;
+        }
+
+        /// Номер рождения, которого нет ни у одной частицы: первая запись каждой частицы - без истории
+        const uint32_t capacity = GetCapacity();
+        previousTransforms.resize(capacity);
+        previousRotationsXZ.resize(capacity);
+        previousBirths.resize(capacity, SR_UINT32_MAX);
     }
 
     void ParticleBuffer::Remove(uint32_t index) noexcept {
@@ -80,15 +105,26 @@ namespace SR_GRAPH_NS {
             seeds[index] = seeds[last];
             ribbonIds[index] = ribbonIds[last];
             births[index] = births[last];
+
+            if (IsPreviousStateEnabled()) {
+                previousTransforms[index] = previousTransforms[last];
+                previousRotationsXZ[index] = previousRotationsXZ[last];
+                previousBirths[index] = previousBirths[last];
+            }
         }
 
         --count;
     }
 
     void ParticleBuffer::Translate(const SR_MATH_NS::FVector3& offset) noexcept {
+        const bool hasPreviousState = IsPreviousStateEnabled();
         for (uint32_t i = 0; i < count; ++i) {
             positions[i] += offset;
             collisionStarts[i] += offset;
+
+            if (hasPreviousState) {
+                previousTransforms[i] = previousTransforms[i] + SR_MATH_NS::FVector4(offset.x, offset.y, offset.z, 0.f);
+            }
         }
     }
 

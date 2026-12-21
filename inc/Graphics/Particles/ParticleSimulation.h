@@ -64,6 +64,15 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::Vector<uint32_t> ribbonIds;
         /// Порядковый номер рождения: точки ленты соединяются от старых к новым.
         SR_UTILS_NS::Vector<uint32_t> births;
+
+        /// Состояние на прошлом заполнении инстансов для векторов движения; пусто - не ведётся (SetPreviousStateEnabled).
+        /// xyz - позиция, w - поворот вокруг Y; повороты вокруг X и Z; номер рождения частицы, которой принадлежит запись
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector4> previousTransforms;
+        SR_UTILS_NS::Vector<SR_MATH_NS::FVector2> previousRotationsXZ;
+        SR_UTILS_NS::Vector<uint32_t> previousBirths;
+
+        void SetPreviousStateEnabled(bool enabled);
+        SR_NODISCARD bool IsPreviousStateEnabled() const noexcept { return !previousTransforms.empty(); }
     };
 
     /// Свойства частицы-источника события, которые может унаследовать дочерний эмиттер.

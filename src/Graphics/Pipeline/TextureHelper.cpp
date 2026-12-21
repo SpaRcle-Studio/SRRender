@@ -59,6 +59,7 @@ namespace SR_GRAPH_NS {
             case ImageFormat::R8_UINT:
                 return 1;
             case ImageFormat::RG8_UNORM:
+            case ImageFormat::RG16_SFLOAT:
                 return 2;
             case ImageFormat::RGB8_UNORM:
                 return 3;
@@ -95,6 +96,7 @@ namespace SR_GRAPH_NS {
             case ImageFormat::RGB16_UNORM:
                 return 3 * 2;
             case ImageFormat::R32_SFLOAT:
+            case ImageFormat::RG16_SFLOAT:
                 return 4;
             case ImageFormat::R64_SFLOAT:
                 return 8;
@@ -135,6 +137,7 @@ namespace SR_GRAPH_NS {
             case ImageFormat::R32_UINT:
             case ImageFormat::R64_UINT:
             case ImageFormat::RG8_UNORM:
+            case ImageFormat::RG16_SFLOAT:
             case ImageFormat::D16_UNORM:
             case ImageFormat::D24_UNORM_S8_UINT:
             case ImageFormat::D32_SFLOAT_S8_UINT:

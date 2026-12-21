@@ -20,11 +20,27 @@ namespace SR_GRAPH_NS {
 namespace SR_GTYPES_NS {
     class Camera;
 
+    struct RenderComponentMotionHistory {
+        SR_MATH_NS::Matrix4x4 matrix;
+        SR_MATH_NS::Matrix4x4 previousMatrix;
+        /// Кадр RenderScene, в который matrix последний раз изменилась
+        uint64_t frame = 0;
+        bool hasMotion = false;
+        bool isQueued = false;
+    };
+
     struct IRenderComponentInternalData {
+        IRenderComponentInternalData() = default;
+        IRenderComponentInternalData(const IRenderComponentInternalData& other);
+        IRenderComponentInternalData& operator=(const IRenderComponentInternalData& other);
+        ~IRenderComponentInternalData();
+
         SR_MATH_NS::AABB aabb;
         SR_UTILS_NS::VertexLayoutDescription vertexLayoutDescription;
         uint32_t materialRegisterId = SR_ID_INVALID;
         SR_UTILS_NS::Vector<RenderQueueLink> renderQueues;
+        /// Создаётся при первом обновлении uniform'ов с включёнными векторами движения; копия начинает без истории
+        RenderComponentMotionHistory* pMotionHistory = nullptr;
     };
 
     /// @hidden @abstract @category(Render)
@@ -75,6 +91,12 @@ namespace SR_GTYPES_NS {
         virtual void UseMaterial(SR_GTYPES_NS::Shader& shader);
         virtual void UseSamplers(SR_GTYPES_NS::Shader& shader);
         virtual void UseModelMatrix(SR_GTYPES_NS::Shader& shader) { }
+        /// PREVIOUS_MODEL_MATRIX - матрица трансформа на прошлом кадре RenderScene
+        void UseMotionUniforms(SR_GTYPES_NS::Shader& shader);
+        /// Снимок матрицы кадра для объекта, у которого она менялась (RenderScene::Update, и для скрытых объектов)
+        void UpdateMotionHistory(uint64_t frame);
+        /// Матрица прошлого кадра отличается от текущей: UBO кадров с этим значением нужно перезаписать, когда объект остановится
+        SR_NODISCARD bool HasMotion() const noexcept;
         SR_NODISCARD const SR_UTILS_NS::VertexLayoutDescription& GetVertexLayoutDescription() const noexcept;
         SR_NODISCARD virtual SR_UTILS_NS::VertexLayoutDescriptionsRef GetShaderVertexLayoutDescriptions() const noexcept;
         SR_NODISCARD virtual const SR_UTILS_NS::UI::MaskInfo& GetMaskInfo() const;

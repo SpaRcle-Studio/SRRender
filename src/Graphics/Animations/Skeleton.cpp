@@ -398,8 +398,67 @@ namespace SR_ANIMATIONS_NS {
         if (const auto ssbo = GetBonesSSBO(); ssbo != SR_ID_INVALID)  {
             if (auto&& matrices = GetMatrices(); !matrices.empty()) {
                 GetPipeline()->UpdateSSBO(ssbo, (void*)matrices.data(), matrices.size() * sizeof(SR_MATH_NS::Matrix4x4));
+                UpdatePreviousBonesSSBO(matrices);
             }
         }
+    }
+
+    bool Skeleton::IsMotionVectorsEnabled() const {
+        auto&& settings = GetRenderContext()->GetActiveGraphicsSettings();
+        return settings.motionVectors && settings.postProcess;
+    }
+
+    void Skeleton::UpdatePreviousBonesSSBO(const SR_UTILS_NS::Vector<SR_MATH_NS::Matrix4x4>& matrices) {
+        /// Буфер не освобождается: его могут читать командные буферы кадров в полёте
+        if (!IsMotionVectorsEnabled()) SR_LIKELY_ATTRIBUTE {
+            m_previousMatrices.clear();
+            return;
+        }
+
+        SR_TRACY_ZONE;
+
+        /// Новый состав костей: буферы другого размера требуют перезаписи командных буферов
+        if (m_previousBonesCount != matrices.size()) {
+            if (m_previousBonesCount != 0) {
+                for (auto&& pSSBO : m_previousBonesSSBO) {
+                    pSSBO.Reset();
+                }
+                GetRenderContext()->SetDirty();
+            }
+            m_previousBonesCount = static_cast<uint32_t>(matrices.size());
+        }
+
+        /// Первый кадр, новый состав костей или кадр после выключения: прошлым считается текущий
+        if (m_previousMatrices.size() != matrices.size()) {
+            m_previousMatrices = matrices;
+        }
+
+        if (const int32_t ssbo = GetPreviousBonesSSBO(); ssbo != SR_ID_INVALID) {
+            GetPipeline()->UpdateSSBO(ssbo, (void*)m_previousMatrices.data(), m_previousMatrices.size() * sizeof(SR_MATH_NS::Matrix4x4));
+        }
+        m_previousMatrices = matrices;
+    }
+
+    int32_t Skeleton::GetPreviousBonesSSBO() const noexcept {
+        /// Свой буфер на кадр, как у текущих костей: CPU пишет следующий кадр, пока GPU читает прошлые
+        const auto frame = m_multiFrameSSBOResources ? GetPipeline()->GetCurrentImageIndex() : 0;
+        auto&& pSSBO = m_previousBonesSSBO[frame];
+
+        /// Создаётся при первом запросе: привязка в командном буфере не меняется до его перезаписи
+        if (!pSSBO && IsMotionVectorsEnabled()) {
+            auto&& matrices = const_cast<Skeleton*>(this)->GetMatrices();
+            if (matrices.empty()) {
+                return SR_ID_INVALID;
+            }
+            if (m_previousMatrices.size() != matrices.size()) {
+                m_previousMatrices = matrices;
+            }
+            m_previousBonesCount = static_cast<uint32_t>(matrices.size());
+            pSSBO = SR_GRAPH_NS::SSBOInstance::Create<SR_MATH_NS::Matrix4x4>(matrices.size(), SSBOUsage::CPUToGPU);
+            pSSBO->UpdateSSBO(m_previousMatrices.data());
+        }
+
+        return pSSBO ? pSSBO->GetSSBO() : SR_ID_INVALID;
     }
 
     void Skeleton::UpdateDebug() {

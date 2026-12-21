@@ -34,6 +34,12 @@ namespace SR_GRAPH_NS {
     /// Те же атрибуты, но по вершинам: у каждой точки ленты своя пара вершин. Смещения полей совпадают с инстансными
     static const auto ParticleRibbonLayout = SR_UTILS_NS::VertexLayoutDescription(ParticleInstanceLayout).SetInstanced(false);
 
+    /// Меш с векторами движения: те же поля и прошлое состояние частицы. Смещения общих полей совпадают с ParticleInstanceLayout
+    static const auto ParticleMeshMotionLayout = SR_UTILS_NS::VertexLayoutDescription(ParticleInstanceLayout)
+        .AddAttribute(SR_UTILS_NS::VertexAttribute::Custom2, SR_UTILS_NS::VertexAttributeFormat::Float32, 4)
+        .AddAttribute(SR_UTILS_NS::VertexAttribute::Custom3, SR_UTILS_NS::VertexAttributeFormat::Float32, 4)
+        .SetInstanced(true);
+
     static const auto ParticleGeometryLayout = SR_UTILS_NS::VertexLayoutDescription()
         .AddAttribute(SR_UTILS_NS::VertexAttribute::Position, SR_UTILS_NS::VertexAttributeFormat::Float32, 3)
         .AddAttribute(SR_UTILS_NS::VertexAttribute::UV0, SR_UTILS_NS::VertexAttributeFormat::Float32, 2)
@@ -48,6 +54,11 @@ namespace SR_GRAPH_NS {
     static const uint32_t ParticleColorOffset = ParticleInstanceLayout.Find(SR_UTILS_NS::VertexAttribute::Color0)->offset / sizeof(float_t);
     /// velocity xyz, age 0..1
     static const uint32_t ParticleMotionOffset = ParticleInstanceLayout.Find(SR_UTILS_NS::VertexAttribute::Custom1)->offset / sizeof(float_t);
+    static const uint32_t ParticleMeshMotionFloats = static_cast<uint32_t>(ParticleMeshMotionLayout.GetStride() / sizeof(float_t));
+    /// прошлые позиция xyz и поворот вокруг Y
+    static const uint32_t ParticlePreviousTransformOffset = ParticleMeshMotionLayout.Find(SR_UTILS_NS::VertexAttribute::Custom2)->offset / sizeof(float_t);
+    /// прошлые повороты вокруг X и Z, w - 1 (прошлое состояние задано)
+    static const uint32_t ParticlePreviousRotationOffset = ParticleMeshMotionLayout.Find(SR_UTILS_NS::VertexAttribute::Custom3)->offset / sizeof(float_t);
     static constexpr float_t ParticleGravity = 9.81f;
     /// Сегмент ленты - два треугольника без индексов: номер точки сегмента и сторона ленты для каждой вершины
     static constexpr uint32_t ParticleRibbonSegmentVertices = 6;
@@ -449,9 +460,21 @@ namespace SR_GRAPH_NS {
         /// В режимах меша и ленты меняются вершинные буферы и раскладка — нужна перерегистрация, остальное — uniform'ы
         const bool isMeshMode = IsMeshMode();
         const bool isRibbonMode = IsRibbonMode();
-        if (isMeshMode != m_isMeshMode || isRibbonMode != m_isRibbonMode) {
+        auto&& pRenderScene = TryGetRenderScene();
+        const bool isMeshMotionLayout = isMeshMode && pRenderScene && pRenderScene->IsMotionVectorsEnabled();
+        if (isMeshMode != m_isMeshMode || isRibbonMode != m_isRibbonMode || isMeshMotionLayout != m_isMeshMotionLayout) {
+            const bool isStrideChanged = isMeshMotionLayout != m_isMeshMotionLayout;
             m_isMeshMode = isMeshMode;
             m_isRibbonMode = isRibbonMode;
+            m_isMeshMotionLayout = isMeshMotionLayout;
+            m_simulation.GetParticles().SetPreviousStateEnabled(isMeshMotionLayout);
+
+            if (isStrideChanged && m_instanceCapacity > 0 && TryGetPipeline()) {
+                const uint32_t instanceCapacity = m_instanceCapacity;
+                FreeInstanceBuffers();
+                AllocateInstanceBuffers(instanceCapacity);
+            }
+
             m_dirtyFramesMask = SR_UINT32_MAX;
             ReRegisterRenderObject();
         }
@@ -744,9 +767,11 @@ namespace SR_GRAPH_NS {
 
         const uint32_t* pOrder = pEffect ? SortParticles(*pEffect) : nullptr;
         const bool isMeshMode = m_isMeshMode;
+        const uint32_t instanceFloats = GetInstanceFloats();
+        const bool hasPreviousState = m_isMeshMotionLayout && particles.IsPreviousStateEnabled();
 
         for (uint32_t instance = 0; instance < count; ++instance) {
-            float_t* pInstance = pData + instance * ParticleInstanceFloats;
+            float_t* pInstance = pData + instance * instanceFloats;
             const uint32_t i = pOrder ? pOrder[instance] : instance;
 
             auto&& position = particles.positions[i];
@@ -783,6 +808,32 @@ namespace SR_GRAPH_NS {
                 pMotion[2] = velocity.z;
             }
             pMotion[3] = particles.ages[i] / particles.lifetimes[i];
+
+            /// Запись прошлого состояния принадлежит другой частице (новая или переставленная удалением) - истории нет
+            if (hasPreviousState) {
+                const SR_MATH_NS::FVector4 transform(position.x, position.y, position.z, particles.rotations[i]);
+                if (particles.previousBirths[i] != particles.births[i]) {
+                    particles.previousTransforms[i] = transform;
+                    particles.previousRotationsXZ[i] = particles.rotationsXZ[i];
+                    particles.previousBirths[i] = particles.births[i];
+                }
+
+                auto&& previousTransform = particles.previousTransforms[i];
+                float_t* pPreviousTransform = pInstance + ParticlePreviousTransformOffset;
+                pPreviousTransform[0] = previousTransform.x;
+                pPreviousTransform[1] = previousTransform.y;
+                pPreviousTransform[2] = previousTransform.z;
+                pPreviousTransform[3] = previousTransform.w;
+
+                float_t* pPreviousRotation = pInstance + ParticlePreviousRotationOffset;
+                pPreviousRotation[0] = particles.previousRotationsXZ[i].x;
+                pPreviousRotation[1] = particles.previousRotationsXZ[i].y;
+                pPreviousRotation[2] = 0.f;
+                pPreviousRotation[3] = 1.f;
+
+                particles.previousTransforms[i] = transform;
+                particles.previousRotationsXZ[i] = particles.rotationsXZ[i];
+            }
         }
 
         m_filledInstances = count;
@@ -810,7 +861,7 @@ namespace SR_GRAPH_NS {
 
             for (uint32_t corner = 0; corner < ParticleRibbonSegmentVertices; ++corner) {
                 auto&& point = pPoints[segment - 1 + ParticleRibbonSegmentPoints[corner]];
-                float_t* pVertex = pData + vertex * ParticleInstanceFloats;
+                float_t* pVertex = pData + vertex * GetInstanceFloats();
 
                 float_t* pPosition = pVertex + ParticlePositionOffset;
                 pPosition[0] = point.position.x;
@@ -917,7 +968,7 @@ namespace SR_GRAPH_NS {
         m_instanceCapacity = capacity;
         m_filledInstances = 0;
         m_instanceData.clear();
-        m_instanceData.resize(static_cast<uint64_t>(capacity) * ParticleInstanceFloats, 0.f);
+        m_instanceData.resize(static_cast<uint64_t>(capacity) * GetInstanceFloats(), 0.f);
 
         FillInstanceData(GetEffect());
 
@@ -967,6 +1018,10 @@ namespace SR_GRAPH_NS {
         m_instanceCapacity = 0;
     }
 
+    uint32_t ParticleSystem::GetInstanceFloats() const noexcept {
+        return m_isMeshMotionLayout ? ParticleMeshMotionFloats : ParticleInstanceFloats;
+    }
+
     uint32_t ParticleSystem::GetDrawElementsCount() const {
         if (IsMeshMode()) {
             return static_cast<uint32_t>(GetRawMesh()->GetIndices(GetMeshId()).size());
@@ -1009,7 +1064,7 @@ namespace SR_GRAPH_NS {
         const uint32_t frameBit = 1U << frameSlot;
 
         if ((m_dirtyFramesMask & frameBit) != 0 && m_VBOs[frameSlot] != SR_ID_INVALID) {
-            const uint64_t filledSize = static_cast<uint64_t>(SR_MIN(m_filledInstances, m_instanceCapacity)) * ParticleInstanceFloats * sizeof(float_t);
+            const uint64_t filledSize = static_cast<uint64_t>(SR_MIN(m_filledInstances, m_instanceCapacity)) * GetInstanceFloats() * sizeof(float_t);
             if (filledSize > 0 && !pPipeline->WriteVBO(m_VBOs[frameSlot], m_instanceData.data(), filledSize)) {
                 m_VBOs[frameSlot] = pPipeline->AllocateVBO(m_VBOs[frameSlot], m_instanceData.size() * sizeof(float_t), m_instanceData.data());
             }
@@ -1142,6 +1197,10 @@ namespace SR_GRAPH_NS {
 
     SR_UTILS_NS::VertexLayoutDescriptionsRef ParticleSystem::GetShaderVertexLayoutDescriptions() const noexcept {
         if (IsMeshMode()) {
+            if (m_isMeshMotionLayout) {
+                static const std::array<SR_UTILS_NS::VertexLayoutDescription, 2> motionLayouts = { ParticleMeshMotionLayout, ParticleGeometryLayout };
+                return SR_UTILS_NS::VertexLayoutDescriptionsRef(motionLayouts);
+            }
             static const std::array<SR_UTILS_NS::VertexLayoutDescription, 2> layouts = { ParticleInstanceLayout, ParticleGeometryLayout };
             return SR_UTILS_NS::VertexLayoutDescriptionsRef(layouts);
         }

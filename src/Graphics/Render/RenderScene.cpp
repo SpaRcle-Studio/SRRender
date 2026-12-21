@@ -197,7 +197,28 @@ namespace SR_GRAPH_NS {
         SR_TRACY_ZONE_N("Update render");
 
         m_frameClock = SR_HTYPES_NS::Time::Instance().Clock();
+        ++m_frameNumber;
+        m_previousWind = m_wind;
         m_wind = SR_UTILS_NS::WorldWind::FindState(m_scene.Get());
+        if (m_frameNumber == 1) {
+            m_previousWind = m_wind;
+        }
+
+        auto&& graphicsSettings = m_context->GetActiveGraphicsSettings();
+        m_isMotionVectorsEnabled = graphicsSettings.motionVectors && graphicsSettings.postProcess;
+        if (m_isMotionVectorsEnabled) {
+            const SR_MATH_NS::FVector3 worldOrigin = GetWorldOrigin();
+            for (auto&& cameraInfo : m_cameras) {
+                if (cameraInfo.pCamera) {
+                    cameraInfo.pCamera->UpdateMotionHistory(m_frameNumber, worldOrigin);
+                }
+            }
+        }
+
+        for (auto&& pObject : m_motionHistoryQueue) {
+            pObject->UpdateMotionHistory(m_frameNumber);
+        }
+        m_motionHistoryQueue.clear();
 
         const bool isPaused = m_scene && m_scene->IsPausedMode();
         m_particleUpdater.Update(isPaused ? 0.f : SR_HTYPES_NS::Time::Instance().DeltaTime() * (m_scene ? SR_MAX(m_scene->GetSpeed(), 0.f) : 1.f));
@@ -217,10 +238,27 @@ namespace SR_GRAPH_NS {
         SR_RENDER_TECHNIQUES_CALL(Update)
     }
 
+    void RenderScene::QueueMotionHistory(SR_GTYPES_NS::IRenderComponent* pObject) {
+        m_motionHistoryQueue.emplace_back(pObject);
+    }
+
+    void RenderScene::RemoveMotionHistory(SR_GTYPES_NS::IRenderComponent* pObject) {
+        m_motionHistoryQueue.erase_if([pObject](SR_GTYPES_NS::IRenderComponent* pQueued) {
+            return pQueued == pObject;
+        });
+    }
+
     void RenderScene::UseWindUniforms(SR_GTYPES_NS::Shader& shader) const {
         shader.SetVec4(SHADER_WIND_VELOCITY, SR_MATH_NS::FVector4(m_wind.direction.x, m_wind.direction.y, m_wind.direction.z, m_wind.speed));
         shader.SetVec4(SHADER_WIND_GUSTS, SR_MATH_NS::FVector4(m_wind.gustOffset.x, m_wind.gustOffset.y, m_wind.gustOffset.z, 1.f / m_wind.gustSize));
         shader.SetVec4(SHADER_WIND_MOTION, SR_MATH_NS::FVector4(m_wind.gustStrength, m_wind.clock, m_wind.GetForce(), 0.f));
+
+        if (m_isMotionVectorsEnabled) {
+            auto&& wind = m_previousWind;
+            shader.SetVec4(SHADER_PREVIOUS_WIND_VELOCITY, SR_MATH_NS::FVector4(wind.direction.x, wind.direction.y, wind.direction.z, wind.speed));
+            shader.SetVec4(SHADER_PREVIOUS_WIND_GUSTS, SR_MATH_NS::FVector4(wind.gustOffset.x, wind.gustOffset.y, wind.gustOffset.z, 1.f / wind.gustSize));
+            shader.SetVec4(SHADER_PREVIOUS_WIND_MOTION, SR_MATH_NS::FVector4(wind.gustStrength, wind.clock, wind.GetForce(), 0.f));
+        }
     }
 
     SR_MATH_NS::FVector4 RenderScene::GetWorldShapeParams(const SR_MATH_NS::FVector3& viewPosition) const {

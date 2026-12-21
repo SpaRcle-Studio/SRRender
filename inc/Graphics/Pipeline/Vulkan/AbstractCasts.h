@@ -248,6 +248,7 @@ namespace SR_GRAPH_NS::VulkanTools {
             case ImageFormat::R64_UINT: return VK_FORMAT_R64_UINT;
 
             case ImageFormat::RG8_UNORM: return VK_FORMAT_R8G8_UNORM;
+            case ImageFormat::RG16_SFLOAT: return VK_FORMAT_R16G16_SFLOAT;
 
             case ImageFormat::D16_UNORM: return VK_FORMAT_D16_UNORM;
             case ImageFormat::D24_UNORM_S8_UINT: return VK_FORMAT_D24_UNORM_S8_UINT;

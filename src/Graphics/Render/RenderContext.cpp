@@ -925,10 +925,11 @@ namespace SR_GRAPH_NS {
             "  MSAA samples:     {}\n"
             "  FXAA:             {}\n"
             "  Depth prepass:    {}\n"
+            "  Motion vectors:   {}\n"
             "  Swapchain images: {}\n"
             "  Render scale:     {}",
             m_activeGraphicsSettings.vsync, m_activeGraphicsSettings.GetEffectiveMSAA(), m_activeGraphicsSettings.FXAA,
-            m_activeGraphicsSettings.depthPrepass,
+            m_activeGraphicsSettings.depthPrepass, m_activeGraphicsSettings.motionVectors,
             m_activeGraphicsSettings.swapchainImages, m_activeGraphicsSettings.renderScale);
 
         SR_INFO("RenderContext::SetGraphicsSettings() : active graphics settings:\n"
@@ -967,6 +968,7 @@ namespace SR_GRAPH_NS {
         SwitchMacro("SR_VOLUMETRIC_FOG", m_activeGraphicsSettings.volumetricFog != Quality::None && m_activeGraphicsSettings.postProcess);
         SwitchMacro("SR_BLOOM", m_activeGraphicsSettings.bloom != Quality::None && m_activeGraphicsSettings.postProcess && m_activeGraphicsSettings.hdr);
         SwitchMacro("SR_SSR", m_activeGraphicsSettings.SSR != Quality::None && m_activeGraphicsSettings.postProcess);
+        SwitchMacro("SR_MOTION_VECTORS", m_activeGraphicsSettings.motionVectors && m_activeGraphicsSettings.postProcess);
         SwitchMacro("SR_SHADOWS_QUALITY_EXTREME", m_activeGraphicsSettings.shadowsQuality == Quality::Extreme);
         SwitchMacro("SR_CASCADE_SPHERICAL_SELECTION", GetSettings().GetShadowQualityPreset(m_activeGraphicsSettings.shadowsQuality).sphericalCascadeSelection);
         SwitchMacro("SR_REVERSE_DEPTH", m_pipeline && m_pipeline->IsReverseDepth());

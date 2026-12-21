@@ -20,6 +20,9 @@ namespace SR_SRSL_NS {
         { "INVERSE_VIEW_MATRIX",            "mat4"          },
         { "PROJECTION_MATRIX",              "mat4"          },
         { "INVERSE_PROJECTION_MATRIX",      "mat4"          },
+        /// камера прошлого кадра для векторов движения (SR_MOTION_VECTORS)
+        { "PREVIOUS_VIEW_MATRIX",           "mat4"          },
+        { "PREVIOUS_PROJECTION_MATRIX",     "mat4"          },
         { "PROJECTION_NO_FOV_MATRIX",       "mat4"          },
         { "ORTHOGONAL_MATRIX",              "mat4"          },
         { "PIXEL_ORTHOGONAL_MATRIX",        "mat4"          },
@@ -59,6 +62,7 @@ namespace SR_SRSL_NS {
         { "SECONDARY_DISK_PARAMS",          "vec4"          },
         { "WORLD_SHAPE",                    "vec4"          },
         { "WORLD_ORIGIN",                   "vec3"          },
+        { "PREVIOUS_WORLD_ORIGIN",          "vec3"          },
         { "SKY_ROTATION",                   "vec4"          },
         /// размер массивов - RenderScene::SKY_BODIES_MAX
         { "SKY_BODY_COUNT",                 "int"           },
@@ -89,6 +93,7 @@ namespace SR_SRSL_NS {
         static const SR_UTILS_NS::Map<SR_UTILS_NS::StringAtom, SR_UTILS_NS::StringAtom> defaultUniforms = { /** NOLINT */
             { "MODEL_MATRIX",                   "mat4"          },
             { "MODEL_NO_SCALE_MATRIX",          "mat4"          },
+            { "PREVIOUS_MODEL_MATRIX",          "mat4"          },
 
             { "SKELETON_MATRICES_128",          "mat4[128]"     },
             { "SKELETON_MATRIX_OFFSETS_128",    "mat4[128]"     },
@@ -138,6 +143,7 @@ namespace SR_SRSL_NS {
     };
 
     const SR_UTILS_NS::StringView SR_SRSL_MAIN_OUT_LAYER = "COLOR_INDEX_0"; /** NOLINT */
+    const uint64_t SR_SRSL_MOTION_VECTORS_OUT_LOCATION = 4;
 
     const SR_UTILS_NS::Set<SR_UTILS_NS::StringView> SR_SRSL_DEFAULT_OUT_LAYERS = { /** NOLINT */
         { "COLOR_INDEX_0" },

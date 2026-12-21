@@ -49,6 +49,12 @@ namespace SR_GRAPH_NS {
             }
         }
 
+        if (m_material && GetSamplersData().HasSampler(MOTION_VECTORS_SAMPLER_NAME)) {
+            if (auto&& pMaterialData = m_material->GetMaterialData()) {
+                pMaterialData->AddShaderDefine("SR_MOTION_VECTORS_BUFFER");
+            }
+        }
+
         return Super::Init();
     }
 

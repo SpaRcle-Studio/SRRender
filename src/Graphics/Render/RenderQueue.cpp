@@ -298,6 +298,16 @@ namespace SR_GRAPH_NS {
                 m_meshDrawerPass->UseUniforms(*pShader, pObject);
                 SR_MAYBE_UNUSED_VAR pShader->Flush();
             }
+
+            /// В UBO этого кадра записана матрица прошлого кадра, отличная от текущей: после остановки объекта
+            /// его UBO к этому кадру вернётся с устаревшим движением, если не перезаписать
+            if (m_multiFrameMode && pObject->HasMotion()) SR_UNLIKELY_ATTRIBUTE {
+                object.dirtyUniformsFrames |= currentFrameMask;
+                if (!isNeedReUpdate) {
+                    object.inUpdateQueue = true;
+                    m_tempDirtyObjects.emplace_back(*pElement);
+                }
+            }
         }
 
         m_dirtyObjects.clear();

@@ -53,6 +53,8 @@ namespace SR_ANIMATIONS_NS {
         Bone* AddBone(Bone* pParent, SR_UTILS_NS::StringAtom name, bool recalculate);
         SR_NODISCARD int32_t GetOffsetsSSBO() const noexcept;
         SR_NODISCARD int32_t GetBonesSSBO() const noexcept;
+        /// Матрицы костей прошлого кадра для векторов движения; SR_ID_INVALID - векторы выключены или ещё нет кадра
+        SR_NODISCARD int32_t GetPreviousBonesSSBO() const noexcept;
 
         SR_NODISCARD const SR_UTILS_NS::Vector<SR_MATH_NS::Matrix4x4>& GetMatrices() noexcept;
         SR_NODISCARD const SR_UTILS_NS::Vector<SR_MATH_NS::Matrix4x4>& GetOffsets() const noexcept;
@@ -91,6 +93,8 @@ namespace SR_ANIMATIONS_NS {
         void ReInitMeshSubscription();
         void CalculateTransforms();
         void UpdateBonesSSBO();
+        void UpdatePreviousBonesSSBO(const SR_UTILS_NS::Vector<SR_MATH_NS::Matrix4x4>& matrices);
+        SR_NODISCARD bool IsMotionVectorsEnabled() const;
         void UpdateDebug();
         void DisableDebug();
         bool TryInitializeBonesFromMesh();
@@ -130,6 +134,9 @@ namespace SR_ANIMATIONS_NS {
 
         mutable SSBOInstance::Ptr m_offsetsSSBO;
         mutable std::array<SSBOInstance::Ptr, SR_MAX_FRAMES_IN_FLIGHT> m_bonesSSBO;
+        mutable std::array<SSBOInstance::Ptr, SR_MAX_FRAMES_IN_FLIGHT> m_previousBonesSSBO;
+        mutable SR_UTILS_NS::Vector<SR_MATH_NS::Matrix4x4> m_previousMatrices;
+        mutable uint32_t m_previousBonesCount = 0;
         mutable SR_HTYPES_NS::Ref<Pipeline> m_pipeline;
         mutable SR_HTYPES_NS::Ref<RenderContext> m_renderContext;
         SR_UTILS_NS::Subscription m_onRawMeshReloaded;

@@ -119,6 +119,11 @@ namespace SR_GRAPH_NS {
         else if (m_uniforms.material.modelMatrix) {
             pObject->UseModelMatrix(shader);
         }
+        else {
+            return;
+        }
+
+        pObject->UseMotionUniforms(shader);
     }
 
     void MeshDrawerPass::UseSharedUniforms(SR_GTYPES_NS::Shader& shader) {
@@ -159,6 +164,12 @@ namespace SR_GRAPH_NS {
                 shader.SetMat4(SHADER_PROJECTION_NO_FOV_MATRIX, pCamera->GetProjectionNoFOV());
                 shader.SetMat4(SHADER_INVERSE_PROJECTION_MATRIX, pCamera->GetInverseProjection());
                 shader.SetMat4(SHADER_INVERSE_VIEW_MATRIX, pCamera->GetInverseViewTranslate());
+
+                if (GetRenderScene()->IsMotionVectorsEnabled()) {
+                    shader.SetMat4(SHADER_PREVIOUS_VIEW_MATRIX, pCamera->GetPreviousViewTranslate());
+                    shader.SetMat4(SHADER_PREVIOUS_PROJECTION_MATRIX, pCamera->GetPreviousProjection());
+                    shader.SetVec3(SHADER_PREVIOUS_WORLD_ORIGIN, pCamera->GetPreviousWorldOrigin());
+                }
             }
         }
 
