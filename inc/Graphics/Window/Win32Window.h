@@ -70,6 +70,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD int32_t ScaleByDPI(int32_t value) const;
         /// Отступы неклиентской области для текущего стиля: left и top отрицательные.
         SR_NODISCARD RECT CalculateFrameInsets() const;
+        SR_NODISCARD RECT CalculateMaximizedClientRect() const;
 
     private:
         std::atomic<WinAPI::StyleState> m_styleState;

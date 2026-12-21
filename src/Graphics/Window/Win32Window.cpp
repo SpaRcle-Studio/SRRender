@@ -105,6 +105,10 @@ namespace SR_GRAPH_NS {
                     return HTRIGHT;
                 else if (std::abs(rect.top + height - point.y) < borderSize)
                     return HTBOTTOM;
+                /// Без заголовка DefWindowProc находит заголовок и рамку по стилям окна, хотя их нет
+                else if (!m_headerEnabled) {
+                    return HTCLIENT;
+                }
                 else {
                     return DefWindowProc(hwnd, msg, wParam, lParam);
                 }
@@ -135,26 +139,19 @@ namespace SR_GRAPH_NS {
 
                 return 0;
             }
-            case WM_WINDOWPOSCHANGING: {
-                auto&& pWindowPos = reinterpret_cast<WINDOWPOS*>(lParam);
-                if (!m_headerEnabled && !m_fullscreen.load() && IsZoomed(hwnd) && !(pWindowPos->flags & SWP_NOSIZE)) {
-                    MONITORINFO monitor = { sizeof(MONITORINFO) };
-                    if (GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) {
-                        RECT area = monitor.rcWork;
-
-                        /// Окно без рамки, накрывающее монитор целиком, Windows считает полноэкранным
-                        /// и переключает его вывод между прямым и композицией DWM
-                        if (EqualRect(&area, &monitor.rcMonitor)) {
-                            --area.bottom;
-                        }
-
-                        pWindowPos->x = area.left;
-                        pWindowPos->y = area.top;
-                        pWindowPos->cx = area.right - area.left;
-                        pWindowPos->cy = area.bottom - area.top;
-                        pWindowPos->flags &= ~SWP_NOMOVE;
-                    }
+            case WM_NCCALCSIZE: {
+                if (!wParam || m_headerEnabled || m_fullscreen.load()) {
+                    return DefWindowProc(hwnd, msg, wParam, lParam);
                 }
+
+                /// Развёрнутое окно больше монитора на толщину рамки, его клиентская область - рабочая область монитора
+                if (IsZoomed(hwnd)) {
+                    reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam)->rgrc[0] = CalculateMaximizedClientRect();
+                }
+
+                return 0;
+            }
+            case WM_WINDOWPOSCHANGING: {
                 return DefWindowProc(hwnd, msg, wParam, lParam);
             }
             case WM_WINDOWPOSCHANGED: {
@@ -365,32 +362,15 @@ namespace SR_GRAPH_NS {
 
         m_headerEnabled = enable;
 
-        /// костыль, чтобы окно всегда получало событие WM_SIZE, не зависимо от того,
-        /// изменился ли размер, иначе будет deadlock
-        /// SendMessage(m_hWnd, WM_SIZE, 0, 0);
-
-        if (m_headerEnabled) {
-            m_dwStyle |= WS_CAPTION;
-            m_dwStyle |= WS_SIZEBOX;
-            m_dwStyle |= WS_SYSMENU;
-        }
-        else {
-            m_dwStyle &= ~WS_CAPTION;
-            m_dwStyle &= ~WS_SIZEBOX;
-            m_dwStyle &= ~WS_SYSMENU;
-        }
-
-        /// Сброс WS_VISIBLE через стиль, даже на мгновение, навсегда отключает окно от захвата экрана (Windows Graphics Capture).
-        const DWORD visibleStyle = static_cast<DWORD>(GetWindowLongPtr(m_hWnd, GWL_STYLE)) & WS_VISIBLE;
-        SetWindowLong(m_hWnd, GWL_STYLE, m_dwStyle | visibleStyle);
-        UpdateWindow(m_hWnd);
+        /// Стили рамки не снимаются, рамку убирает WM_NCCALCSIZE: окно без WS_CAPTION и WS_THICKFRAME на весь монитор
+        /// Windows считает полноэкранным и переключает его вывод между прямым и композицией DWM
+        SetWindowPos(m_hWnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 
         m_styleState = WinAPI::StyleState::Changed;
 
-        Resize(m_size.x, m_size.y);
-        ///Centralize(); - Централизируем по надобности в Engine::CreateMainWindow().
-
-        ShowWindow(m_hWnd, SR_UTILS_NS::Input::Instance().IsSystemInputEnabled() ? SW_SHOW : SW_SHOWNA);
+        if (!IsZoomed(m_hWnd)) {
+            Resize(m_size.x, m_size.y);
+        }
     }
 
     void Win32Window::Centralize() {
@@ -422,7 +402,9 @@ namespace SR_GRAPH_NS {
                 .bottom = static_cast<LONG>(m_headerEnabled ? h + 1 : h)
         };
 
-        AdjustWindowRectExForDpi(&newRect, m_dwStyle, FALSE, m_dwExStyle, GetWindowDPI());
+        if (m_headerEnabled) {
+            AdjustWindowRectExForDpi(&newRect, m_dwStyle, FALSE, m_dwExStyle, GetWindowDPI());
+        }
 
         const UINT flags = SR_UTILS_NS::Input::Instance().IsSystemInputEnabled() ? SWP_NOMOVE : (SWP_NOMOVE | SWP_NOACTIVATE);
         if (!SetWindowPos(m_hWnd, NULL, newRect.left, newRect.top, newRect.right, newRect.bottom, flags)) {
@@ -654,5 +636,25 @@ namespace SR_GRAPH_NS {
         RECT insets = { 0, 0, 0, 0 };
         AdjustWindowRectExForDpi(&insets, m_dwStyle, FALSE, m_dwExStyle, GetWindowDPI());
         return insets;
+    }
+
+    RECT Win32Window::CalculateMaximizedClientRect() const {
+        MONITORINFO monitor = { sizeof(MONITORINFO) };
+        if (!GetMonitorInfo(MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST), &monitor)) {
+            RECT windowRect = { 0, 0, 0, 0 };
+            GetWindowRect(m_hWnd, &windowRect);
+            return windowRect;
+        }
+
+        RECT area = monitor.rcWork;
+
+        /// Окно, накрывающее монитор целиком, Windows считает полноэкранным: автоскрываемая панель задач
+        /// не выезжает поверх него, а вывод кадров переключается между прямым и композицией DWM.
+        /// Пиксель остаётся снизу: в неклиентской области сверху DWM рисует системный заголовок
+        if (EqualRect(&monitor.rcWork, &monitor.rcMonitor)) {
+            --area.bottom;
+        }
+
+        return area;
     }
 }
