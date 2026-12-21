@@ -51,6 +51,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD SamplersPassData& GetSamplersData() { return m_samplers; }
 
         void AddSSBOUsageFromPass(SR_UTILS_NS::StringAtom passName) { m_useSSBOFromPasses.emplace_back(passName); }
+        SR_NODISCARD const SR_UTILS_NS::Vector<SR_UTILS_NS::StringAtom>& GetSSBOUsagePasses() const noexcept { return m_useSSBOFromPasses; }
 
     protected:
         void UseSamplers(SR_GTYPES_NS::Shader& shader) override;

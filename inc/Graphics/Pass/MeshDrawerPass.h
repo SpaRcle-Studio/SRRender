@@ -82,6 +82,8 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD bool HasPreRender() const noexcept override { return false; }
         SR_NODISCARD bool HasPostRender() const noexcept override { return false; }
         SR_NODISCARD bool IsFrustumCullingEnabled() const noexcept { return m_frustumCulling; }
+        SR_NODISCARD bool IsProjectionJitter() const noexcept { return m_projectionJitter; }
+        SR_NODISCARD const SR_UTILS_NS::Set<SR_UTILS_NS::String>& GetShaderDefines() const noexcept { return m_shaderDefines; }
         /// Проход рисует только шейдеры с SR_DEPTH_PREPASS
         SR_NODISCARD bool IsDepthPrepass() const noexcept { return m_isDepthPrepass; }
         SR_NODISCARD virtual bool IsNeedUpdate() const noexcept { return false; }
