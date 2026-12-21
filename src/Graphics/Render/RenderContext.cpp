@@ -904,12 +904,12 @@ namespace SR_GRAPH_NS {
 
         ActiveGraphicsSettings shaderSettings = settings;
         shaderSettings.renderScale = m_activeGraphicsSettings.renderScale;
-        shaderSettings.FXAA = m_activeGraphicsSettings.FXAA;
+        shaderSettings.antiAliasing = m_activeGraphicsSettings.antiAliasing;
         shaderSettings.depthPrepass = m_activeGraphicsSettings.depthPrepass;
 
         const bool needReloadShaders = m_activeGraphicsSettings != shaderSettings;
         const bool needRebuildTechniques = !SR_EQUALS(m_activeGraphicsSettings.renderScale, settings.renderScale)
-            || m_activeGraphicsSettings.FXAA != settings.FXAA
+            || m_activeGraphicsSettings.antiAliasing != settings.antiAliasing
             || m_activeGraphicsSettings.depthPrepass != settings.depthPrepass;
         m_activeGraphicsSettings = settings;
         m_activeGraphicsSettings.renderScale = SR_CLAMP(m_activeGraphicsSettings.renderScale, 0.25f, 1.f);
@@ -923,12 +923,13 @@ namespace SR_GRAPH_NS {
         SR_INFO("RenderContext::SetGraphicsSettings() : graphics presentation settings:\n"
             "  VSync:            {}\n"
             "  MSAA samples:     {}\n"
-            "  FXAA:             {}\n"
+            "  Anti-aliasing:    {}\n"
             "  Depth prepass:    {}\n"
             "  Motion vectors:   {}\n"
             "  Swapchain images: {}\n"
             "  Render scale:     {}",
-            m_activeGraphicsSettings.vsync, m_activeGraphicsSettings.GetEffectiveMSAA(), m_activeGraphicsSettings.FXAA,
+            m_activeGraphicsSettings.vsync, m_activeGraphicsSettings.GetEffectiveMSAA(),
+            SR_UTILS_NS::EnumReflector::ToStringAtom(m_activeGraphicsSettings.antiAliasing),
             m_activeGraphicsSettings.depthPrepass, m_activeGraphicsSettings.motionVectors,
             m_activeGraphicsSettings.swapchainImages, m_activeGraphicsSettings.renderScale);
 

@@ -97,6 +97,8 @@ namespace SR_GRAPH_NS {
         void OnResize(const SR_MATH_NS::UVector2& size) override;
         void SetRenderLayers(uint8_t layers);
         void SetFrustumCulling(bool enabled) { m_frustumCulling = enabled; }
+        /// Проход рисует кадр сцены: проекция с джиттером камеры (Camera::GetRenderProjection)
+        void SetProjectionJitter(bool enabled) { m_projectionJitter = enabled; }
         void AddShaderDefine(SR_UTILS_NS::StringAtom define) { m_shaderDefines.insert(define); }
 
         SR_NODISCARD bool IsObjectAllowed(const RenderObjectRegistrationInfo& info) const override;
@@ -131,6 +133,8 @@ namespace SR_GRAPH_NS {
 
         /// @property
         bool m_frustumCulling = true;
+        /// @property
+        bool m_projectionJitter = false;
         /// @property
         uint8_t m_renderLayers = 1;
         /// @property

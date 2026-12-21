@@ -215,6 +215,13 @@ namespace SR_GRAPH_NS {
             }
         }
 
+        const bool isJitterEnabled = graphicsSettings.IsProjectionJitterEnabled();
+        for (auto&& cameraInfo : m_cameras) {
+            if (cameraInfo.pCamera) {
+                cameraInfo.pCamera->UpdateProjectionJitter(m_frameNumber, isJitterEnabled, graphicsSettings.renderScale);
+            }
+        }
+
         for (auto&& pObject : m_motionHistoryQueue) {
             pObject->UpdateMotionHistory(m_frameNumber);
         }

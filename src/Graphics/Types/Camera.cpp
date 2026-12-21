@@ -92,10 +92,66 @@ namespace SR_GTYPES_NS {
         if (!hasHistory) {
             m_previousMotion = m_currentMotion;
         }
+
+        UpdateRenderProjection();
     }
 
     void Camera::ResetMotionHistory() {
         m_isMotionHistoryResetRequested = true;
+    }
+
+    void Camera::UpdateProjectionJitter(uint64_t frame, bool enabled, float_t renderScale) {
+        static constexpr uint64_t jitterPeriod = 8;
+
+        if (!enabled || m_viewportSizeInternal.HasZero()) {
+            m_projectionJitter = SR_MATH_NS::FVector2();
+            m_projectionJitterNDC = SR_MATH_NS::FVector2();
+            UpdateRenderProjection();
+            return;
+        }
+
+        /// Halton с индекса 1: в нуле обе координаты нулевые
+        const uint32_t index = static_cast<uint32_t>(frame % jitterPeriod) + 1;
+        m_projectionJitter = SR_MATH_NS::FVector2(Halton(index, 2) - 0.5f, Halton(index, 3) - 0.5f);
+
+        SR_MATH_NS::FVector2 sceneScale = SR_MATH_NS::FVector2(renderScale);
+        if (m_renderParameters.screenScale.has_value()) {
+            sceneScale.x *= m_renderParameters.screenScale.value().x;
+            sceneScale.y *= m_renderParameters.screenScale.value().y;
+        }
+
+        const float_t width = SR_MAX(static_cast<float_t>(m_viewportSizeInternal.x) * sceneScale.x, 1.f);
+        const float_t height = SR_MAX(static_cast<float_t>(m_viewportSizeInternal.y) * sceneScale.y, 1.f);
+        m_projectionJitterNDC = SR_MATH_NS::FVector2(2.f * m_projectionJitter.x / width, 2.f * m_projectionJitter.y / height);
+
+        UpdateRenderProjection();
+    }
+
+    void Camera::UpdateRenderProjection() {
+        m_renderProjection = m_projection;
+        m_renderPreviousProjection = m_previousMotion.projection;
+
+        /// Сдвиг в NDC после деления на w: x' = x + jitter * w для любой проекции
+        for (int32_t column = 0; column < 4; ++column) {
+            m_renderProjection[column].x += m_projectionJitterNDC.x * m_renderProjection[column].w;
+            m_renderProjection[column].y += m_projectionJitterNDC.y * m_renderProjection[column].w;
+
+            m_renderPreviousProjection[column].x += m_projectionJitterNDC.x * m_renderPreviousProjection[column].w;
+            m_renderPreviousProjection[column].y += m_projectionJitterNDC.y * m_renderPreviousProjection[column].w;
+        }
+    }
+
+    float_t Camera::Halton(uint32_t index, uint32_t base) {
+        float_t result = 0.f;
+        float_t fraction = 1.f;
+
+        while (index > 0) {
+            fraction /= static_cast<float_t>(base);
+            result += fraction * static_cast<float_t>(index % base);
+            index /= base;
+        }
+
+        return result;
     }
 
     SR_MATH_NS::FVector3 Camera::GetMotionOffset() const noexcept {
@@ -267,6 +323,8 @@ namespace SR_GTYPES_NS {
         m_projectionNoFOV[0][0] = -m_projectionNoFOV[0][0];
         m_cullingProjection[0][0] = -m_cullingProjection[0][0];
 	#endif
+
+        UpdateRenderProjection();
 
         //////////////////////////////////////////////////////////////////////////////////////////////
 

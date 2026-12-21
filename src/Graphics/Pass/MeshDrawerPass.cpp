@@ -150,7 +150,7 @@ namespace SR_GRAPH_NS {
 
             if (auto&& pCamera = GetCamera()) SR_LIKELY_ATTRIBUTE {
                 shader.SetMat4(SHADER_VIEW_MATRIX, pCamera->GetViewTranslate());
-                shader.SetMat4(SHADER_PROJECTION_MATRIX, pCamera->GetProjection());
+                shader.SetMat4(SHADER_PROJECTION_MATRIX, m_projectionJitter ? pCamera->GetRenderProjection() : pCamera->GetProjection());
                 shader.SetMat4(SHADER_ORTHOGONAL_MATRIX, pCamera->GetOrthogonal());
                 shader.SetMat4(SHADER_PIXEL_ORTHOGONAL_MATRIX, pCamera->GetPixelOrthogonal());
                 shader.SetVec3(SHADER_VIEW_DIRECTION, pCamera->GetViewDirection());
@@ -167,7 +167,7 @@ namespace SR_GRAPH_NS {
 
                 if (GetRenderScene()->IsMotionVectorsEnabled()) {
                     shader.SetMat4(SHADER_PREVIOUS_VIEW_MATRIX, pCamera->GetPreviousViewTranslate());
-                    shader.SetMat4(SHADER_PREVIOUS_PROJECTION_MATRIX, pCamera->GetPreviousProjection());
+                    shader.SetMat4(SHADER_PREVIOUS_PROJECTION_MATRIX, m_projectionJitter ? pCamera->GetRenderPreviousProjection() : pCamera->GetPreviousProjection());
                     shader.SetVec3(SHADER_PREVIOUS_WORLD_ORIGIN, pCamera->GetPreviousWorldOrigin());
                 }
             }

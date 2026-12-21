@@ -374,6 +374,7 @@ namespace SR_GRAPH_NS {
 
         MeshDrawerPass::Ptr pMeshDrawerPass = new MeshDrawerPass();
         pMeshDrawerPass->AddShaderDefine(SHADER_MACRO_SR_DEFINE_TRANSPARENT_PASS);
+        pMeshDrawerPass->SetProjectionJitter(true);
         AddGBufferSamplers(pMeshDrawerPass->GetSamplersData(), offscreenName, false);
 
         bool hasLayers = false;
@@ -521,6 +522,8 @@ namespace SR_GRAPH_NS {
 
         /// Глубину пишет проход перед первым непрозрачным MeshDrawerPass кадра сцены; UI и гизмо SceneView в нём не участвуют
         const bool useDepthPrepass = useOffscreenRender && !isSceneView && params.activeGraphicsSettings.depthPrepass;
+        /// Джиттер только в буфере сцены: UI и гизмо SceneView, выбор мышью и тени рисуются без него
+        const bool useProjectionJitter = useOffscreenRender && !isSceneView;
         MeshDrawerPass::Ptr pDepthPrepass = nullptr;
 
         MeshDrawerPass::Ptr pMeshDrawerPass = nullptr;
@@ -555,6 +558,7 @@ namespace SR_GRAPH_NS {
                     pDepthPrepass = new MeshDrawerPass();
                     pDepthPrepass->SetCustomName("DepthPrepass");
                     pDepthPrepass->AddShaderDefine(SHADER_MACRO_SR_DEFINE_DEPTH_PREPASS);
+                    pDepthPrepass->SetProjectionJitter(useProjectionJitter);
                     groupPass.AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pDepthPrepass));
                 }
 
@@ -565,6 +569,7 @@ namespace SR_GRAPH_NS {
                 if (!layerInfo.CompareParams(lastMeshLayerInfo)) {
                     pMeshDrawerPass = new MeshDrawerPass();
                     pMeshDrawerPass->SetCustomName("MeshDrawer_{}"_format(layerInfo.name));
+                    pMeshDrawerPass->SetProjectionJitter(useProjectionJitter);
                     groupPass.AddPass(SR_UTILS_NS::StaticPointerCast<BasePass>(pMeshDrawerPass));
 
                     if (isPrepassedLayer) {
@@ -700,7 +705,7 @@ namespace SR_GRAPH_NS {
 
             /// FXAA читает готовый кадр целиком, поэтому post process рисует в отдельный буфер до финального прохода с UI
             GroupPass::Ptr pPostProcessedPass;
-            if (params.activeGraphicsSettings.FXAA) {
+            if (params.activeGraphicsSettings.GetEffectiveAntiAliasing() == AntiAliasing::FXAA) {
                 FrameBufferController::Ptr pFrameBufferController = new FrameBufferController();
                 pFrameBufferController->SetName(POST_PROCESSED_CONTROLLER_NAME);
                 pFrameBufferController->SetColorFormats({ ImageFormat::RGBA8_UNORM });

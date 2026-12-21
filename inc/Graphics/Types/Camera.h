@@ -65,6 +65,8 @@ namespace SR_GTYPES_NS {
         SR_NODISCARD SR_FORCE_INLINE const SR_MATH_NS::Matrix4x4& GetPixelOrthogonal() const noexcept { return m_pixelOrthogonal; }
         SR_NODISCARD SR_FORCE_INLINE const SR_MATH_NS::Matrix4x4& GetViewTranslate() const noexcept { return m_viewTranslateMat; }
         SR_NODISCARD SR_FORCE_INLINE const SR_MATH_NS::Matrix4x4& GetProjection() const noexcept { return m_projection; }
+        /// Проекция геометрии кадра сцены: GetProjection со сдвигом джиттера (UpdateProjectionJitter)
+        SR_NODISCARD SR_FORCE_INLINE const SR_MATH_NS::Matrix4x4& GetRenderProjection() const noexcept { return m_renderProjection; }
         SR_NODISCARD SR_FORCE_INLINE const SR_MATH_NS::Matrix4x4& GetProjectionNoFOV() const noexcept { return m_projectionNoFOV; }
         SR_NODISCARD SR_FORCE_INLINE const SR_MATH_NS::Quaternion& GetRotation() const noexcept { return m_rotation; }
         SR_NODISCARD SR_MATH_NS::FVector3 GetViewPosition() const;
@@ -113,6 +115,8 @@ namespace SR_GTYPES_NS {
         void UpdateMotionHistory(uint64_t frame, const SR_MATH_NS::FVector3& worldOrigin);
         SR_NODISCARD const SR_MATH_NS::Matrix4x4& GetPreviousViewTranslate() const noexcept { return m_previousMotion.viewTranslate; }
         SR_NODISCARD const SR_MATH_NS::Matrix4x4& GetPreviousProjection() const noexcept { return m_previousMotion.projection; }
+        /// Прошлая проекция со сдвигом текущего джиттера: в векторе между ней и GetRenderProjection джиттер сокращается
+        SR_NODISCARD const SR_MATH_NS::Matrix4x4& GetRenderPreviousProjection() const noexcept { return m_renderPreviousProjection; }
         SR_NODISCARD const SR_MATH_NS::FVector3& GetPreviousWorldOrigin() const noexcept { return m_previousMotion.worldOrigin; }
         /// Перенос камеры с прошлого кадра в абсолютных координатах (с учётом сдвига FloatingOrigin)
         SR_NODISCARD SR_MATH_NS::FVector3 GetMotionOffset() const noexcept;
@@ -122,6 +126,12 @@ namespace SR_GTYPES_NS {
         /// Разрыв картинки: телепорт, смена сцены, катсцена. Действует на следующий кадр
         /// @method
         void ResetMotionHistory();
+
+        /// Субпиксельный сдвиг кадра для временного сглаживания, раз за кадр после UpdateMotionHistory.
+        /// Halton(2, 3), ±0.5 пикселя буфера сцены (вьюпорт × renderScale × screenScale)
+        void UpdateProjectionJitter(uint64_t frame, bool enabled, float_t renderScale);
+        /// Сдвиг текущего кадра в пикселях буфера сцены, оси как у uv
+        SR_NODISCARD const SR_MATH_NS::FVector2& GetProjectionJitter() const noexcept { return m_projectionJitter; }
 
         void SetFar(float_t value);
         void SetNear(float_t value);
@@ -147,7 +157,9 @@ namespace SR_GTYPES_NS {
 
     private:
         void RemoveTechnique();
+        void UpdateRenderProjection();
         SR_NODISCARD bool QueryReverseDepth() const;
+        SR_NODISCARD static float_t Halton(uint32_t index, uint32_t base);
 
     private:
         /// @property @onChanged(RemoveTechnique)
@@ -190,6 +202,8 @@ namespace SR_GTYPES_NS {
         SR_UTILS_NS::Subscription m_onRenderSettingsChanged;
 
         SR_MATH_NS::Matrix4x4 m_projection;
+        SR_MATH_NS::Matrix4x4 m_renderProjection;
+        SR_MATH_NS::Matrix4x4 m_renderPreviousProjection;
         SR_MATH_NS::Matrix4x4 m_cullingProjection;
         SR_MATH_NS::Matrix4x4 m_projectionNoFOV;
         SR_MATH_NS::Matrix4x4 m_viewTranslateMat;
@@ -221,6 +235,9 @@ namespace SR_GTYPES_NS {
         uint64_t m_motionFrame = 0;
         bool m_isMotionHistoryReset = true;
         bool m_isMotionHistoryResetRequested = false;
+
+        SR_MATH_NS::FVector2 m_projectionJitter;
+        SR_MATH_NS::FVector2 m_projectionJitterNDC;
 
     };
 }

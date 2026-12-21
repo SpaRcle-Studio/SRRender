@@ -10,15 +10,23 @@
 #include <Utils/Serialization/Serializable.h>
 #include <Utils/FileSystem/Path.h>
 #include <Utils/Types/Optional.h>
+#include <Utils/Common/Enumerations.h>
 
 namespace SR_GRAPH_NS {
+    /// Сглаживание постобработкой (не MSAA); любое, кроме None, работает только с post process
+    SR_ENUM_NS_CLASS_T(AntiAliasing, uint8_t,
+        None,
+        FXAA,
+        TAA
+    );
+
     struct SR_GRAPHICS_DLL_API ActiveGraphicsSettings : public SR_UTILS_NS::Serializable {
         SR_STRUCT()
 
         ActiveGraphicsSettings() = default;
 
         bool operator==(const ActiveGraphicsSettings& lrs) const {
-            return vsync == lrs.vsync && MSAA == lrs.MSAA && FXAA == lrs.FXAA && depthPrepass == lrs.depthPrepass && swapchainImages == lrs.swapchainImages
+            return vsync == lrs.vsync && MSAA == lrs.MSAA && antiAliasing == lrs.antiAliasing && depthPrepass == lrs.depthPrepass && swapchainImages == lrs.swapchainImages
                    && framerateLimit.has_value() == lrs.framerateLimit.has_value()
                    && (!framerateLimit.has_value() || framerateLimit.value() == lrs.framerateLimit.value())
                    && instancing == lrs.instancing
@@ -42,12 +50,20 @@ namespace SR_GRAPH_NS {
             return !(*this == lrs);
         }
 
-        /// FXAA работает только с post process: без него вместо незаданного MSAA берётся 4x.
+        /// Без post process сглаживание постобработкой не работает: вместо него при незаданном MSAA берётся 4x.
         SR_NODISCARD uint8_t GetEffectiveMSAA() const noexcept {
-            if (FXAA && !postProcess && MSAA <= 1) {
+            if (antiAliasing != AntiAliasing::None && !postProcess && MSAA <= 1) {
                 return 4;
             }
             return MSAA;
+        }
+
+        SR_NODISCARD AntiAliasing GetEffectiveAntiAliasing() const noexcept {
+            return postProcess ? antiAliasing : AntiAliasing::None;
+        }
+
+        SR_NODISCARD bool IsProjectionJitterEnabled() const noexcept {
+            return GetEffectiveAntiAliasing() == AntiAliasing::TAA;
         }
 
         void CorrectByCameraRenderParameters(const CameraRenderParameters& parameters) {
@@ -83,8 +99,8 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::Optional<uint32_t> framerateLimit;
         /// @property
         uint8_t MSAA = 1;
-        /// @property @tooltip(Сглаживание постобработкой по готовому кадру; дешевле MSAA, слегка размывает текстуры. Без post process не действует, и при MSAA 1 используется MSAA 4x)
-        bool FXAA = true;
+        /// @property @tooltip(Сглаживание постобработкой: FXAA - по готовому кадру, дешевле MSAA, слегка размывает текстуры; TAA - накопление кадров со сдвигом проекции по векторам движения. Без post process не действует, и при MSAA 1 используется MSAA 4x)
+        AntiAliasing antiAliasing = AntiAliasing::FXAA;
         /// @property @tooltip(Предварительный проход глубины для листвы с альфа-тестом: каждый её пиксель освещается один раз. Только с post process)
         bool depthPrepass = true;
         /// @property
