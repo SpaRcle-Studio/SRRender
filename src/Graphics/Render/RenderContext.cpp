@@ -14,6 +14,7 @@
 #include <Graphics/Memory/SSBOManager.h>
 
 #include <Graphics/Pipeline/HeadlessPipeline.h>
+#include <Graphics/Pipeline/FidelityFXLibrary.h>
 #include <Graphics/Pass/FrameBufferPass.h>
 
 #include <Graphics/Types/Framebuffer.h>
@@ -137,6 +138,13 @@ namespace SR_GRAPH_NS {
         */
 
         bool dirty = false;
+
+        /// Пока библиотека AMD не загружена или после отказа апскейлера техники собираются с TAA вместо FSR
+        if (FidelityFXLibrary::Instance().ConsumeLoadFinished()) {
+            SR_UTILS_NS::Broadcaster::Instance().Broadcast(SR_UTILS_NS::Events::EVENT_ON_RENDER_SETTINGS_CHANGED_ID);
+            SetDirty();
+            m_isNeedGarbageCollection = true;
+        }
 
         dirty |= UpdateRenderResource(m_techniques);
         dirty |= UpdateRenderResource(m_framebuffers);

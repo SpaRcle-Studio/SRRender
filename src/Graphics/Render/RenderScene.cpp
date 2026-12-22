@@ -216,9 +216,15 @@ namespace SR_GRAPH_NS {
         }
 
         const bool isJitterEnabled = graphicsSettings.IsProjectionJitterEnabled();
+        uint32_t jitterPeriod = 8;
+        /// FSR ждёт 8 фаз на пиксель вывода: их число растёт с квадратом коэффициента апскейла
+        if (graphicsSettings.GetEffectiveAntiAliasing() == AntiAliasing::FSR) {
+            const float_t scale = SR_CLAMP(graphicsSettings.renderScale, 0.25f, 1.f);
+            jitterPeriod = static_cast<uint32_t>(SR_MATH_NS::Ceiling(8.f / (scale * scale)));
+        }
         for (auto&& cameraInfo : m_cameras) {
             if (cameraInfo.pCamera) {
-                cameraInfo.pCamera->UpdateProjectionJitter(m_frameNumber, isJitterEnabled, graphicsSettings.renderScale);
+                cameraInfo.pCamera->UpdateProjectionJitter(m_frameNumber, isJitterEnabled, graphicsSettings.renderScale, jitterPeriod);
             }
         }
 

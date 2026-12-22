@@ -100,10 +100,8 @@ namespace SR_GTYPES_NS {
         m_isMotionHistoryResetRequested = true;
     }
 
-    void Camera::UpdateProjectionJitter(uint64_t frame, bool enabled, float_t renderScale) {
-        static constexpr uint64_t jitterPeriod = 8;
-
-        if (!enabled || m_viewportSizeInternal.HasZero()) {
+    void Camera::UpdateProjectionJitter(uint64_t frame, bool enabled, float_t renderScale, uint32_t jitterPeriod) {
+        if (!enabled || m_viewportSizeInternal.HasZero() || jitterPeriod == 0) {
             m_projectionJitter = SR_MATH_NS::FVector2();
             m_projectionJitterNDC = SR_MATH_NS::FVector2();
             UpdateRenderProjection();

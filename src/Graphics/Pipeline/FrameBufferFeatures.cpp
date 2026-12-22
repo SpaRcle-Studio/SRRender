@@ -15,7 +15,8 @@ namespace SR_GRAPH_NS {
             depthTransferDst == other.depthTransferDst &&
             colorTransferDst == other.colorTransferDst &&
             depthShaderRead == other.depthShaderRead &&
-            colorShaderRead == other.colorShaderRead;
+            colorShaderRead == other.colorShaderRead &&
+            colorStorage == other.colorStorage;
     }
 
     bool FrameBufferFeatures::operator!=(const FrameBufferFeatures& other) const {

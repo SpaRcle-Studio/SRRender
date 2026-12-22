@@ -12,6 +12,8 @@
 #include <Graphics/Pipeline/Vulkan/AbstractCasts.h>
 #include <Graphics/Pipeline/Vulkan/VulkanTracy.h>
 #include <Graphics/Pipeline/Vulkan/VulkanMemory.h>
+#include <Graphics/Pipeline/Vulkan/VulkanFSRUpscaler.h>
+#include <Graphics/Pipeline/FidelityFXLibrary.h>
 #include <Graphics/Overlay/Overlay.h>
 
 #include <EvoVulkan/Types/CmdBuffer.h>
@@ -133,6 +135,25 @@ namespace SR_GRAPH_NS {
         EvoVulkan::Types::CmdPool* pAsyncComputePool = nullptr;
         /// Командный буфер, который был текущим до BeginAsyncCompute (восстанавливается в SubmitAsyncCompute)
         VkCommandBuffer cmdBeforeAsyncCompute = VK_NULL_HANDLE;
+
+	#ifdef SR_RENDER_USE_FIDELITYFX
+        struct UpscalerPoint {
+            int32_t upscalerId = SR_ID_INVALID;
+            VulkanUpscalerDispatch dispatch;
+        };
+        /// Кадр изображения свапчейна: основной буфер, затем по точке апскейлера — его покадровый буфер
+        /// upscalerCommands[i] и закешированная часть segments[i]
+        struct FrameCommands {
+            SR_UTILS_NS::Vector<UpscalerPoint> upscalerPoints;
+            SR_UTILS_NS::Vector<VkCommandBuffer> segments;
+            SR_UTILS_NS::Vector<VkCommandBuffer> upscalerCommands;
+        };
+        SR_UTILS_NS::Vector<FrameCommands> frameCommands;
+        /// Пул частей кадра с поштучным сбросом: пул кадра kernel'а сбрасывается только при перестроении
+        EvoVulkan::Types::CmdPool* pSegmentsPool = nullptr;
+        SR_HTYPES_NS::FlatHashMap<int32_t, SR_UTILS_NS::RawPointerHolder<VulkanFSRUpscaler>> upscalers;
+        int32_t nextUpscalerId = 0;
+	#endif
     };
 
     namespace Details {
@@ -235,6 +256,7 @@ namespace SR_GRAPH_NS {
         }
 
         DestroyAsyncComputes();
+        DestroyUpscalers();
 
         DestroyOverlay();
 
@@ -1275,6 +1297,7 @@ namespace SR_GRAPH_NS {
             info.features.colorTransferDst = createInfo.features.colorTransferDst;
             info.features.depthShaderRead = createInfo.features.depthShaderRead;
             info.features.colorShaderRead = createInfo.features.colorShaderRead;
+            info.features.colorStorage = createInfo.features.colorStorage;
 
             if ((*createInfo.pFBO)[frame] > 0) {
                 if (!m_memory->ReAllocateFBO(info)) {
@@ -1979,6 +2002,12 @@ namespace SR_GRAPH_NS {
         if (!m_isComputeState) {
             if (m_state.cmdBufferId == SR_ID_INVALID) {
                 m_internalData->currentCmd = m_kernel->m_drawCmdBuffs[frameIndex];
+			#ifdef SR_RENDER_USE_FIDELITYFX
+                if (frameIndex >= m_internalData->frameCommands.size()) {
+                    m_internalData->frameCommands.resize(frameIndex + 1);
+                }
+                m_internalData->frameCommands[frameIndex].upscalerPoints.clear();
+			#endif
             }
             else {
                 SRHalt("VulkanPipeline::BeginCmdBuffer() : TODO! Support custom command buffers for graphics pipeline!");
@@ -2014,15 +2043,9 @@ namespace SR_GRAPH_NS {
             return false;
         }
 
-	#if defined(SR_TRACY_ENABLE) && defined(SR_USE_VULKAN) && defined(EVO_VULKAN_TRACY_GPU_PROFILER)
-        if (m_internalData->pTracyContext && !m_isComputeState) {
-            static constexpr tracy::SourceLocationData source = {
-                "Scene GPU", TracyFunction, TracyFile, (uint32_t)TracyLine, 0x4080c0
-            };
-            m_internalData->pTracyFrameZone = new (m_internalData->tracyFrameStorage) tracy::VkCtxScope(
-                m_internalData->pTracyContext, &source, m_internalData->currentCmd, true);
+        if (!m_isComputeState) {
+            BeginTracyFrameZone();
         }
-	#endif
 
         if (!m_isComputeState && m_kernel->GetSwapchain() && frameIndex < m_kernel->GetSwapchain()->GetCountImages()) {
             VkImageMemoryBarrier presentBarrier{};
@@ -2061,15 +2084,232 @@ namespace SR_GRAPH_NS {
 
 	#if defined(SR_TRACY_ENABLE) && defined(SR_USE_VULKAN) && defined(EVO_VULKAN_TRACY_GPU_PROFILER)
         if (m_internalData->pTracyFrameZone) {
-            SRAssert(m_internalData->tracyPassDepth == 0 && !m_internalData->pTracyRenderZone);
-            m_internalData->pTracyFrameZone->~VkCtxScope();
-            m_internalData->pTracyFrameZone = nullptr;
+            EndTracyFrameZone();
             m_internalData->pTracyContext->Collect(m_internalData->currentCmd);
         }
 	#endif
 
         vkEndCommandBuffer(m_internalData->currentCmd);
         Super::EndCmdBuffer();
+    }
+
+    void VulkanPipeline::BeginTracyFrameZone() {
+	#if defined(SR_TRACY_ENABLE) && defined(SR_USE_VULKAN) && defined(EVO_VULKAN_TRACY_GPU_PROFILER)
+        if (m_internalData->pTracyContext) {
+            static constexpr tracy::SourceLocationData source = {
+                "Scene GPU", TracyFunction, TracyFile, (uint32_t)TracyLine, 0x4080c0
+            };
+            m_internalData->pTracyFrameZone = new (m_internalData->tracyFrameStorage) tracy::VkCtxScope(
+                m_internalData->pTracyContext, &source, m_internalData->currentCmd, true);
+        }
+	#endif
+    }
+
+    void VulkanPipeline::EndTracyFrameZone() {
+	#if defined(SR_TRACY_ENABLE) && defined(SR_USE_VULKAN) && defined(EVO_VULKAN_TRACY_GPU_PROFILER)
+        if (m_internalData->pTracyFrameZone) {
+            SRAssert(m_internalData->tracyPassDepth == 0 && !m_internalData->pTracyRenderZone);
+            m_internalData->pTracyFrameZone->~VkCtxScope();
+            m_internalData->pTracyFrameZone = nullptr;
+        }
+	#endif
+    }
+
+    bool VulkanPipeline::SplitFrameCmdBuffer() {
+	#ifdef SR_RENDER_USE_FIDELITYFX
+        const uint8_t imageIndex = GetCurrentImageIndex();
+        if (imageIndex >= m_internalData->frameCommands.size()) {
+            return false;
+        }
+
+        auto&& frameCommands = m_internalData->frameCommands[imageIndex];
+        const uint32_t segmentIndex = static_cast<uint32_t>(frameCommands.upscalerPoints.size());
+
+        if (!m_internalData->pSegmentsPool) {
+            auto&& pDevice = m_kernel->GetDevice();
+            m_internalData->pSegmentsPool = EvoVulkan::Types::CmdPool::Create(pDevice, static_cast<uint32_t>(pDevice->GetQueues()->GetGraphicsIndex()), true);
+            if (!m_internalData->pSegmentsPool) {
+                PipelineError("VulkanPipeline::SplitFrameCmdBuffer() : failed to create command pool!");
+                return false;
+            }
+        }
+
+        auto&& allocate = [this](SR_UTILS_NS::Vector<VkCommandBuffer>& commandBuffers, uint32_t count) -> bool {
+            while (commandBuffers.size() < count) {
+                VkCommandBufferAllocateInfo allocateInfo = EvoVulkan::Tools::Initializers::CommandBufferAllocateInfo(
+                    *m_internalData->pSegmentsPool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1);
+                VkCommandBuffer cmd = VK_NULL_HANDLE;
+                if (vkAllocateCommandBuffers(*m_kernel->GetDevice(), &allocateInfo, &cmd) != VK_SUCCESS) {
+                    PipelineError("VulkanPipeline::SplitFrameCmdBuffer() : failed to allocate command buffer!");
+                    return false;
+                }
+                commandBuffers.emplace_back(cmd);
+            }
+            return true;
+        };
+
+        if (!allocate(frameCommands.segments, segmentIndex + 1) || !allocate(frameCommands.upscalerCommands, segmentIndex + 1)) {
+            return false;
+        }
+
+        EndTracyFrameZone();
+        vkEndCommandBuffer(m_internalData->currentCmd);
+
+        m_internalData->currentCmd = frameCommands.segments[segmentIndex];
+        m_internalData->isVBOsDirty = true;
+        m_internalData->boundGraphicsDescriptorSet = VK_NULL_HANDLE;
+        m_lastVkShader = nullptr;
+        m_isShaderChanged = true;
+
+        if (vkBeginCommandBuffer(m_internalData->currentCmd, &m_internalData->cmdBufInfo) != VK_SUCCESS) {
+            PipelineError("VulkanPipeline::SplitFrameCmdBuffer() : failed to begin command buffer!");
+            return false;
+        }
+
+        BeginTracyFrameZone();
+        return true;
+	#else
+        return false;
+	#endif
+    }
+
+    bool VulkanPipeline::IsUpscalerSupported() const {
+	#ifdef SR_RENDER_USE_FIDELITYFX
+        return FidelityFXLibrary::Instance().IsReady();
+	#else
+        return false;
+	#endif
+    }
+
+    int32_t VulkanPipeline::AllocateUpscaler() {
+	#ifdef SR_RENDER_USE_FIDELITYFX
+        if (!IsUpscalerSupported()) {
+            return SR_ID_INVALID;
+        }
+        const int32_t id = m_internalData->nextUpscalerId++;
+        m_internalData->upscalers[id] = new VulkanFSRUpscaler(m_kernel);
+        return id;
+	#else
+        return SR_ID_INVALID;
+	#endif
+    }
+
+    bool VulkanPipeline::FreeUpscaler(int32_t* id) {
+	#ifdef SR_RENDER_USE_FIDELITYFX
+        if (!id || *id == SR_ID_INVALID) {
+            return false;
+        }
+        m_internalData->upscalers.erase(*id);
+        *id = SR_ID_INVALID;
+        return true;
+	#else
+        return false;
+	#endif
+    }
+
+    void VulkanPipeline::SetUpscalerFrameParams(int32_t id, const UpscalerFrameParams& params) {
+	#ifdef SR_RENDER_USE_FIDELITYFX
+        if (auto&& pIt = m_internalData->upscalers.find(id); pIt != m_internalData->upscalers.end()) {
+            pIt->second->SetFrameParams(params);
+        }
+	#endif
+    }
+
+    bool VulkanPipeline::DispatchUpscaler(int32_t id, const UpscalerTargets& targets) {
+	#ifdef SR_RENDER_USE_FIDELITYFX
+        if (m_isComputeState || !m_internalData->currentCmd || m_internalData->upscalers.count(id) == 0) {
+            return false;
+        }
+
+        auto&& getImage = [this](int32_t textureId, VulkanUpscalerImage& image) -> bool {
+            auto&& pTexture = textureId == SR_ID_INVALID ? nullptr : m_memory->GetTexture(static_cast<uint32_t>(textureId));
+            if (!pTexture) {
+                return false;
+            }
+            auto&& vkImage = pTexture->GetImage();
+            image.image = vkImage;
+            image.format = vkImage.GetFormat();
+            image.usage = vkImage.GetInfo().usage;
+            image.layout = vkImage.GetLayout();
+            image.aspect = vkImage.GetAspect() ? vkImage.GetAspect() : VK_IMAGE_ASPECT_COLOR_BIT;
+            image.width = vkImage.GetInfo().width;
+            image.height = vkImage.GetInfo().height;
+            return image.image != VK_NULL_HANDLE;
+        };
+
+        VulkanPipelineInternalData::UpscalerPoint point;
+        point.upscalerId = id;
+
+        if (!getImage(targets.colorTexture, point.dispatch.color) ||
+            !getImage(targets.depthTexture, point.dispatch.depth) ||
+            !getImage(targets.motionVectorsTexture, point.dispatch.motionVectors) ||
+            !getImage(targets.outputTexture, point.dispatch.output)
+        ) {
+            PipelineError("VulkanPipeline::DispatchUpscaler() : invalid targets!");
+            return false;
+        }
+
+        if ((point.dispatch.output.usage & VK_IMAGE_USAGE_STORAGE_BIT) == 0) {
+            PipelineError("VulkanPipeline::DispatchUpscaler() : the output frame buffer has no colorStorage feature!");
+            return false;
+        }
+
+        if (!SplitFrameCmdBuffer()) {
+            return false;
+        }
+
+        m_internalData->frameCommands[GetCurrentImageIndex()].upscalerPoints.emplace_back(point);
+        return true;
+	#else
+        return false;
+	#endif
+    }
+
+    void VulkanPipeline::AppendFrameCommandBuffers(uint32_t imageIndex, EvoVulkan::SubmitInfo& submitInfo) {
+	#ifdef SR_RENDER_USE_FIDELITYFX
+        if (imageIndex >= m_internalData->frameCommands.size()) {
+            return;
+        }
+
+        auto&& frameCommands = m_internalData->frameCommands[imageIndex];
+        for (uint32_t i = 0; i < static_cast<uint32_t>(frameCommands.upscalerPoints.size()); ++i) {
+            auto&& point = frameCommands.upscalerPoints[i];
+            VkCommandBuffer cmd = frameCommands.upscalerCommands[i];
+
+            VkCommandBufferBeginInfo beginInfo = EvoVulkan::Tools::Initializers::CommandBufferBeginInfo();
+            beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+            if (vkBeginCommandBuffer(cmd, &beginInfo) == VK_SUCCESS) {
+                if (auto&& pIt = m_internalData->upscalers.find(point.upscalerId); pIt != m_internalData->upscalers.end()) {
+				#if defined(SR_TRACY_ENABLE) && defined(SR_USE_VULKAN) && defined(EVO_VULKAN_TRACY_GPU_PROFILER)
+                    if (m_internalData->pTracyContext) {
+                        static constexpr tracy::SourceLocationData source = {
+                            "FSR", TracyFunction, TracyFile, (uint32_t)TracyLine, 0xc04040
+                        };
+                        tracy::VkCtxScope zone(m_internalData->pTracyContext, &source, cmd, true);
+                        pIt->second->Record(cmd, point.dispatch);
+                    }
+                    else {
+                        pIt->second->Record(cmd, point.dispatch);
+                    }
+				#else
+                    pIt->second->Record(cmd, point.dispatch);
+				#endif
+                }
+                vkEndCommandBuffer(cmd);
+                submitInfo.commandBuffers.emplace_back(cmd);
+            }
+
+            submitInfo.commandBuffers.emplace_back(frameCommands.segments[i]);
+        }
+	#endif
+    }
+
+    void VulkanPipeline::DestroyUpscalers() {
+	#ifdef SR_RENDER_USE_FIDELITYFX
+        m_internalData->upscalers.clear();
+        m_internalData->frameCommands.clear();
+        SR_SAFE_DELETE_PTR(m_internalData->pSegmentsPool);
+	#endif
     }
 
     bool VulkanPipeline::BeginGpuZone(SR_UTILS_NS::StringAtom name) {

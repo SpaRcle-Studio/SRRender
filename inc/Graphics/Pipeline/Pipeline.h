@@ -8,6 +8,7 @@
 #include <Graphics/Pipeline/PipelineState.h>
 #include <Graphics/Pipeline/FrameBufferQueue.h>
 #include <Graphics/Pipeline/ShaderUtils.h>
+#include <Graphics/Pipeline/Upscaler.h>
 #include <Graphics/Overlay/OverlayType.h>
 #include <Graphics/Memory/SSBOUsage.h>
 #include <Graphics/Utils/FrameBufferAccessMode.h>
@@ -149,6 +150,16 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD virtual bool IsAsyncComputeComplete(int32_t taskId) const { return true; }
         virtual void WaitAsyncCompute(int32_t taskId) { }
         virtual void ReleaseAsyncCompute(int32_t taskId) { }
+
+        /// ------------------------------------------- Апскейлер (FSR) ------------------------------------------------
+        /// Апскейлер хранит историю кадров, поэтому его команды пишутся заново каждый кадр: DispatchUpscaler во время
+        /// построения (вне render pass) делит закешированный командный буфер, параметры кадра — SetUpscalerFrameParams
+        /// после построения. SR_ID_INVALID из AllocateUpscaler - апскейлер недоступен.
+        SR_NODISCARD virtual bool IsUpscalerSupported() const { return false; }
+        SR_NODISCARD virtual int32_t AllocateUpscaler() { return SR_ID_INVALID; }
+        virtual bool FreeUpscaler(int32_t* id) { return false; }
+        virtual void SetUpscalerFrameParams(int32_t id, const UpscalerFrameParams& params) { }
+        virtual bool DispatchUpscaler(int32_t id, const UpscalerTargets& targets) { return false; }
 
         virtual void OnFrameBuildEnd();
         virtual void OnFrameBuildBegin();

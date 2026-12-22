@@ -13,6 +13,10 @@ namespace SR_GRAPH_NS::VulkanTools {
     class MemoryManager;
 }
 
+namespace EvoVulkan {
+    struct SubmitInfo;
+}
+
 namespace EvoVulkan::Core {
     class VulkanKernel;
 }
@@ -139,6 +143,16 @@ namespace SR_GRAPH_NS {
         void WaitAsyncCompute(int32_t taskId) override;
         void ReleaseAsyncCompute(int32_t taskId) override;
 
+        SR_NODISCARD bool IsUpscalerSupported() const override;
+        SR_NODISCARD int32_t AllocateUpscaler() override;
+        bool FreeUpscaler(int32_t* id) override;
+        void SetUpscalerFrameParams(int32_t id, const UpscalerFrameParams& params) override;
+        bool DispatchUpscaler(int32_t id, const UpscalerTargets& targets) override;
+
+        /// Командные буферы изображения свапчейна после основного: покадровые вызовы апскейлеров и
+        /// закешированные части кадра между ними (см. DispatchUpscaler)
+        void AppendFrameCommandBuffers(uint32_t imageIndex, EvoVulkan::SubmitInfo& submitInfo);
+
         bool BeginCmdBuffer() override;
         void EndCmdBuffer() override;
 
@@ -211,6 +225,11 @@ namespace SR_GRAPH_NS {
         void CleanupCompletedRequests();
         void DestroyAsyncComputes();
         void WaitAllAsyncComputes();
+        void DestroyUpscalers();
+        /// Закрывает текущую часть закешированного буфера кадра и начинает следующую
+        bool SplitFrameCmdBuffer();
+        void BeginTracyFrameZone();
+        void EndTracyFrameZone();
 
     private:
         /// Задача, в которую сейчас пишутся команды вычислений (см. BeginAsyncCompute), SR_ID_INVALID - нет

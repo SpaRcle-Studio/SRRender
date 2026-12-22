@@ -89,7 +89,7 @@ namespace SR_GRAPH_NS {
 
         for (auto&& pPass : m_passes) {
             if (pPass->HasRender()) {
-                const bool gpuZone = GetPipeline()->BeginGpuZone(pPass->GetPassName());
+                const bool gpuZone = pPass->HasGpuZone() && GetPipeline()->BeginGpuZone(pPass->GetPassName());
                 pPass->Bind();
                 hasDrawData |= pPass->Render();
                 if (gpuZone) {

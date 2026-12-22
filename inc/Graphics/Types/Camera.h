@@ -128,10 +128,12 @@ namespace SR_GTYPES_NS {
         void ResetMotionHistory();
 
         /// Субпиксельный сдвиг кадра для временного сглаживания, раз за кадр после UpdateMotionHistory.
-        /// Halton(2, 3), ±0.5 пикселя буфера сцены (вьюпорт × renderScale × screenScale)
-        void UpdateProjectionJitter(uint64_t frame, bool enabled, float_t renderScale);
+        /// Halton(2, 3) с периодом jitterPeriod кадров, ±0.5 пикселя буфера сцены (вьюпорт × renderScale × screenScale)
+        void UpdateProjectionJitter(uint64_t frame, bool enabled, float_t renderScale, uint32_t jitterPeriod);
         /// Сдвиг текущего кадра в пикселях буфера сцены, оси как у uv
         SR_NODISCARD const SR_MATH_NS::FVector2& GetProjectionJitter() const noexcept { return m_projectionJitter; }
+        /// Тот же сдвиг в NDC: в пиксели переводится по размеру буфера, в который рисует проекция
+        SR_NODISCARD const SR_MATH_NS::FVector2& GetProjectionJitterNDC() const noexcept { return m_projectionJitterNDC; }
 
         void SetFar(float_t value);
         void SetNear(float_t value);

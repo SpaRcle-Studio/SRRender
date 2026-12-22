@@ -17,7 +17,8 @@ namespace SR_GRAPH_NS {
     SR_ENUM_NS_CLASS_T(AntiAliasing, uint8_t,
         None,
         FXAA,
-        TAA
+        TAA,
+        FSR
     );
 
     struct SR_GRAPHICS_DLL_API ActiveGraphicsSettings : public SR_UTILS_NS::Serializable {
@@ -62,13 +63,18 @@ namespace SR_GRAPH_NS {
             return postProcess ? antiAliasing : AntiAliasing::None;
         }
 
+        SR_NODISCARD bool IsTemporalAntiAliasing() const noexcept {
+            const AntiAliasing effective = GetEffectiveAntiAliasing();
+            return effective == AntiAliasing::TAA || effective == AntiAliasing::FSR;
+        }
+
         SR_NODISCARD bool IsProjectionJitterEnabled() const noexcept {
-            return GetEffectiveAntiAliasing() == AntiAliasing::TAA;
+            return IsTemporalAntiAliasing();
         }
 
         /// Временному сглаживанию векторы движения нужны и без галочки motionVectors
         SR_NODISCARD bool IsMotionVectorsEnabled() const noexcept {
-            return postProcess && (motionVectors || antiAliasing == AntiAliasing::TAA);
+            return postProcess && (motionVectors || IsTemporalAntiAliasing());
         }
 
         void CorrectByCameraRenderParameters(const CameraRenderParameters& parameters) {
@@ -104,7 +110,7 @@ namespace SR_GRAPH_NS {
         SR_UTILS_NS::Optional<uint32_t> framerateLimit;
         /// @property
         uint8_t MSAA = 1;
-        /// @property @tooltip(Сглаживание постобработкой: FXAA - по готовому кадру, дешевле MSAA, слегка размывает текстуры; TAA - накопление кадров со сдвигом проекции по векторам движения. Без post process не действует, и при MSAA 1 используется MSAA 4x)
+        /// @property @tooltip(Сглаживание постобработкой: FXAA - по готовому кадру, дешевле MSAA, слегка размывает текстуры; TAA - накопление кадров со сдвигом проекции по векторам движения; FSR - AMD FSR, накопление с апскейлом из renderScale до разрешения окна, только Vulkan на Windows, при первом включении скачивает DLL AMD (~36 МБ), до загрузки и при MSAA больше 1 работает TAA. Без post process не действует, и при MSAA 1 используется MSAA 4x)
         AntiAliasing antiAliasing = AntiAliasing::FXAA;
         /// @property @tooltip(Предварительный проход глубины для листвы с альфа-тестом: каждый её пиксель освещается один раз. Только с post process)
         bool depthPrepass = true;

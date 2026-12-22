@@ -20,8 +20,10 @@
 #include <Graphics/Pass/MotionVectorsPass.h>
 #include <Graphics/Pass/SceneColorPass.h>
 #include <Graphics/Pass/TemporalAAPass.h>
+#include <Graphics/Pass/UpscalerPass.h>
 #include <Graphics/Pass/VolumetricsPass.h>
 #include <Graphics/Pass/MeshDrawerPass.h>
+#include <Graphics/Pipeline/FidelityFXLibrary.h>
 #include <Graphics/Settings/RenderSettings.h>
 #include <Graphics/SRSL/ShaderVariables.h>
 
@@ -75,6 +77,8 @@ namespace SR_GRAPH_NS {
     static const SR_UTILS_NS::StringAtom TAA_RESOLVE_PASS_NAME = "TAAResolvePass";
     static const SR_UTILS_NS::StringAtom TAA_HISTORY_CONTROLLER_NAME = "TAAHistory";
     static const SR_UTILS_NS::StringAtom TAA_HISTORY_PASS_NAME = "TAAHistoryPass";
+    static const SR_UTILS_NS::StringAtom UPSCALER_OUTPUT_CONTROLLER_NAME = "UpscalerOutput";
+    static const SR_UTILS_NS::StringAtom UPSCALER_PASS_NAME = "UpscalerPass";
 
     static void AddFrameBufferSampler(SamplersPassData& samplers, SR_UTILS_NS::StringAtom fboName, uint64_t index, SR_UTILS_NS::StringAtom id) {
         SamplerData sampler;
@@ -111,7 +115,23 @@ namespace SR_GRAPH_NS {
 
     /// Временному сглаживанию нужен собранный HDR-кадр до тонмаппинга: сборку делает SceneColorPass, а не post-process
     static bool IsSceneColorSeparate(const RenderTechniqueLoadParams& params) {
-        return params.activeGraphicsSettings.GetEffectiveAntiAliasing() == AntiAliasing::TAA;
+        return params.activeGraphicsSettings.IsTemporalAntiAliasing();
+    }
+
+    /// Пока библиотека AMD не загружена и при MSAA (FSR не читает глубину с несколькими сэмплами) вместо FSR работает TAA
+    static bool IsFSREnabled(const RenderTechniqueLoadParams& params) {
+        if (params.activeGraphicsSettings.GetEffectiveAntiAliasing() != AntiAliasing::FSR) {
+            return false;
+        }
+
+        const bool isMultisamplingDisabled = params.pCameraParams && params.pCameraParams->multisampling && !params.pCameraParams->multisampling.value();
+        if (params.activeGraphicsSettings.GetEffectiveMSAA() > 1 && !isMultisamplingDisabled) {
+            return false;
+        }
+
+        auto&& library = FidelityFXLibrary::Instance();
+        library.Request();
+        return library.IsReady();
     }
 
     /// Проход, который накладывает на цвет сцены SSAO, SSR, объёмные эффекты и полупрозрачный буфер
@@ -692,6 +712,9 @@ namespace SR_GRAPH_NS {
 
         const bool useOffscreenRender = params.activeGraphicsSettings.postProcess;
 
+        auto&& pMotionVectorsIntegration = technique.FindIntegration<RenderTechniquePresetIntegrationMotionVectors>();
+        const bool useFSR = useOffscreenRender && pMotionVectorsIntegration && IsFSREnabled(params);
+
         if (useOffscreenRender || params.editor || params.offscreen) {
             const SR_UTILS_NS::StringAtom fboName = useOffscreenRender ? offscreenControllerName : params.sceneViewName;
 
@@ -750,6 +773,9 @@ namespace SR_GRAPH_NS {
             }
             /// Без post process это финальный SceneView: UI и гизмо в нём рисуются в полном разрешении.
             pFrameBufferController->SetPreScale(useOffscreenRender ? GetSceneScale(params) : GetCameraScale(params));
+            if (useFSR) {
+                pFrameBufferController->GetFeatures().depthShaderRead = true;
+            }
 
             data.frameBuffers.emplace_back(pFrameBufferController);
         }
@@ -776,9 +802,34 @@ namespace SR_GRAPH_NS {
                 AddSceneFrameBufferPass(data, params, SCENE_COLOR_CONTROLLER_NAME, pSceneColorPass.StaticCast<BasePass>());
             }
 
+            if (useFSR) {
+                FrameBufferController::Ptr pOutputController = new FrameBufferController();
+                pOutputController->SetName(UPSCALER_OUTPUT_CONTROLLER_NAME);
+                pOutputController->SetColorFormats({ ImageFormat::RGBA16_SFLOAT });
+                pOutputController->SetDepthEnabled(false);
+                pOutputController->SetSamples(1);
+                pOutputController->GetFeatures().colorStorage = true;
+                if (params.pCameraParams && params.pCameraParams->screenSize) {
+                    pOutputController->SetSize(params.pCameraParams->screenSize.value());
+                    pOutputController->SetDynamicResizing(false);
+                }
+                pOutputController->SetPreScale(GetCameraScale(params));
+                data.frameBuffers.emplace_back(pOutputController);
+
+                UpscalerPass::Ptr pUpscalerPass = new UpscalerPass();
+                pUpscalerPass->SetCustomName(UPSCALER_PASS_NAME);
+                pUpscalerPass->colorFrameBuffer = SCENE_COLOR_CONTROLLER_NAME;
+                pUpscalerPass->depthFrameBuffer = offscreenControllerName;
+                pUpscalerPass->motionVectorsFrameBuffer = pMotionVectorsIntegration->motionVectorsControllerName;
+                pUpscalerPass->outputFrameBuffer = UPSCALER_OUTPUT_CONTROLLER_NAME;
+                SR_UTILS_NS::DynamicPointerCast<GroupPass>(data.pass)->AddPass(pUpscalerPass.StaticCast<BasePass>());
+
+                postProcessSourceName = UPSCALER_OUTPUT_CONTROLLER_NAME;
+            }
+
             /// Векторы движения и буфер полупрозрачных объектов TAA получает от их интеграций
-            if (isSceneColorSeparate && params.activeGraphicsSettings.GetEffectiveAntiAliasing() == AntiAliasing::TAA) {
-                if (!technique.FindIntegration<RenderTechniquePresetIntegrationMotionVectors>()) {
+            if (isSceneColorSeparate && !useFSR) {
+                if (!pMotionVectorsIntegration) {
                     SR_WARN("RenderTechniquePresetIntegrationMainView::Integrate() : TAA without motion vectors integration, history is not reprojected!");
                 }
 

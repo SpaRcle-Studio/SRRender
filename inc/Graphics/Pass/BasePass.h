@@ -59,6 +59,8 @@ namespace SR_GRAPH_NS {
         virtual bool HasRender() const noexcept { return true; }
         virtual bool HasPostRender() const noexcept { return true; }
         virtual bool HasUpdate() const noexcept { return true; }
+        /// false - проход делит командный буфер, а GPU-зона не может переходить из одного буфера в другой
+        virtual bool HasGpuZone() const noexcept { return true; }
 
         /// Вызывается всегда и в самом начале
         virtual bool Overlay() { return false; }

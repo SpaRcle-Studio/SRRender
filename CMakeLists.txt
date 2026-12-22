@@ -27,6 +27,7 @@ option(SR_RENDER_USE_LIBSPNG "" OFF)
 
 option(SR_RENDER_USE_MSDFGEN "" ON)
 option(SR_RENDER_USE_HARFBUZZ "Enable OpenType GPOS kerning" ON)
+option(SR_RENDER_USE_FIDELITYFX "AMD FSR upscaler through ffx-api (Windows, Vulkan); AMD signed DLLs are downloaded on first use" ON)
 
 SRUseAssimpIfPossible(Graphics)
 
@@ -159,6 +160,12 @@ if (SR_RENDER_USE_MSDFGEN)
 
     target_link_libraries(Graphics PUBLIC msdfgen-core msdfgen-ext)
     target_include_directories(Graphics PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/libs)
+endif()
+
+if (SR_RENDER_USE_FIDELITYFX AND SR_RENDER_USE_VULKAN AND WIN32)
+    message(STATUS "[SpaRcle Engine] AMD FSR (ffx-api) will be used")
+    target_compile_definitions(Graphics PRIVATE SR_RENDER_USE_FIDELITYFX)
+    target_include_directories(Graphics PRIVATE libs/FidelityFX)
 endif()
 
 SR_ADD_OPTIMIZED_SUBDIRECTORY(${CMAKE_CURRENT_SOURCE_DIR}/cmake/stb ${CMAKE_CURRENT_BINARY_DIR}/stb)
