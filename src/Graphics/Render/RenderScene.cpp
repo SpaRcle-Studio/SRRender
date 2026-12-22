@@ -13,6 +13,7 @@
 #include <Graphics/Font/TextMesh.h>
 #include <Graphics/Render/RenderTechnique.h>
 #include <Graphics/Pipeline/Pipeline.h>
+#include <Graphics/Pipeline/FidelityFXLibrary.h>
 #include <Graphics/Material/Material.h>
 #include <Graphics/Render/DebugRenderer.h>
 #include <Graphics/Lighting/LightSystem.h>
@@ -216,16 +217,20 @@ namespace SR_GRAPH_NS {
         }
 
         const bool isJitterEnabled = graphicsSettings.IsProjectionJitterEnabled();
-        uint32_t jitterPeriod = 8;
-        /// FSR ждёт 8 фаз на пиксель вывода: их число растёт с квадратом коэффициента апскейла
-        if (graphicsSettings.GetEffectiveAntiAliasing() == AntiAliasing::FSR) {
-            const float_t scale = SR_CLAMP(graphicsSettings.renderScale, 0.25f, 1.f);
-            jitterPeriod = static_cast<uint32_t>(SR_MATH_NS::Ceiling(8.f / (scale * scale)));
-        }
+        auto&& upscalerLibrary = FidelityFXLibrary::Instance();
         for (auto&& cameraInfo : m_cameras) {
-            if (cameraInfo.pCamera) {
-                cameraInfo.pCamera->UpdateProjectionJitter(m_frameNumber, isJitterEnabled, graphicsSettings.renderScale, jitterPeriod);
+            if (!cameraInfo.pCamera) {
+                continue;
             }
+
+            const bool isUpscalerActive = upscalerLibrary.IsActive(graphicsSettings, &cameraInfo.pCamera->GetRenderParameters());
+            const float_t renderScale = SR_CLAMP(graphicsSettings.GetRenderScale(isUpscalerActive), 0.25f, 1.f);
+            uint32_t jitterPeriod = 8;
+            /// Апскейлеру нужно 8 фаз сдвига на пиксель вывода: их число растёт с квадратом коэффициента апскейла
+            if (isUpscalerActive) {
+                jitterPeriod = static_cast<uint32_t>(SR_MATH_NS::Ceiling(8.f / (renderScale * renderScale)));
+            }
+            cameraInfo.pCamera->UpdateProjectionJitter(m_frameNumber, isJitterEnabled, renderScale, jitterPeriod);
         }
 
         for (auto&& pObject : m_motionHistoryQueue) {

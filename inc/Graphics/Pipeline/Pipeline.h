@@ -151,10 +151,10 @@ namespace SR_GRAPH_NS {
         virtual void WaitAsyncCompute(int32_t taskId) { }
         virtual void ReleaseAsyncCompute(int32_t taskId) { }
 
-        /// ------------------------------------------- Апскейлер (FSR) ------------------------------------------------
-        /// Апскейлер хранит историю кадров, поэтому его команды пишутся заново каждый кадр: DispatchUpscaler во время
-        /// построения (вне render pass) делит закешированный командный буфер, параметры кадра — SetUpscalerFrameParams
-        /// после построения. SR_ID_INVALID из AllocateUpscaler - апскейлер недоступен.
+        /// ------------------------------------------------ Апскейлер ------------------------------------------------
+        /// Команды апскейлера пишутся каждый кадр: DispatchUpscaler при построении (вне render pass) делит закешированный
+        /// командный буфер, параметры кадра - SetUpscalerFrameParams после построения. AllocateUpscaler возвращает
+        /// SR_ID_INVALID, если апскейлера нет.
         SR_NODISCARD virtual bool IsUpscalerSupported() const { return false; }
         SR_NODISCARD virtual int32_t AllocateUpscaler() { return SR_ID_INVALID; }
         virtual bool FreeUpscaler(int32_t* id) { return false; }

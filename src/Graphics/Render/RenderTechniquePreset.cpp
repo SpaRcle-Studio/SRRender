@@ -65,8 +65,19 @@ namespace SR_GRAPH_NS {
         return SR_MATH_NS::FVector2(1.f);
     }
 
+    static bool IsFSREnabled(const RenderTechniqueLoadParams& params) {
+        if (params.activeGraphicsSettings.GetEffectiveAntiAliasing() != AntiAliasing::FSR) {
+            return false;
+        }
+
+        auto&& library = FidelityFXLibrary::Instance();
+        library.Request();
+        return library.IsActive(params.activeGraphicsSettings, params.pCameraParams);
+    }
+
+    /// Масштаб совпадает с RenderScene::Update: по нему считается амплитуда сдвига проекции
     static SR_MATH_NS::FVector2 GetSceneScale(const RenderTechniqueLoadParams& params) {
-        return GetCameraScale(params) * params.activeGraphicsSettings.renderScale;
+        return GetCameraScale(params) * params.activeGraphicsSettings.GetRenderScale(IsFSREnabled(params));
     }
 
     static const SR_UTILS_NS::StringAtom SCENE_DISTANCE_CONTROLLER_NAME = "SceneDistance";
@@ -116,22 +127,6 @@ namespace SR_GRAPH_NS {
     /// Временному сглаживанию нужен собранный HDR-кадр до тонмаппинга: сборку делает SceneColorPass, а не post-process
     static bool IsSceneColorSeparate(const RenderTechniqueLoadParams& params) {
         return params.activeGraphicsSettings.IsTemporalAntiAliasing();
-    }
-
-    /// Пока библиотека AMD не загружена и при MSAA (FSR не читает глубину с несколькими сэмплами) вместо FSR работает TAA
-    static bool IsFSREnabled(const RenderTechniqueLoadParams& params) {
-        if (params.activeGraphicsSettings.GetEffectiveAntiAliasing() != AntiAliasing::FSR) {
-            return false;
-        }
-
-        const bool isMultisamplingDisabled = params.pCameraParams && params.pCameraParams->multisampling && !params.pCameraParams->multisampling.value();
-        if (params.activeGraphicsSettings.GetEffectiveMSAA() > 1 && !isMultisamplingDisabled) {
-            return false;
-        }
-
-        auto&& library = FidelityFXLibrary::Instance();
-        library.Request();
-        return library.IsReady();
     }
 
     /// Проход, который накладывает на цвет сцены SSAO, SSR, объёмные эффекты и полупрозрачный буфер

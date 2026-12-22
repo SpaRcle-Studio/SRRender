@@ -62,6 +62,7 @@ namespace SR_GRAPH_NS {
         void* m_context = nullptr;
         bool m_hasFailed = false;
         uint32_t m_contextFlags = 0;
+        uint8_t m_contextMajorVersion = 0;
         VkExtent2D m_contextRenderSize = { };
         VkExtent2D m_contextUpscaleSize = { };
 

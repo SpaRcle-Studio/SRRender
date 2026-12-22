@@ -8,9 +8,8 @@
 #include <Graphics/Pass/BasePass.h>
 
 namespace SR_GRAPH_NS {
-    /// Временной апскейлер (Pipeline::AllocateUpscaler): сглаживание с апскейлом собранного HDR-кадра из разрешения
-    /// сцены в разрешение вывода. Стоит вне render pass: делит закешированный командный буфер, сам вызов пишется
-    /// каждый кадр (Pipeline::DispatchUpscaler).
+    /// Временной апскейлер HDR-кадра из разрешения сцены в разрешение вывода. Вне render pass: делит закешированный
+    /// командный буфер кадра (Pipeline::DispatchUpscaler).
     class UpscalerPass : public BasePass {
         SR_CLASS()
         using Super = BasePass;

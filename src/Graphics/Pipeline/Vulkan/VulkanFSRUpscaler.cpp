@@ -63,6 +63,37 @@ namespace SR_GRAPH_NS {
         vkCmdPipelineBarrier(cmd, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
     }
 
+    /// Версии упорядочены от новой к старой, имя начинается с мажорной версии ("4.1.2")
+    static bool FindVersionId(PfnFfxQuery query, VkDeviceContext* pDeviceContext, uint8_t majorVersion, uint64_t& versionId) {
+        uint64_t count = 0;
+        ffxQueryDescGetVersions versionsQuery = { };
+        versionsQuery.header.type = FFX_API_QUERY_DESC_TYPE_GET_VERSIONS;
+        versionsQuery.createDescType = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
+        versionsQuery.device = pDeviceContext;
+        versionsQuery.outputCount = &count;
+        if (query(nullptr, &versionsQuery.header) != FFX_API_RETURN_OK || count == 0) {
+            return false;
+        }
+
+        SR_UTILS_NS::Vector<uint64_t> ids(static_cast<SR_UTILS_NS::SizeType>(count), 0);
+        SR_UTILS_NS::Vector<const char*> names(static_cast<SR_UTILS_NS::SizeType>(count), nullptr);
+        versionsQuery.versionIds = ids.data();
+        versionsQuery.versionNames = names.data();
+        if (query(nullptr, &versionsQuery.header) != FFX_API_RETURN_OK) {
+            return false;
+        }
+
+        for (uint64_t i = 0; i < count && i < static_cast<uint64_t>(ids.size()); ++i) {
+            const char* pName = names[static_cast<SR_UTILS_NS::SizeType>(i)];
+            if (pName && pName[0] == static_cast<char>('0' + majorVersion)) {
+                versionId = ids[static_cast<SR_UTILS_NS::SizeType>(i)];
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     VulkanFSRUpscaler::VulkanFSRUpscaler(EvoVulkan::Core::VulkanKernel* pKernel)
         : m_pKernel(pKernel)
     { }
@@ -97,6 +128,7 @@ namespace SR_GRAPH_NS {
         const VkExtent2D upscaleSize = { dispatch.output.width, dispatch.output.height };
 
         const bool isSame = m_contextFlags == flags
+            && m_contextMajorVersion == m_params.majorVersion
             && m_contextRenderSize.width == renderSize.width && m_contextRenderSize.height == renderSize.height
             && m_contextUpscaleSize.width == upscaleSize.width && m_contextUpscaleSize.height == upscaleSize.height;
 
@@ -107,6 +139,7 @@ namespace SR_GRAPH_NS {
         RetireContext();
 
         m_contextFlags = flags;
+        m_contextMajorVersion = m_params.majorVersion;
         m_contextRenderSize = renderSize;
         m_contextUpscaleSize = upscaleSize;
         m_hasFailed = true;
@@ -137,8 +170,33 @@ namespace SR_GRAPH_NS {
         createDesc.maxUpscaleSize = { upscaleSize.width, upscaleSize.height };
         createDesc.fpMessage = &OnFidelityFXMessage;
 
+        auto&& query = reinterpret_cast<PfnFfxQuery>(functions.pQuery);
         auto&& createContext = reinterpret_cast<PfnFfxCreateContext>(functions.pCreateContext);
-        const ffxReturnCode_t result = createContext(&m_context, &createDesc.header, nullptr);
+
+        ffxOverrideVersion overrideDesc = { };
+        overrideDesc.header.type = FFX_API_DESC_TYPE_OVERRIDE_VERSION;
+        overrideDesc.header.pNext = &backendDesc.header;
+
+        ffxReturnCode_t result = FFX_API_RETURN_ERROR;
+        if (m_params.majorVersion != 0) {
+            if (FindVersionId(query, &backendDesc.deviceContext, m_params.majorVersion, overrideDesc.versionId)) {
+                versionDesc.header.pNext = &overrideDesc.header;
+                result = createContext(&m_context, &createDesc.header, nullptr);
+                versionDesc.header.pNext = &backendDesc.header;
+                if (result != FFX_API_RETURN_OK) {
+                    SR_WARN("VulkanFSRUpscaler::EnsureContext() : FSR {} failed to start (code {}), the newest available version is used", m_params.majorVersion, result);
+                    m_context = nullptr;
+                }
+            }
+            else {
+                SR_WARN("VulkanFSRUpscaler::EnsureContext() : FSR {} is not available on this device, the newest available version is used", m_params.majorVersion);
+            }
+        }
+
+        if (!m_context) {
+            result = createContext(&m_context, &createDesc.header, nullptr);
+        }
+
         if (result != FFX_API_RETURN_OK) {
             SR_ERROR("VulkanFSRUpscaler::EnsureContext() : failed to create upscaler context! Code: {}", result);
             m_context = nullptr;
@@ -148,8 +206,8 @@ namespace SR_GRAPH_NS {
 
         ffxQueryGetProviderVersion versionQuery = { };
         versionQuery.header.type = FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;
-        auto&& query = reinterpret_cast<PfnFfxQuery>(functions.pQuery);
         if (query(&m_context, &versionQuery.header) == FFX_API_RETURN_OK && versionQuery.versionName) {
+            FidelityFXLibrary::Instance().SetActiveVersionName(versionQuery.versionName);
             SR_INFO("VulkanFSRUpscaler::EnsureContext() : {} ({}x{} -> {}x{}), depth {}x{} format {}, motion vectors {}x{} format {}, color format {}",
                 versionQuery.versionName, renderSize.width, renderSize.height, upscaleSize.width, upscaleSize.height,
                 dispatch.depth.width, dispatch.depth.height, static_cast<int32_t>(dispatch.depth.format),
@@ -229,8 +287,7 @@ namespace SR_GRAPH_NS {
         dispatchDesc.depth = GetFidelityFXResource(dispatch.depth, FFX_API_RESOURCE_USAGE_READ_ONLY);
         dispatchDesc.motionVectors = GetFidelityFXResource(dispatch.motionVectors, FFX_API_RESOURCE_USAGE_READ_ONLY);
         dispatchDesc.output = GetFidelityFXResource(dispatch.output, FFX_API_RESOURCE_USAGE_UAV);
-        /// Сдвиг изображения в пикселях входа, применённый к проекции (оси экрана, y вниз); с другим знаком по любой оси
-        /// FSR 4 не сходится и дрожит на части кадра
+        /// Пиксели входа в осях экрана (y вниз), знак - как у сдвига проекции: с другим FSR 4 не сходится
         dispatchDesc.jitterOffset = {
             m_params.jitterNDC.x * 0.5f * static_cast<float_t>(dispatch.color.width),
             m_params.jitterNDC.y * 0.5f * static_cast<float_t>(dispatch.color.height)

@@ -23,14 +23,15 @@ namespace SR_GRAPH_NS {
     };
 
     struct UpscalerFrameParams {
-        /// Сдвиг проекции в NDC (Camera::GetProjectionJitterNDC): размер буфера сцены знает только апскейлер,
-        /// размер вьюпорта камеры может с ним не совпадать
+        /// Сдвиг проекции в NDC: в пиксели переводится по размеру входного цвета, вьюпорт камеры может с ним не совпадать
         SR_MATH_NS::FVector2 jitterNDC;
         float_t frameTimeDeltaMs = 16.6f;
         float_t cameraNear = 0.1f;
         float_t cameraFar = 1000.f;
         float_t verticalFovRadians = 1.f;
         float_t sharpness = 0.f;
+        /// 0 - новейшая доступная
+        uint8_t majorVersion = 0;
         bool reset = false;
         bool depthInverted = false;
         bool depthInfinite = false;

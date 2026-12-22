@@ -139,7 +139,7 @@ namespace SR_GRAPH_NS {
 
         bool dirty = false;
 
-        /// Пока библиотека AMD не загружена или после отказа апскейлера техники собираются с TAA вместо FSR
+        /// Готовность апскейлера меняет состав техник
         if (FidelityFXLibrary::Instance().ConsumeLoadFinished()) {
             SR_UTILS_NS::Broadcaster::Instance().Broadcast(SR_UTILS_NS::Events::EVENT_ON_RENDER_SETTINGS_CHANGED_ID);
             SetDirty();
@@ -914,11 +914,14 @@ namespace SR_GRAPH_NS {
         shaderSettings.renderScale = m_activeGraphicsSettings.renderScale;
         shaderSettings.antiAliasing = m_activeGraphicsSettings.antiAliasing;
         shaderSettings.depthPrepass = m_activeGraphicsSettings.depthPrepass;
+        shaderSettings.upscalerQuality = m_activeGraphicsSettings.upscalerQuality;
+        shaderSettings.upscalerVersion = m_activeGraphicsSettings.upscalerVersion;
 
         const bool needReloadShaders = m_activeGraphicsSettings != shaderSettings
             || m_activeGraphicsSettings.IsMotionVectorsEnabled() != settings.IsMotionVectorsEnabled();
         const bool needRebuildTechniques = !SR_EQUALS(m_activeGraphicsSettings.renderScale, settings.renderScale)
             || m_activeGraphicsSettings.antiAliasing != settings.antiAliasing
+            || m_activeGraphicsSettings.upscalerQuality != settings.upscalerQuality
             || m_activeGraphicsSettings.depthPrepass != settings.depthPrepass;
         m_activeGraphicsSettings = settings;
         m_activeGraphicsSettings.renderScale = SR_CLAMP(m_activeGraphicsSettings.renderScale, 0.25f, 1.f);
@@ -933,12 +936,15 @@ namespace SR_GRAPH_NS {
             "  VSync:            {}\n"
             "  MSAA samples:     {}\n"
             "  Anti-aliasing:    {}\n"
+            "  Upscaler:         {}, version {}\n"
             "  Depth prepass:    {}\n"
             "  Motion vectors:   {}\n"
             "  Swapchain images: {}\n"
             "  Render scale:     {}",
             m_activeGraphicsSettings.vsync, m_activeGraphicsSettings.GetEffectiveMSAA(),
             SR_UTILS_NS::EnumReflector::ToStringAtom(m_activeGraphicsSettings.antiAliasing),
+            SR_UTILS_NS::EnumReflector::ToStringAtom(m_activeGraphicsSettings.upscalerQuality),
+            SR_UTILS_NS::EnumReflector::ToStringAtom(m_activeGraphicsSettings.upscalerVersion),
             m_activeGraphicsSettings.depthPrepass, m_activeGraphicsSettings.motionVectors,
             m_activeGraphicsSettings.swapchainImages, m_activeGraphicsSettings.renderScale);
 

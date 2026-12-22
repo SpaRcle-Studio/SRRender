@@ -98,6 +98,43 @@ namespace SR_GRAPH_NS {
     #endif
     }
 
+    bool FidelityFXLibrary::IsActive(const ActiveGraphicsSettings& settings, const CameraRenderParameters* pCameraParams) const noexcept {
+        if (settings.GetEffectiveAntiAliasing() != AntiAliasing::FSR) {
+            return false;
+        }
+
+        const bool isMultisamplingDisabled = pCameraParams && pCameraParams->multisampling && !pCameraParams->multisampling.value();
+        if (settings.GetEffectiveMSAA() > 1 && !isMultisamplingDisabled) {
+            return false;
+        }
+
+        return IsReady();
+    }
+
+    UpscalerState FidelityFXLibrary::GetUpscalerState() const noexcept {
+        if (!IsCompiled()) {
+            return UpscalerState::Unavailable;
+        }
+
+        switch (GetState()) {
+            case State::Idle: return UpscalerState::Idle;
+            case State::Loading: return UpscalerState::Loading;
+            case State::Ready: return UpscalerState::Ready;
+            default:
+                return UpscalerState::Unavailable;
+        }
+    }
+
+    SR_UTILS_NS::String FidelityFXLibrary::GetActiveVersionName() const {
+        std::lock_guard lock(m_versionMutex);
+        return m_activeVersionName;
+    }
+
+    void FidelityFXLibrary::SetActiveVersionName(SR_UTILS_NS::StringView name) {
+        std::lock_guard lock(m_versionMutex);
+        m_activeVersionName = name;
+    }
+
     void FidelityFXLibrary::Request() {
     #ifdef SR_RENDER_USE_FIDELITYFX
         State expected = State::Idle;

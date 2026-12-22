@@ -6,6 +6,7 @@
 #include <Graphics/Pipeline/Pipeline.h>
 #include <Graphics/Pipeline/FidelityFXLibrary.h>
 #include <Graphics/Render/IRenderTechnique.h>
+#include <Graphics/Render/RenderContext.h>
 #include <Graphics/Types/Camera.h>
 #include <Graphics/Types/Framebuffer.h>
 
@@ -95,6 +96,7 @@ namespace SR_GRAPH_NS {
         params.cameraFar = pCamera->GetFar();
         params.verticalFovRadians = SR_RAD(pCamera->GetFOV());
         params.sharpness = sharpness;
+        params.majorVersion = GetRenderContext()->GetActiveGraphicsSettings().GetUpscalerMajorVersion();
         params.reset = m_resetFrames > 0 || pCamera->IsMotionHistoryReset();
         params.depthInverted = GetPipeline()->IsReverseDepth();
         params.depthInfinite = GetPipeline()->IsReverseDepth();

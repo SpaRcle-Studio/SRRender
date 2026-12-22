@@ -2283,7 +2283,7 @@ namespace SR_GRAPH_NS {
 				#if defined(SR_TRACY_ENABLE) && defined(SR_USE_VULKAN) && defined(EVO_VULKAN_TRACY_GPU_PROFILER)
                     if (m_internalData->pTracyContext) {
                         static constexpr tracy::SourceLocationData source = {
-                            "FSR", TracyFunction, TracyFile, (uint32_t)TracyLine, 0xc04040
+                            "Upscaler", TracyFunction, TracyFile, (uint32_t)TracyLine, 0xc04040
                         };
                         tracy::VkCtxScope zone(m_internalData->pTracyContext, &source, cmd, true);
                         pIt->second->Record(cmd, point.dispatch);
