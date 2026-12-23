@@ -3,6 +3,7 @@ extern "C" {
     #include <fractional-scale-v1-client-protocol.h>
     #include <pointer-constraints-unstable-v1.h>
     #include <relative-pointer-unstable-v1.h>
+    #include <viewporter-client-protocol.h>
     #include <xdg-decoration-unstable-v1.h>
     #include <xdg-shell-client-protocol.h>
 
@@ -31,5 +32,11 @@ extern "C" {
     #endif
 
     #include "relative-pointer-unstable-v1.c"
+
+    #ifdef WL_PRIVATE
+        #undef WL_PRIVATE
+    #endif
+
+    #include "viewporter-client-protocol.c"
 }
 #endif

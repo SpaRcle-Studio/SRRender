@@ -27,6 +27,7 @@ extern "C" {
     #include <fractional-scale-v1-client-protocol.h>
     #include <pointer-constraints-unstable-v1.h>
     #include <relative-pointer-unstable-v1.h>
+    #include <viewporter-client-protocol.h>
     #include <xdg-decoration-unstable-v1.h>
     #include <xdg-shell-client-protocol.h>
 }
@@ -36,6 +37,9 @@ namespace SR_GRAPH_NS {
 
     class WaylandWindow : public BasicWindowImpl {
         using Super = BasicWindowImpl;
+
+        /// Масштабы окна хранятся в долях 1/120, как в wp_fractional_scale_v1
+        static constexpr int32_t SCALE_UNIT = 120;
 
     public:
         struct SurfaceBuffer {
@@ -55,8 +59,6 @@ namespace SR_GRAPH_NS {
             int scale = 0.f;             // текущий scale (wl_output.scale)
             int width = -1;              // физическая ширина монитора
             int height = -1;             // физическая высота
-            int physicalWidth = 0;
-            int physicalHeight = 0;
         };
 
     public:
@@ -79,8 +81,11 @@ namespace SR_GRAPH_NS {
         uint32_t GetHeight() const override { return static_cast<uint32_t>(m_internalHeight); }
         SR_NODISCARD float_t GetScreenDPI() const override;
         SR_NODISCARD SR_MATH_NS::IVector2 GetScreenResolution() const override { return GetMaxOutputResolution(); }
-        /// Целочисленный масштаб буфера (wl_surface.set_buffer_scale): размер поверхности в пикселях = логический размер * масштаб
-        float GetScale() const { return static_cast<float>(m_bufferScale); }
+        /// Wayland не сообщает положение окна на экране: экранные координаты указателя - это координаты клиента
+        SR_NODISCARD SR_MATH_NS::IVector2 ClientToScreen(const SR_MATH_NS::IVector2& pos) const override { return pos; }
+        SR_NODISCARD SR_MATH_NS::IVector2 ScreenToClient(const SR_MATH_NS::IVector2& pos) const override { return pos; }
+        /// Масштаб буфера: размер поверхности в пикселях = логический размер * масштаб
+        SR_NODISCARD float_t GetScale() const { return static_cast<float_t>(m_bufferScale) / static_cast<float_t>(SCALE_UNIT); }
 
         void PollEvents() override;
         void Close() override;
@@ -118,6 +123,7 @@ namespace SR_GRAPH_NS {
         void SetFractionalScaleManager(wp_fractional_scale_manager_v1* pFractionalScaleManager) {
             m_fractionalScaleManager = pFractionalScaleManager;
         }
+        void SetViewporter(wp_viewporter* pViewporter) { m_viewporter = pViewporter; }
         void SetCursorPointer(wl_pointer* pPointer) { m_pointer = pPointer; }
         void SetKeyboard(wl_keyboard* pKeyboard) { m_keyboard = pKeyboard; }
         void SetXkbKeymap(xkb_keymap* pKeymap) { m_pXkbKeymap = pKeymap; }
@@ -177,8 +183,9 @@ namespace SR_GRAPH_NS {
 
         SR_MATH_NS::IVector2 GetMaxOutputResolution() const;
 
-        void InternalSetWindowSize(int width, int height);
-        void SetFractionalScale(const float scale) { m_fractionalScaleValue = scale; }
+        /// Логический размер области рендера, без рамки CSD
+        void InternalSetWindowSize(int logicalWidth, int logicalHeight);
+        void SetFractionalScale(int32_t scale) { m_fractionalScaleValue = scale; }
         bool ResizeSurfaceBuffer(SurfaceBuffer* pBuffer, wl_surface* pSurface);
         void AddOutput(Output output) { m_outputs.emplace_back(output); }
         void RemoveOutput(uint32_t name);
@@ -189,6 +196,8 @@ namespace SR_GRAPH_NS {
     private:
         bool DoWaylandPollEvents();
         void ThreadFunction();
+        SR_NODISCARD int32_t ToBufferSize(int32_t logicalSize) const;
+        void ApplySurfaceScale(wl_surface* pSurface, wp_viewport* pViewport, int32_t logicalWidth, int32_t logicalHeight);
         void RegisterPlatformCallbacks();
         void SetCursorVisibleNative(bool isVisible);
         void ShowWindowNative(void* pHandle, SR_PLATFORM_NS::ShowWindowActionType action);
@@ -258,15 +267,20 @@ namespace SR_GRAPH_NS {
         wl_registry* m_registry = nullptr;
         wp_fractional_scale_manager_v1* m_fractionalScaleManager = nullptr;
         wp_fractional_scale_v1* m_fractionalScale = nullptr;
+        wp_viewporter* m_viewporter = nullptr;
+        wp_viewport* m_viewport = nullptr;
+        wp_viewport* m_clientViewport = nullptr;
 
         xkb_context* m_xkbContext = nullptr;
         xkb_keymap* m_pXkbKeymap = nullptr; xkb_state* m_pXkbState = nullptr;
 
         SR_UTILS_NS::Vector<Output> m_outputs;
         SR_UTILS_NS::Set<wl_output*> m_enteredOutputs;
-        int m_scale = 1;
-        int m_bufferScale = 1;
-        float m_fractionalScaleValue = 1.f;
+        int32_t m_scale = SCALE_UNIT;
+        int32_t m_bufferScale = SCALE_UNIT;
+        /// 0 - композитор не присылал
+        int32_t m_fractionalScaleValue = 0;
+        int32_t m_cursorScale = 0;
 
         xdg_surface* m_xdgSurface = nullptr;
         xdg_toplevel* m_xdgToplevel = nullptr;

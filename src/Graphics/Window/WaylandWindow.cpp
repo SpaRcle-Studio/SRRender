@@ -381,13 +381,8 @@ namespace SR_GRAPH_NS {
         }
 
         static void output_geometry(
-            void* pData, wl_output* pOutput, int32_t, int32_t, int32_t physicalWidth, int32_t physicalHeight, int32_t,
-            const char*, const char*, int32_t
-        ) {
-            auto&& output = static_cast<WaylandWindow*>(pData)->FindOutput(pOutput);
-            output.physicalWidth = physicalWidth;
-            output.physicalHeight = physicalHeight;
-        }
+            void*, wl_output*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*, const char*, int32_t
+        ) {}
         static void output_mode(void* pData, wl_output* pOutput, uint32_t flags, int32_t width, int32_t height, int32_t) {
             if (flags & WL_OUTPUT_MODE_CURRENT) {
                 auto&& out = static_cast<WaylandWindow*>(pData)->FindOutput(pOutput);
@@ -576,6 +571,10 @@ namespace SR_GRAPH_NS {
                     static_cast<wp_fractional_scale_manager_v1*>(
                         wl_registry_bind(registry, name, &wp_fractional_scale_manager_v1_interface, 1)
                     )
+                );
+            } else if (strcmp(interface, wp_viewporter_interface.name) == 0) {
+                pWindow->SetViewporter(
+                    static_cast<wp_viewporter*>(wl_registry_bind(registry, name, &wp_viewporter_interface, 1))
                 );
             } else if (!strcmp(interface, wl_compositor_interface.name)) {
                 pWindow->SetCompositor(
@@ -972,7 +971,8 @@ namespace SR_GRAPH_NS {
 
         void fractional_preferred_scale(void* pData, wp_fractional_scale_v1*, const uint32_t scale) {
             auto&& pWindow = static_cast<WaylandWindow*>(pData);
-            pWindow->SetFractionalScale(scale / 120.0f);
+            pWindow->SetFractionalScale(static_cast<int32_t>(scale));
+            pWindow->RecalculateScale();
         }
 
         static const wp_fractional_scale_v1_listener fractional_listener = {
@@ -1007,22 +1007,33 @@ namespace SR_GRAPH_NS {
         };
     } // namespace Details
 
-    void WaylandWindow::InternalSetWindowSize(int width, int height) {
+    int32_t WaylandWindow::ToBufferSize(int32_t logicalSize) const {
+        return (logicalSize * m_bufferScale + SCALE_UNIT / 2) / SCALE_UNIT;
+    }
+
+    void WaylandWindow::ApplySurfaceScale(
+        wl_surface* pSurface, wp_viewport* pViewport, int32_t logicalWidth, int32_t logicalHeight
+    ) {
+        if (pViewport) {
+            wp_viewport_set_destination(pViewport, logicalWidth, logicalHeight);
+        } else {
+            wl_surface_set_buffer_scale(pSurface, m_bufferScale / SCALE_UNIT);
+        }
+    }
+
+    void WaylandWindow::InternalSetWindowSize(int logicalWidth, int logicalHeight) {
         SR_TRACY_ZONE;
 
-        /// width/height - размер области рендера в пикселях буфера,
+        /// Область рендера - в пикселях буфера,
         /// композитный размер и прямоугольники CSD - в логических координатах поверхности
-        m_internalWidth = width;
-        m_internalHeight = height;
-
-        const int32_t logicalWidth = width / m_bufferScale;
-        const int32_t logicalHeight = height / m_bufferScale;
+        m_internalWidth = ToBufferSize(logicalWidth);
+        m_internalHeight = ToBufferSize(logicalHeight);
 
         if (m_useClientDecorations) {
             m_compositeWidth = logicalWidth + (DECORATIONS_BAR_SIZE * 2);
             m_compositeHeight = logicalHeight + (DECORATIONS_BAR_SIZE + DECORATIONS_TOPBAR_SIZE);
-            m_surfaceBuffer.width = m_compositeWidth * m_bufferScale;
-            m_surfaceBuffer.height = m_compositeHeight * m_bufferScale;
+            m_surfaceBuffer.width = ToBufferSize(m_compositeWidth);
+            m_surfaceBuffer.height = ToBufferSize(m_compositeHeight);
 
             // CSD rects
             m_clientRectDragTopBar = SR_MATH_NS::IRect(0, 0, m_compositeWidth, DECORATIONS_TOPBAR_SIZE);
@@ -1129,9 +1140,12 @@ namespace SR_GRAPH_NS {
             max_scale = std::max(max_scale, FindOutput(pOutput).scale);
         }
 
-        m_scale = max_scale;
+        /// wl_surface.set_buffer_scale принимает только целый масштаб, дробный возможен лишь через wp_viewport
+        const bool isFractional = m_viewporter && m_fractionalScaleValue > 0;
+        m_scale = isFractional ? m_fractionalScaleValue : max_scale * SCALE_UNIT;
 
-        SR_LOG("WaylandWindow::RecalculateScale() : recalculated scale to {}", m_scale);
+        SR_LOG("WaylandWindow::RecalculateScale() : recalculated scale to {}",
+            static_cast<float_t>(m_scale) / static_cast<float_t>(SCALE_UNIT));
     }
 
     SR_MATH_NS::IVector2 WaylandWindow::GetMaxOutputResolution() const {
@@ -1161,15 +1175,8 @@ namespace SR_GRAPH_NS {
     }
 
     float_t WaylandWindow::GetScreenDPI() const {
-        for (auto&& output : m_outputs) {
-            if (output.width <= 0 || output.height <= 0 || output.physicalWidth <= 0 || output.physicalHeight <= 0) {
-                continue;
-            }
-            const double_t dpiX = output.width * 25.4 / output.physicalWidth;
-            const double_t dpiY = output.height * 25.4 / output.physicalHeight;
-            return static_cast<float_t>((dpiX + dpiY) / 2.0);
-        }
-        return 96.f;
+        /// DPI системного масштаба, а не физический: 96 соответствует масштабу 100%
+        return 96.f * GetScale();
     }
 
     bool WaylandWindow::DoWaylandPollEvents() {
@@ -1312,6 +1319,10 @@ namespace SR_GRAPH_NS {
             wp_fractional_scale_v1_add_listener(m_fractionalScale, &Details::fractional_listener, this);
         }
 
+        if (m_viewporter) {
+            m_viewport = wp_viewporter_get_viewport(m_viewporter, m_surface);
+        }
+
         xdg_surface_add_listener(m_xdgSurface, &Details::xdg_surface_listener, this);
         xdg_toplevel_add_listener(m_xdgToplevel, &Details::xdg_toplevel_listener, this);
 
@@ -1355,6 +1366,9 @@ namespace SR_GRAPH_NS {
             }
 
             m_clientSurface = wl_compositor_create_surface(m_compositor);
+            if (m_viewporter) {
+                m_clientViewport = wp_viewporter_get_viewport(m_viewporter, m_clientSurface);
+            }
             m_clientSubSurface = wl_subcompositor_get_subsurface(m_subCompositor, m_clientSurface, m_surface);
             wl_subsurface_set_desync(m_clientSubSurface);
             wl_subsurface_set_position(m_clientSubSurface, DECORATIONS_BAR_SIZE, DECORATIONS_TOPBAR_SIZE);
@@ -1499,8 +1513,13 @@ namespace SR_GRAPH_NS {
             return;
         }
 
-        if (!m_cursorTheme && m_shm) {
-            m_cursorTheme = wl_cursor_theme_load(nullptr, 24 * m_bufferScale, m_shm);
+        const int32_t cursorScale = (m_bufferScale + SCALE_UNIT - 1) / SCALE_UNIT;
+        if (m_shm && (!m_cursorTheme || m_cursorScale != cursorScale)) {
+            if (m_cursorTheme) {
+                wl_cursor_theme_destroy(m_cursorTheme);
+            }
+            m_cursorTheme = wl_cursor_theme_load(nullptr, 24 * cursorScale, m_shm);
+            m_cursorScale = cursorScale;
         }
         if (!m_cursorTheme || !m_cursorSurface) {
             return;
@@ -1513,11 +1532,14 @@ namespace SR_GRAPH_NS {
 
         wl_cursor_image* pImage = pCursor->images[0];
         wl_buffer* pBuffer = wl_cursor_image_get_buffer(pImage);
-        wl_surface_set_buffer_scale(m_cursorSurface, m_bufferScale);
+        wl_surface_set_buffer_scale(m_cursorSurface, cursorScale);
         wl_surface_attach(m_cursorSurface, pBuffer, 0, 0);
         wl_surface_damage(m_cursorSurface, 0, 0, pImage->width, pImage->height);
         wl_surface_commit(m_cursorSurface);
-        wl_pointer_set_cursor(m_pointer, m_pointerEnterSerial, m_cursorSurface, pImage->hotspot_x, pImage->hotspot_y);
+        wl_pointer_set_cursor(
+            m_pointer, m_pointerEnterSerial, m_cursorSurface, static_cast<int32_t>(pImage->hotspot_x) / cursorScale,
+            static_cast<int32_t>(pImage->hotspot_y) / cursorScale
+        );
     }
 
     void WaylandWindow::SetCursorVisibleNative(bool isVisible) {
@@ -1852,7 +1874,7 @@ namespace SR_GRAPH_NS {
             clientPosition.y -= static_cast<float_t>(DECORATIONS_TOPBAR_SIZE);
         }
 
-        const float_t scale = static_cast<float_t>(m_bufferScale);
+        const float_t scale = GetScale();
 
         return SR_MATH_NS::FVector2(clientPosition.x * scale, clientPosition.y * scale);
     }
@@ -1929,8 +1951,8 @@ namespace SR_GRAPH_NS {
         }
         m_pendingSize.reset();
 
-        const int32_t bufferScale = std::max(1, m_scale);
-        if (!hasNewSize && bufferScale == m_bufferScale) {
+        const bool hasNewScale = m_scale != m_bufferScale;
+        if (!hasNewSize && !hasNewScale) {
             return;
         }
 
@@ -1946,19 +1968,25 @@ namespace SR_GRAPH_NS {
             return;
         }
 
-        m_bufferScale = bufferScale;
+        m_bufferScale = m_scale;
 
-        InternalSetWindowSize(clientWidth * m_bufferScale, clientHeight * m_bufferScale);
+        InternalSetWindowSize(clientWidth, clientHeight);
 
         if (m_useClientDecorations) {
-            wl_surface_set_buffer_scale(m_surface, m_bufferScale);
+            ApplySurfaceScale(m_surface, m_viewport, m_compositeWidth, m_compositeHeight);
             ResizeSurfaceBuffer(&m_surfaceBuffer, m_surface);
             wl_surface_damage(m_surface, 0, 0, m_compositeWidth, m_compositeHeight);
             wl_surface_commit(m_surface);
         }
 
         /// Масштаб поверхности рендера применится вместе с ближайшим present свопчейна
-        wl_surface_set_buffer_scale(GetRenderSurface(), m_bufferScale);
+        ApplySurfaceScale(
+            GetRenderSurface(), m_useClientDecorations ? m_clientViewport : m_viewport, clientWidth, clientHeight
+        );
+
+        if (hasNewScale) {
+            UpdateCursor();
+        }
         wl_display_flush(m_display);
 
         if (m_resizeCallback) {
@@ -2087,6 +2115,13 @@ namespace SR_GRAPH_NS {
             m_xdgSurface = nullptr;
         }
 
+        for (auto&& ppViewport : { &m_clientViewport, &m_viewport }) {
+            if (*ppViewport) {
+                wp_viewport_destroy(*ppViewport);
+                *ppViewport = nullptr;
+            }
+        }
+
         if (m_clientSubSurface) {
             wl_subsurface_destroy(m_clientSubSurface);
             m_clientSubSurface = nullptr;
@@ -2122,6 +2157,10 @@ namespace SR_GRAPH_NS {
         if (m_fractionalScaleManager) {
             wp_fractional_scale_manager_v1_destroy(m_fractionalScaleManager);
             m_fractionalScaleManager = nullptr;
+        }
+        if (m_viewporter) {
+            wp_viewporter_destroy(m_viewporter);
+            m_viewporter = nullptr;
         }
         if (m_xdgWMBase) {
             xdg_wm_base_destroy(m_xdgWMBase);
