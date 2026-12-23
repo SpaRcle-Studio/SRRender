@@ -101,7 +101,12 @@ namespace SR_GRAPH_NS {
             m_shadows ? 1.f : 0.f,
             m_skyColorInfluence
         ));
-        shader.SetVec4(noiseParams, SR_MATH_NS::FVector4(m_noiseStrength, m_noiseScale, 0.f, SR_MATH_NS::Max(m_startDistance, 0.f)));
+        shader.SetVec4(noiseParams, SR_MATH_NS::FVector4(
+            m_noiseStrength,
+            m_noiseScale,
+            SR_MATH_NS::Clamp(m_stepDistribution, 1.f, 4.f),
+            SR_MATH_NS::Max(m_startDistance, 0.f)
+        ));
 
         static const SR_UTILS_NS::StringAtom windParams = "fogWindParams";
         shader.SetVec4(windParams, SR_MATH_NS::FVector4(

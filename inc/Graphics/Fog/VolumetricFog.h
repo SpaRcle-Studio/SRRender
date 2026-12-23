@@ -78,6 +78,8 @@ namespace SR_GRAPH_NS {
 
         /// @property @group(Quality)
         uint32_t m_steps = 24;
+        /// @property @group(Quality) @drag(0.05f) @tooltip(Placement of the steps along the ray. 1 = even, higher - denser near the camera: sharper light shafts when Max Distance is far beyond the shadow distance)
+        float_t m_stepDistribution = 1.f;
 
         /// @property @group(AerialPerspective) @drag(0.05f) @tooltip(Air between the camera and distant surfaces, same model as the sky. 1 = Earth air, 0 = off)
         float_t m_airDensity = 0.f;
