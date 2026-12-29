@@ -286,7 +286,8 @@ namespace SR_GRAPH_UI_NS {
                         }
 
                         if (pMesh == info.pSelection.Get() && info.pSelection.Get()) {
-                            info.pVisual->GetMaterial()->SetColor("color", SR_MATH_NS::FColor(1.f, 1.f, 0.f, 1.f));
+                            info.pVisual->GetMaterial()->SetColor("color", SR_UTILS_NS::Input::Instance().IsCursorLocked() ? GetColorByOperation(flag) : SR_MATH_NS::FColor(1.f, 1.f, 0.f, 1.f));
+                            /// A locked cursor stays at the viewport center, so this hover can be a false positive.
                             m_hoveredOperation = flag;
                         }
                         else {
@@ -312,7 +313,7 @@ namespace SR_GRAPH_UI_NS {
             m_inputAccumulator.Apply(1);
         }
 
-        if (SR_UTILS_NS::Input::Instance().GetMouseDown(SR_UTILS_NS::MouseCode::MouseLeft)) {
+        if (SR_UTILS_NS::Input::Instance().GetMouseDown(SR_UTILS_NS::MouseCode::MouseLeft) && !SR_UTILS_NS::Input::Instance().IsCursorLocked()) {
             if (m_hoveredOperation != GizmoOperation::None && IsBoundsMode()) {
                 m_activeOperation = m_hoveredOperation;
                 if (BeginBoundsDrag(mousePos)) {
