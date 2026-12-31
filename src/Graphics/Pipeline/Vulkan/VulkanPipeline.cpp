@@ -12,6 +12,7 @@
 #include <Graphics/Pipeline/Vulkan/AbstractCasts.h>
 #include <Graphics/Pipeline/Vulkan/VulkanTracy.h>
 #include <Graphics/Pipeline/Vulkan/VulkanMemory.h>
+#include <Graphics/Pipeline/Vulkan/VulkanPixelConverter.h>
 #include <Graphics/Pipeline/Vulkan/VulkanFSRUpscaler.h>
 #include <Graphics/Pipeline/FidelityFXLibrary.h>
 #include <Graphics/Overlay/Overlay.h>
@@ -1416,7 +1417,7 @@ namespace SR_GRAPH_NS {
             pRequest->pBuffer = EvoVulkan::Types::VmaBuffer::Create(
                 m_kernel->GetAllocator(),
                 VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                VMA_MEMORY_USAGE_CPU_ONLY,
+                VMA_MEMORY_USAGE_GPU_TO_CPU,
                 bufferSize
             );
 
@@ -1613,126 +1614,23 @@ namespace SR_GRAPH_NS {
             }
         }
 
-        // Получаем информацию о формате текстуры
-        const VkFormat format = request.format;
-        const bool packedUnorm = format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || format == VK_FORMAT_A2R10G10B10_UNORM_PACK32;
-        const uint8_t channels = packedUnorm ? 4 : EvoVulkan::Tools::GetPixelChannelsCount(format);
-        const uint8_t pixelTypeSize = packedUnorm ? sizeof(uint32_t) : EvoVulkan::Tools::GetPixelTypeSize(format);
-
-        // Маппим буфер и копируем данные
-        if (auto&& pData = request.pBuffer->MapData()) {
-            const auto&& GetPixelValue = [pixelTypeSize](void* pData, uint8_t offset) -> int64_t {
-                switch (pixelTypeSize) {
-                    case 1: return ((uint8_t*)pData)[offset];
-                    case 2: return ((uint16_t*)pData)[offset];
-                    case 4: return ((uint32_t*)pData)[offset];
-                    case 8: return ((uint64_t*)pData)[offset];
-                    default: return 0;
-                }
-            };
-
-            const bool packedFloat = format == VK_FORMAT_B10G11R11_UFLOAT_PACK32;
-            const uint32_t pixelStride = packedFloat || packedUnorm ? sizeof(uint32_t) : channels * pixelTypeSize;
-            const uint32_t rowStride = width * pixelStride;
-            const bool halfFloat = format == VK_FORMAT_R16_SFLOAT || format == VK_FORMAT_R16G16_SFLOAT ||
-                format == VK_FORMAT_R16G16B16_SFLOAT || format == VK_FORMAT_R16G16B16A16_SFLOAT;
-            const bool fullFloat = format == VK_FORMAT_R32_SFLOAT || format == VK_FORMAT_R32G32_SFLOAT ||
-                format == VK_FORMAT_R32G32B32_SFLOAT || format == VK_FORMAT_R32G32B32A32_SFLOAT;
-            const double_t maximum = std::ldexp(1.0, pixelTypeSize * 8) - 1.0;
-
-            for (uint32_t py = 0; py < height; ++py) {
-                for (uint32_t px = 0; px < width; ++px) {
-                    const uint32_t bufferOffset = py * rowStride + px * pixelStride;
-                    uint8_t* pPixelData = static_cast<uint8_t*>(pData) + bufferOffset;
-
-                    if (packedUnorm) {
-                        uint32_t packedValue = 0;
-                        std::memcpy(&packedValue, pPixelData, sizeof(packedValue));
-                        const bool redFirst = format == VK_FORMAT_A2B10G10R10_UNORM_PACK32;
-                        const uint32_t red = (packedValue >> (redFirst ? 0 : 20)) & 1023u;
-                        const uint32_t green = (packedValue >> 10) & 1023u;
-                        const uint32_t blue = (packedValue >> (redFirst ? 20 : 0)) & 1023u;
-                        const uint32_t alpha = (packedValue >> 30) & 3u;
-                        pixels[py * width + px] = SR_MATH_NS::FColor(
-                            normalized ? static_cast<float_t>(red) / 1023.f : static_cast<float_t>(red),
-                            normalized ? static_cast<float_t>(green) / 1023.f : static_cast<float_t>(green),
-                            normalized ? static_cast<float_t>(blue) / 1023.f : static_cast<float_t>(blue),
-                            normalized ? static_cast<float_t>(alpha) / 3.f : static_cast<float_t>(alpha)
-                        );
-                        continue;
-                    }
-
-                    if (normalized || packedFloat) {
-                        float_t values[4] = { 0.f, 0.f, 0.f, 1.f };
-                        uint32_t packedValue = 0;
-                        if (packedFloat) {
-                            std::memcpy(&packedValue, pPixelData, sizeof(packedValue));
-                        }
-                        for (uint8_t channel = 0; channel < channels; ++channel) {
-                            if (packedFloat) {
-                                const uint32_t mantissaBits = channel == 2 ? 5 : 6;
-                                const uint32_t shift = channel == 0 ? 0 : channel == 1 ? 11 : 22;
-                                const uint32_t component = (packedValue >> shift) & ((1u << (mantissaBits + 5)) - 1);
-                                const uint32_t exponent = component >> mantissaBits;
-                                const uint32_t mantissa = component & ((1u << mantissaBits) - 1);
-                                if (exponent == 0) {
-                                    values[channel] = std::ldexp(static_cast<float_t>(mantissa), -14 - static_cast<int32_t>(mantissaBits));
-                                }
-                                else if (exponent == 31) {
-                                    values[channel] = mantissa ? std::numeric_limits<float_t>::quiet_NaN() : std::numeric_limits<float_t>::infinity();
-                                }
-                                else {
-                                    values[channel] = std::ldexp(1.f + static_cast<float_t>(mantissa) / (1u << mantissaBits), static_cast<int32_t>(exponent) - 15);
-                                }
-                            }
-                            else if (halfFloat) {
-                                uint16_t half;
-                                std::memcpy(&half, pPixelData + channel * 2, 2);
-                                const uint32_t exponent = (half >> 10) & 31;
-                                const uint32_t mantissa = half & 1023;
-                                const float_t value = exponent == 0 ? std::ldexp(static_cast<float_t>(mantissa), -24)
-                                    : exponent == 31 ? 1.f
-                                    : std::ldexp(1.f + static_cast<float_t>(mantissa) / 1024.f, static_cast<int32_t>(exponent) - 15);
-                                values[channel] = half & 0x8000 ? -value : value;
-                            }
-                            else if (fullFloat) {
-                                std::memcpy(&values[channel], pPixelData + channel * 4, 4);
-                            }
-                            else {
-                                values[channel] = static_cast<float_t>(static_cast<double_t>(GetPixelValue(pPixelData, channel)) / maximum);
-                            }
-                        }
-                        if (format == VK_FORMAT_B8G8R8A8_UNORM || format == VK_FORMAT_B8G8R8A8_SRGB ||
-                            format == VK_FORMAT_B8G8R8_UNORM || format == VK_FORMAT_B8G8R8_SRGB) {
-                            std::swap(values[0], values[2]);
-                        }
-                        pixels[py * width + px] = SR_MATH_NS::FColor(values[0], values[1], values[2], values[3]);
-                        continue;
-                    }
-
-                    uint64_t r = 0, g = 0, b = 0, a = 255;
-                    if (channels >= 1) { r = GetPixelValue(pPixelData, 0); }
-                    if (channels >= 2) { g = GetPixelValue(pPixelData, 1); }
-                    if (channels >= 3) { b = GetPixelValue(pPixelData, 2); }
-                    if (channels >= 4) { a = GetPixelValue(pPixelData, 3); }
-
-                    pixels[py * width + px] = SR_MATH_NS::FColor(
-                        static_cast<SR_MATH_NS::Unit>(r),
-                        static_cast<SR_MATH_NS::Unit>(g),
-                        static_cast<SR_MATH_NS::Unit>(b),
-                        static_cast<SR_MATH_NS::Unit>(a)
-                    );
-                }
-            }
-
-            request.pBuffer->Unmap();
-        }
-        else {
+        auto&& pData = request.pBuffer->MapData();
+        if (!pData) {
             PipelineError("VulkanPipeline::GetPixelRangeResult() : failed to map buffer!");
             return false;
         }
 
-        return true;
+        // Кешируемая память readback-буфера не обязана быть когерентной
+        request.pBuffer->Invalidate(0, request.pBuffer->GetSize());
+
+        const bool isConverted = VulkanTools::ConvertPixelsToColors(request.format, pData, pixels, static_cast<uint64_t>(width) * height, normalized);
+        request.pBuffer->Unmap();
+
+        if (!isConverted) {
+            PipelineError(SR_FORMAT("VulkanPipeline::GetPixelRangeResult() : unsupported format {}!", static_cast<int32_t>(request.format)));
+        }
+
+        return isConverted;
     }
 
     void VulkanPipeline::ReleasePixelRangeRequest(uint64_t workId) {
