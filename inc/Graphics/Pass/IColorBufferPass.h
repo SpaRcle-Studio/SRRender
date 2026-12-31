@@ -26,12 +26,13 @@ namespace SR_GRAPH_NS {
         using WeakPtr = SR_HTYPES_NS::WeakRef<ColorBufferPassRequest>;
 
     public:
-        ColorBufferPassRequest(IColorBufferPass* pPass, Pipeline* pPipeline, uint64_t requestId, const SR_MATH_NS::FVector2& pos, const SR_MATH_NS::IVector2& imgSize);
+        ColorBufferPassRequest(IColorBufferPass* pPass, Pipeline* pPipeline, uint64_t requestId, const SR_MATH_NS::FVector2& pos, const SR_MATH_NS::IVector2& imgSize, uint32_t width, uint32_t height);
         ~ColorBufferPassRequest();
 
         SR_NODISCARD bool IsReady() const;
         SR_NODISCARD SR_MATH_NS::FColor FetchColor(bool release);
         SR_NODISCARD SR_GTYPES_NS::IRenderComponent* GetMesh(bool release);
+        SR_NODISCARD SR_UTILS_NS::Set<SR_GTYPES_NS::IRenderComponent*> GetMeshes(bool release);
 
         bool ChangeRequest(const SR_MATH_NS::FVector2& pos);
 
@@ -41,7 +42,9 @@ namespace SR_GRAPH_NS {
         uint64_t m_requestId = 0;
         SR_MATH_NS::FVector2 m_pos;
         SR_MATH_NS::IVector2 m_imageSize;
-        SR_MATH_NS::FColor m_cachedColor = SR_MATH_NS::FColor(0.f);
+        uint32_t m_width = 1;
+        uint32_t m_height = 1;
+        SR_UTILS_NS::Vector<SR_MATH_NS::FColor> m_cachedColors;
         bool m_isResultFetched = false;
         bool m_isReleased = false;
 
@@ -55,6 +58,7 @@ namespace SR_GRAPH_NS {
 
         SR_NODISCARD ColorBufferPassRequest::Ptr CreateColorRequest(float_t x, float_t y);
         SR_NODISCARD ColorBufferPassRequest::Ptr CreateColorRequest(const SR_MATH_NS::FVector2& pos) { return CreateColorRequest(pos.x, pos.y); }
+        SR_NODISCARD ColorBufferPassRequest::Ptr CreateColorRangeRequest(const SR_MATH_NS::FVector2& min, const SR_MATH_NS::FVector2& max);
 
         SR_NODISCARD SR_GTYPES_NS::IRenderComponent* GetMeshByColor(const SR_MATH_NS::FColor& color) const;
 
