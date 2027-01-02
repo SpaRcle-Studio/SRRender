@@ -9,6 +9,7 @@
 
 #include <Utils/Math/Vector4.h>
 #include <Utils/Types/RefObject.h>
+#include <Utils/Types/SetVector.h>
 
 namespace SR_GTYPES_NS {
     class Shader;
@@ -32,7 +33,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD bool IsReady() const;
         SR_NODISCARD SR_MATH_NS::FColor FetchColor(bool release);
         SR_NODISCARD SR_GTYPES_NS::IRenderComponent* GetMesh(bool release);
-        SR_NODISCARD SR_UTILS_NS::Set<SR_GTYPES_NS::IRenderComponent*> GetMeshes(bool release);
+        SR_NODISCARD SR_HTYPES_NS::SetVector<SR_GTYPES_NS::IRenderComponent*> GetMeshes(bool release);
 
         bool ChangeRequest(const SR_MATH_NS::FVector2& pos);
 

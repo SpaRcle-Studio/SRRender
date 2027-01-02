@@ -65,10 +65,10 @@ namespace SR_GRAPH_NS {
         return m_pPass ? m_pPass->GetMeshByColor(FetchColor(release)) : nullptr;
     }
 
-    SR_UTILS_NS::Set<SR_GTYPES_NS::IRenderComponent*> ColorBufferPassRequest::GetMeshes(bool release) {
+    SR_HTYPES_NS::SetVector<SR_GTYPES_NS::IRenderComponent*> ColorBufferPassRequest::GetMeshes(bool release) {
         SR_TRACY_ZONE;
 
-        SR_UTILS_NS::Set<SR_GTYPES_NS::IRenderComponent*> meshes;
+        SR_HTYPES_NS::SetVector<SR_GTYPES_NS::IRenderComponent*> meshes;
         if (!m_pPass) {
             return meshes;
         }
