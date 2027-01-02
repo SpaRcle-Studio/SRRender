@@ -7,7 +7,6 @@
 #include <Graphics/Render/RenderContext.h>
 #include <Graphics/Pipeline/Pipeline.h>
 
-#include <Utils/Common/CLIManager.h>
 #include <Utils/Common/StoreUtils.h>
 
 namespace SR_GRAPH_NS {
@@ -176,11 +175,20 @@ namespace SR_GRAPH_NS {
         return SR_MATH_NS::IsMaskIncludedSubMask(m_flags, SSBOFlags::Structured);
     }
 
+    bool SSBOInstance::IsHeadless() const {
+        auto&& pPipeline = GetPipeline();
+        return pPipeline && pPipeline->GetType() == PipelineType::Headless;
+    }
+
     uint32_t SSBOInstance::GetCounter() const {
         SR_TRACY_ZONE;
 
         if (!HasCounter()) {
             SR_ERROR("SSBOInstance::GetCounter() : SSBO does not have a counter!");
+            return 0;
+        }
+
+        if (IsHeadless()) {
             return 0;
         }
 
@@ -212,6 +220,10 @@ namespace SR_GRAPH_NS {
 
         if (m_SSBO == SR_ID_INVALID) {
             SR_ERROR("SSBOInstance::Map() : SSBO is not allocated!");
+            return nullptr;
+        }
+
+        if (IsHeadless()) {
             return nullptr;
         }
 
@@ -249,7 +261,9 @@ namespace SR_GRAPH_NS {
 
         void* pData = Map();
         if (!pData) {
-            SR_ERROR("SSBOInstance::MapData() : failed to map SSBO!");
+            if (!IsHeadless()) {
+                SR_ERROR("SSBOInstance::MapData() : failed to map SSBO!");
+            }
             return nullptr;
         }
 
@@ -265,6 +279,10 @@ namespace SR_GRAPH_NS {
 
         if (!HasCounter()) {
             SR_ERROR("SSBOInstance::ResetCounter() : SSBO does not have a counter!");
+            return;
+        }
+
+        if (IsHeadless()) {
             return;
         }
 
@@ -340,6 +358,10 @@ namespace SR_GRAPH_NS {
             return;
         }
 
+        if (IsHeadless()) {
+            return;
+        }
+
         bool isNeedUnmap = m_mappedData == nullptr;
 
         if (!m_mappedData) {
@@ -361,7 +383,7 @@ namespace SR_GRAPH_NS {
     void SSBOInstance::UpdateSSBO(const void* pData, uint64_t size) {
         SR_TRACY_ZONE;
 
-        if (SR_UTILS_NS::CLIManager::Instance().IsHeadlessMode()) {
+        if (IsHeadless()) {
             return;
         }
 

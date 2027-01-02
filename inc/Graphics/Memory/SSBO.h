@@ -57,6 +57,7 @@ namespace SR_GRAPH_NS {
 
         void Flush(uint64_t offset = SR_UINT64_MAX, uint64_t size = SR_UINT64_MAX);
         void FlushCounter();
+        /// В HeadlessPipeline у буфера нет памяти: Map и MapData возвращают nullptr без ошибки
         void* Map() const;
         void* MapData() const;
         void UnMap() const;
@@ -81,6 +82,7 @@ namespace SR_GRAPH_NS {
         SR_NODISCARD uint64_t GetCounterSize() const;
         SR_NODISCARD bool HasCounter() const;
         SR_NODISCARD bool IsStructured() const;
+        SR_NODISCARD bool IsHeadless() const;
 
     private:
         mutable void* m_mappedData = nullptr;
